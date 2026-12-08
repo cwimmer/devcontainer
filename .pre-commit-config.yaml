@@ -1,5 +1,13 @@
 ---
 repos:
+  - repo: local
+    hooks:
+      - id: source-tests
+        name: Source-only tests (no images)
+        entry: make test_source
+        language: system
+        pass_filenames: false
+        always_run: true
   - repo: https://github.com/adrienverge/yamllint.git
     rev: v1.38.0
     hooks:
