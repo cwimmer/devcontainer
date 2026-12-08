@@ -12,9 +12,9 @@ SOURCE = "other-repo-v1"
 DESTINATION = "other-repo-v2"
 IMAGE = "local-helper:fixture"
 IMAGE_ID = "sha256:" + "a" * 64
-DOCKER_FEATURE = "ghcr.io/devcontainers/features/docker-in-docker:2"
+DOCKER_FEATURE = "ghcr.io/devcontainers/features/docker-in-docker:4"
 DOCKER_FEATURE_DIGEST = (
-    "sha256:25b9f05705ffba7dbe503230ac76081419306f8c8bc88e0ce78c4ecd99a0c78c"
+    "sha256:fae40f3c8be5a7c3b0db344c1d30341bc2c91ba38d1d5b14cd2ad72e6d65d084"
 )
 OPENCODE_DATA_MOUNT = (
     "source=devcontainer-opencode2-data,target=/root/.local/share/opencode,type=volume"
@@ -24,6 +24,7 @@ VSCODE_EXTENSIONS = [
     "ms-vscode.makefile-tools",
     "redhat.vscode-yaml",
     "DavidAnson.vscode-markdownlint",
+    "Gruntfuggly.todo-tree",
     "sst-dev.opencode",
 ]
 
@@ -494,13 +495,7 @@ def check_devcontainer(root: Path) -> None:
 
     features = require_mapping(config.get("features"), "features")
     docker = require_mapping(features.get(DOCKER_FEATURE), f"features.{DOCKER_FEATURE}")
-    require_equal(docker.get("version"), "latest", f"features.{DOCKER_FEATURE}.version")
-    require_equal(docker.get("moby"), False, f"features.{DOCKER_FEATURE}.moby")
-    require_equal(
-        docker.get("enableNonRootDocker"),
-        "true",
-        f"features.{DOCKER_FEATURE}.enableNonRootDocker",
-    )
+    require_equal(docker, {}, f"features.{DOCKER_FEATURE}")
 
     customizations = require_mapping(config.get("customizations"), "customizations")
     vscode = require_mapping(customizations.get("vscode"), "customizations.vscode")
@@ -510,7 +505,7 @@ def check_devcontainer(root: Path) -> None:
     locked_docker = require_mapping(
         locked_features.get(DOCKER_FEATURE), f"lock.features.{DOCKER_FEATURE}"
     )
-    require_equal(locked_docker.get("version"), "2.17.0", "locked feature version")
+    require_equal(locked_docker.get("version"), "4.1.3", "locked feature version")
     require_equal(
         locked_docker.get("resolved"),
         f"ghcr.io/devcontainers/features/docker-in-docker@{DOCKER_FEATURE_DIGEST}",
