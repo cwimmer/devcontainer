@@ -21,6 +21,6 @@ repos:
     rev: v0.14.0
     hooks:
       - id: ruff-check
-        files: ^tests/(test_helper/.*\.py|test_opencode_helpers\.py)$
+        files: ^tests/(test_helper/.*\.py|test_.*\.py)$
       - id: ruff-format
-        files: ^tests/(test_helper/.*\.py|test_opencode_helpers\.py)$
+        files: ^tests/(test_helper/.*\.py|test_.*\.py)$

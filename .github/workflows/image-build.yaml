@@ -42,18 +42,14 @@ jobs:
           tags: ghcr.io/cwimmer/devcontainer:latest
           platforms: linux/amd64
 
-      - name: Run BATS suite against locally-built image
+      - name: Run runtime BATS suite against locally-built image
         run: |
           docker run --rm --pull=never \
             -e ASDF_BATS_VERSION=1.14.0 \
             -v "${{ github.workspace }}:/repo" \
             -w /repo/tests \
             ghcr.io/cwimmer/devcontainer:latest \
-            bash /repo/tests/run-bats.sh \
-              test-bats-support.bats \
-              test-gh-support.bats \
-              test-opencode-support.bats \
-              test-file-support.bats
+            bash /repo/tests/run-image-tests.sh
 
       - name: Build and push base multi-architecture image
         uses: docker/build-push-action@v7

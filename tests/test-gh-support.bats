@@ -1,7 +1,12 @@
 #!/usr/bin/env bats
 
 load 'test_helper/common'
+load 'test_helper/updater'
 load_bats_helpers
+
+setup() {
+    setup_updater
+}
 
 @test "make upgrade-gh target is available" {
     run make -s -n -C "$REPO_ROOT" upgrade-gh
@@ -9,7 +14,7 @@ load_bats_helpers
 }
 
 @test "upgrade check for gh succeeds" {
-    run bash "$REPO_ROOT/scripts/update-versions.sh" --tool gh --check-only
+    run bash "$UPDATER_REPO/scripts/update-versions.sh" --tool gh --check-only
     assert_success
 }
 

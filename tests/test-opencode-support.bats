@@ -595,11 +595,6 @@ EOF
     assert_success
 }
 
-@test "OpenCode Python helper regressions pass" {
-    run python3 "$REPO_ROOT/tests/test_opencode_helpers.py" -v
-    assert_success
-}
-
 @test "workflow verifies v2 before conditional multiarch publication" {
     run python3 "$REPO_ROOT/tests/test_helper/workflow_assertions.py" "$REPO_ROOT/.github/workflows/image-build.yaml" v2
     assert_success

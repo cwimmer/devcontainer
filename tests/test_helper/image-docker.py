@@ -108,26 +108,11 @@ if args and args[0] == "run":
     command = args[index + 1 :]
     if image == "ghcr.io/cwimmer/devcontainer:latest" and command[:2] == [
         "bash",
-        "/repo/tests/run-bats.sh",
+        "/repo/tests/run-image-tests.sh",
     ]:
-        expected_files = [
-            "test-bats-support.bats",
-            "test-gh-support.bats",
-            "test-opencode-support.bats",
-            "test-file-support.bats",
-        ]
+        expected_files = []
         if command[2:] != expected_files:
             fail(f"unknown test-suite command vector: {command!r}")
-        raise SystemExit(int(os.environ.get("IMAGE_BATS_STATUS", "0")))
-    if image == "ghcr.io/cwimmer/devcontainer:latest" and command[:1] == ["bats"]:
-        expected_files = [
-            "test-bats-support.bats",
-            "test-gh-support.bats",
-            "test-opencode-support.bats",
-            "test-file-support.bats",
-        ]
-        if command[1:] != expected_files:
-            fail(f"unknown direct BATS command vector: {command!r}")
         raise SystemExit(int(os.environ.get("IMAGE_BATS_STATUS", "0")))
     if image in {
         "ghcr.io/cwimmer/devcontainer:latest",

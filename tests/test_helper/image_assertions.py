@@ -319,18 +319,14 @@ def is_suite_call(arguments: list[str]) -> bool:
         return False
     return arguments[image_index + 1 : image_index + 3] == [
         "bash",
-        "/repo/tests/run-bats.sh",
+        "/repo/tests/run-image-tests.sh",
     ]
 
 
 def check_suite_failure(calls: list[list[str]]) -> None:
     expected_command = [
         "bash",
-        "/repo/tests/run-bats.sh",
-        "test-bats-support.bats",
-        "test-gh-support.bats",
-        "test-opencode-support.bats",
-        "test-file-support.bats",
+        "/repo/tests/run-image-tests.sh",
     ]
     suite_indices = [index for index, call in enumerate(calls) if is_suite_call(call)]
     if len(suite_indices) != 1:
@@ -347,7 +343,7 @@ def check_suite_failure(calls: list[list[str]]) -> None:
         ) from None
     if suite_call[image_index + 1 :] != expected_command:
         raise AssertionError(
-            f"suite-failure requires the complete unchanged BATS file list; actual command: {suite_call[image_index + 1 :]!r}"
+            f"suite-failure requires the exact runtime runner; actual command: {suite_call[image_index + 1 :]!r}"
         )
     later_builds = [
         call

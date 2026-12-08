@@ -21,8 +21,7 @@ test: Dockerfile builder
 	docker run --rm -e ASDF_BATS_VERSION=$$(grep '^ARG BATS_VERSION=' Dockerfile | cut -d= -f2) \
 		-v "$(CURDIR):/repo" -w /repo/tests \
 		$(CONTAINER_NAME):$(TAG) \
-		bash /repo/tests/run-bats.sh test-bats-support.bats test-gh-support.bats \
-		     test-opencode-support.bats test-file-support.bats
+		bash /repo/tests/run-image-tests.sh
 
 .PHONY: test_opencode
 test_opencode: $(OPENCODE_DOCKERFILE) builder test
@@ -58,8 +57,7 @@ test_native: Dockerfile builder
 	docker run --rm -e ASDF_BATS_VERSION=$$(grep '^ARG BATS_VERSION=' Dockerfile | cut -d= -f2) \
 		-v "$(CURDIR):/repo" -w /repo/tests \
 		$(CONTAINER_NAME):$(TAG) \
-		bash /repo/tests/run-bats.sh test-bats-support.bats test-gh-support.bats \
-		     test-opencode-support.bats test-file-support.bats
+		bash /repo/tests/run-image-tests.sh
 
 .PHONY: test_native_opencode
 test_native_opencode: $(OPENCODE_DOCKERFILE) builder test_native
@@ -102,6 +100,10 @@ upgrade:
 .PHONY: setup_tests
 setup_tests:
 	python3 tests/test_helper/test_environment.py setup
+
+.PHONY: test_source
+test_source:
+	bash tests/run-source-tests.sh
 
 .PHONY: upgrade-terraform
 upgrade-terraform:

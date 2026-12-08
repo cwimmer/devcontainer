@@ -78,152 +78,34 @@ class ImageAssertionsTests(unittest.TestCase):
 
 
 class RunnerTests(unittest.TestCase):
-    runner_path = ROOT / "run-bats.sh"
+    def test_wrapper_delegates_spaced_arguments_and_preserves_status(self):
+        import shutil
 
-    def make_stub(self, directory: Path, name: str, source: str) -> Path:
-        path = directory / name
-        path.write_text(source, encoding="utf-8")
-        path.chmod(0o755)
-        return path
-
-    def read_events(self, path: Path) -> list[list[str]]:
-        fields = path.read_bytes().decode().split("\0")
-        events: list[list[str]] = []
-        event: list[str] = []
-        for field in fields:
-            if field == "__END__":
-                events.append(event)
-                event = []
-            elif field:
-                event.append(field)
-        return events
-
-    def test_runner_orders_provision_lint_format_and_bats_and_cleans_tempfiles(
-        self,
-    ) -> None:
-        self.assert_runner_lifecycle()
-
-    def test_runner_stops_at_each_failure_and_preserves_status_and_cleanup(
-        self,
-    ) -> None:
-        for stage in ("pip", "lint", "format", "bats"):
-            with self.subTest(stage=stage):
-                self.assert_runner_lifecycle(failure=stage)
-
-    def assert_runner_lifecycle(self, failure: str | None = None) -> None:
-        with tempfile.TemporaryDirectory(prefix="runner fixture ") as temporary:
-            root = Path(temporary)
-            bin_dir = root / "stub bin"
-            bin_dir.mkdir()
-            workdir = root / "caller working directory"
-            workdir.mkdir()
-            tempdir = root / "temporary files"
-            tempdir.mkdir()
-            runner_root = root / "repository path with spaces"
-            runner_root.symlink_to(ROOT.parent, target_is_directory=True)
-            runner_path = runner_root / "tests" / "run-bats.sh"
-            log = root / "runner events"
-            python_stub = """#!/bin/sh
-printf 'python3\\0%s\\0%s\\0%s\\0' "$PWD" "$TMPDIR" "$PYTHONPATH" >> "$RUNNER_LOG"
-printf '%s\\0' "$@" >> "$RUNNER_LOG"
-printf '__END__\\0' >> "$RUNNER_LOG"
-stage=lint
-if [ "$2" = pip ]; then stage=pip; elif [ "$3" = format ]; then stage=format; fi
-if [ "${RUNNER_FAIL:-}" = "$stage" ]; then
-    case "$stage" in pip) exit 31 ;; lint) exit 32 ;; format) exit 33 ;; esac
-fi
-            """
-            bats_stub = """#!/bin/sh
-printf 'bats\\0%s\\0%s\\0%s\\0' "$PWD" "$TMPDIR" "$PYTHONPATH" >> "$RUNNER_LOG"
-printf '%s\\0' "$@" >> "$RUNNER_LOG"
-printf '__END__\\0' >> "$RUNNER_LOG"
-if [ "${RUNNER_FAIL:-}" = bats ]; then exit 34; fi
-"""
-            self.make_stub(bin_dir, "python3", python_stub)
-            self.make_stub(bin_dir, "bats", bats_stub)
-            inherited_pythonpath = str(root / "existing Python path")
-            environment = {
-                **__import__("os").environ,
-                "PATH": str(bin_dir) + os.pathsep + os.environ["PATH"],
-                "TMPDIR": str(tempdir),
-                "RUNNER_LOG": str(log),
-                "RUNNER_FAIL": failure or "",
-                "PYTHONPATH": inherited_pythonpath,
-            }
-            bats_arguments = ["test suite.bats", "--filter", "case name with spaces"]
-            result = subprocess.run(
-                ["bash", str(runner_path), *bats_arguments],
-                cwd=workdir,
-                env=environment,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-
-            status_by_stage = {"pip": 31, "lint": 32, "format": 33, "bats": 34}
-            expected_status = status_by_stage.get(failure, 0)
-            self.assertEqual(result.returncode, expected_status, result.stderr)
-            expected_stages = ["pip", "lint", "format", "bats"]
-            if failure:
-                expected_stages = expected_stages[: expected_stages.index(failure) + 1]
-            events = self.read_events(log) if log.exists() else []
-            self.assertEqual(
-                [event[0] for event in events],
-                ["python3"] * (len(expected_stages) - ("bats" in expected_stages))
-                + (["bats"] if "bats" in expected_stages else []),
-            )
-            self.assertEqual(list(tempdir.iterdir()), [])
-
-            deps_path = None
-            for event, stage in zip(events, expected_stages, strict=False):
-                self.assertEqual(event[1], str(workdir))
-                self.assertEqual(event[2], str(tempdir))
-                if stage == "pip":
-                    self.assertEqual(event[3], inherited_pythonpath)
-                else:
-                    self.assertTrue(
-                        event[3].startswith(str(tempdir) + os.path.sep), repr(event)
-                    )
-                    self.assertTrue(
-                        event[3].endswith(inherited_pythonpath), repr(event)
-                    )
-                command = event[4:]
-                if stage == "pip":
-                    deps_path = command[4]
-                    self.assertEqual(
-                        command,
-                        [
-                            "-m",
-                            "pip",
-                            "install",
-                            "--target",
-                            command[4],
-                            "-r",
-                            str(runner_root / "tests" / "requirements.txt"),
-                        ],
-                    )
-                    self.assertTrue(deps_path.startswith(str(tempdir) + os.path.sep))
-                elif stage in {"lint", "format"}:
-                    self.assertIsNotNone(deps_path)
-                    self.assertEqual(
-                        event[3], f"{deps_path}{os.pathsep}{inherited_pythonpath}"
-                    )
-                    self.assertEqual(
-                        command,
-                        [
-                            "-m",
-                            "ruff",
-                            "check" if stage == "lint" else "format",
-                            *(["--check"] if stage == "format" else []),
-                            str(runner_root / "tests" / "test_helper"),
-                            str(runner_root / "tests" / "test_opencode_helpers.py"),
-                        ],
-                    )
-                else:
-                    self.assertEqual(
-                        event[3], f"{deps_path}{os.pathsep}{inherited_pythonpath}"
-                    )
-                    self.assertEqual(event[4:], bats_arguments)
+        for status in (0, 34):
+            with tempfile.TemporaryDirectory(prefix="runner fixture ") as temporary:
+                root = Path(temporary) / "tests"
+                root.mkdir()
+                shutil.copy(ROOT / "run-bats.sh", root)
+                (root / "run-source-tests.sh").write_text(
+                    '#!/bin/sh\nprintf "%s\\n" "$@"\nexit ' + str(status) + "\n"
+                )
+                result = subprocess.run(
+                    [
+                        "bash",
+                        str(root / "run-bats.sh"),
+                        "test suite.bats",
+                        "--filter",
+                        "case name",
+                    ],
+                    cwd="/",
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual(
+                    result.stdout.splitlines(),
+                    ["--bats", "test suite.bats", "--filter", "case name"],
+                )
 
 
 class WorkflowAssertionsTests(unittest.TestCase):
@@ -661,11 +543,7 @@ class ImageAssertionsAdditionalTests(unittest.TestCase):
             "/repo/tests",
             "ghcr.io/cwimmer/devcontainer:latest",
             "bash",
-            "/repo/tests/run-bats.sh",
-            "test-bats-support.bats",
-            "test-gh-support.bats",
-            "test-opencode-support.bats",
-            "test-file-support.bats",
+            "/repo/tests/run-image-tests.sh",
         ]
         with tempfile.TemporaryDirectory(prefix="docker stub ") as temporary:
             directory = Path(temporary)
@@ -715,11 +593,7 @@ class ImageAssertionsAdditionalTests(unittest.TestCase):
             "/repo/tests",
             "ghcr.io/cwimmer/devcontainer:latest",
             "bash",
-            "/repo/tests/run-bats.sh",
-            "test-bats-support.bats",
-            "test-gh-support.bats",
-            "test-opencode-support.bats",
-            "test-file-support.bats",
+            "/repo/tests/run-image-tests.sh",
         ]
         with tempfile.TemporaryDirectory() as temporary:
             path = self.write_calls(Path(temporary), [suite])
@@ -742,10 +616,10 @@ class ImageAssertionsAdditionalTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("forbids", result.stderr)
 
-            invalid = self.write_calls(Path(temporary), [suite[:-1]])
+            invalid = self.write_calls(Path(temporary), [suite + ["unknown.bats"]])
             result = self.invoke(invalid, "suite-failure")
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("complete unchanged BATS file list", result.stderr)
+            self.assertIn("exact runtime runner", result.stderr)
 
     def test_cli_preserves_spaced_path_and_argument_boundaries(self) -> None:
         with tempfile.TemporaryDirectory(prefix="image assertions ") as temporary:
