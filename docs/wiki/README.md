@@ -9,8 +9,8 @@ code; each page's **Source map** links back to it.
 - [repo-map](repo-map.md) — directory and module map
 - [architecture](architecture.md) — image variants, version flow, and data flow
 - [configuration](configuration.md) — image pins, devcontainer settings, and OpenCode setup
-- [testing](testing.md) — local test and image-verification workflows
+- [testing](testing.md) — local test, lint, and image-verification workflows
 - [operations](operations.md) — build, upgrade, publication, and v2 data transition
-- [open-questions](open-questions.md) — verification boundaries and unresolved status
+- [open-questions](open-questions.md) — verification boundaries, source drift, and unresolved status
 
 _Updated: 2026-12-08_

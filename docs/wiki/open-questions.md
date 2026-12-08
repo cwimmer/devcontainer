@@ -7,8 +7,21 @@ confidence: medium
 
 # Open Questions
 
-These are evidence gaps rather than inferred implementation defects:
+These are source-documentation drift and verification gaps. Runtime outcomes
+remain unverified:
 
+- **Has migration guidance been revalidated for the current v2 pin?** The
+  transition runbook and the root README's transition section still identify
+  `2.0.29` as the expected version, but `Dockerfile.OpenCode2` pins `2.4.5`.
+  The runbook also scopes migration limitations and copy-spike evidence to
+  `2.0.29`. Its version-specific commands and migration behavior need validation
+  against the current pin; updating a version string alone would not supply
+  that evidence.
+- **Does doctl work natively in the ARM64 image?** `Dockerfile` unconditionally
+  installs the Linux amd64 doctl archive. The tests cover doctl version updates
+  but contain no doctl runtime check. Verify the installed binary architecture
+  and `doctl --version` on ARM64; multi-platform build success alone does not
+  resolve this risk.
 - **What is the current publication state of each image tag?** The workflow
   configures conditional publication on `main`, but checked-in files do not
   establish whether the latest run succeeded or which architectures are
@@ -23,12 +36,18 @@ These are evidence gaps rather than inferred implementation defects:
   repository does not track downstream image and volume state.
 
 ## Source map
-- `README.md` — notes that the configured v2 destination does not prove registry publication
+- `README.md` — publication caveat and historical v2 transition pin
+- `Dockerfile.OpenCode2` — current v2 version pin
+- `Dockerfile` — unconditional amd64 doctl archive installation
+- `tests/test-opencode-support.bats` — doctl updater coverage and image-verification scenarios
+- `tests/test-bats-support.bats` — BATS wiring and updater checks, not doctl runtime checks
+- `tests/test-gh-support.bats` — GitHub CLI installation and updater checks, not doctl runtime checks
+- `tests/test-file-support.bats` — file-command runtime checks, not doctl runtime checks
 - `.github/workflows/image-build.yaml` — conditional main-branch publication steps
 - `.opencode/commands/update-devcontainer.md` — distinguishes local, CI, and registry evidence
-- `docs/opencode-v2-transition.md` — downstream responsibility and human GUI verification notes
+- `docs/opencode-v2-transition.md` — historical migration pin and evidence, downstream responsibility, and human GUI verification notes
 - `.devcontainer/devcontainer.json` — v2 configuration for this repository only
 
 ## Confidence / gaps
-- Solid: The listed limits follow from the checked-in workflow and operator documentation.
-- Uncertain / to verify: Current registry contents, latest workflow outcomes, workspace migration status, and downstream rollout status require external or human confirmation.
+- Solid: The listed limits follow from checked-in recipes, tests, workflow, and operator documentation. The migration-pin mismatch and amd64-only doctl archive selection are directly visible in source.
+- Uncertain / to verify: Current-pin migration behavior, ARM64 doctl functionality, current registry contents, latest workflow outcomes, workspace migration status, and downstream rollout status require runtime, external, or human confirmation.

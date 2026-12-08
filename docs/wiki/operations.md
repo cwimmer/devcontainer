@@ -27,9 +27,10 @@ prerequisite but resolve their base from the published `latest` image.
 
 `make upgrade` runs the updater for all supported tools. Individual targets,
 including `make upgrade-opencode` and `make upgrade-opencode2`, update one
-version lane. `scripts/update-versions.sh --check-only` discovers changes
-without writing files. Review the Dockerfile diff and run the relevant image
-checks after a pin changes.
+version lane. Use `bash scripts/update-versions.sh --all --check-only` to
+discover changes without writing files, or replace `--all` with `--tool TOOL`
+to check one tool. `--check-only` alone is invalid. Review the Dockerfile diff
+and run the relevant image checks after a pin changes.
 
 ## CI and publication
 
@@ -55,9 +56,19 @@ mount a migrated v2 volume into v1. The full preflight, inventory, continuity,
 and rollback procedure is in
 [`../opencode-v2-transition.md`](../opencode-v2-transition.md).
 
+**Runbook version drift:** The runbook and the root README's transition section
+still identify `2.0.29` as the expected v2 pin, while `Dockerfile.OpenCode2`
+currently pins `2.4.5`. Read the expected version from the Dockerfile rather
+than copying the historical value. The runbook's migration limitations and
+reported copy-spike evidence concern `2.0.29`; they do not establish equivalent
+migration behavior for `2.4.5`. Revalidate version-specific commands, migration
+behavior, and continuity checks before relying on that evidence for cutover.
+See [open-questions](open-questions.md) for the unresolved verification work.
+
 ## Source map
 - `README.md` — operator-facing commands and v2 transition summary
 - `Makefile` — image build/check and upgrade commands
+- `Dockerfile.OpenCode2` — current v2 version pin for comparison with transition documentation
 - `scripts/update-versions.sh` — version discovery and pin updates
 - `scripts/prepare-opencode2-data.sh` — safe volume-copy preparation
 - `scripts/verify-opencode2.sh` — v2 image runtime verification
@@ -68,4 +79,4 @@ and rollback procedure is in
 
 ## Confidence / gaps
 - Solid: Local commands, workflow trigger conditions, copy semantics, and configured v2 mount are verified in source.
-- Uncertain / to verify: This page does not assert any current remote CI result, registry manifest, or completed human GUI verification.
+- Uncertain / to verify: This page does not assert any current remote CI result, registry manifest, or completed human GUI verification. Transition documentation retains the historical `2.0.29` pin; its version-specific migration evidence has not been revalidated here for the current `2.4.5` pin.

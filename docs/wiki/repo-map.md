@@ -23,6 +23,7 @@ confidence: high
 | `superpowers` | Git submodule pointing to `obra/superpowers`; its files are maintained in that separate repository |
 | `opencode.json` | OpenCode plugin and skill source configuration |
 | `.tool-versions` | asdf versions used when working in the repository |
+| `.pre-commit-config.yaml` | Pinned contributor lint hooks |
 
 The image and version-management relationships are summarized in
 [architecture](architecture.md). Test entry points are listed in
@@ -38,13 +39,34 @@ The image and version-management relationships are summarized in
 - `.devcontainer/devcontainer-lock.json` — locked devcontainer feature resolution
 - `.github/workflows/image-build.yaml` — automated image build and publication workflow
 - `.opencode/commands/update-devcontainer.md` — OpenCode version-update workflow instructions
-- `scripts/` — version, data-copy, and verification scripts
-- `tests/` — test suites and support helpers
-- `docs/` — project design, request, plan, and transition documentation
+- `scripts/update-versions.sh` — tool-version discovery and pin updates
+- `scripts/prepare-opencode2-data.sh` — standalone volume-copy preparation
+- `scripts/verify-opencode2.sh` — local v2 image verification
+- `tests/run-bats.sh` — test entry point and Python lint gates
+- `tests/test-bats-support.bats` — BATS wiring checks
+- `tests/test-gh-support.bats` — GitHub CLI installation checks
+- `tests/test-file-support.bats` — file-command checks
+- `tests/test-opencode-support.bats` — updater, image, volume-copy, and configuration integration checks
+- `tests/test_opencode_helpers.py` — Python helper regressions
+- `tests/test_helper/common.bash` — shared repository-root setup
+- `tests/test_helper/updater.bash` — version-updater fixture setup
+- `tests/test_helper/updater-curl.bash` — mocked version-discovery responses
+- `tests/test_helper/image-build.bash` — image-build fixture setup and assertion entry points
+- `tests/test_helper/image-docker.py` — image-check Docker mock
+- `tests/test_helper/image_assertions.py` — image-check semantic assertions
+- `tests/test_helper/workflow_assertions.py` — CI workflow semantic assertions
+- `tests/test_helper/data-copy.bash` — volume-copy fixture setup
+- `tests/test_helper/data-copy-docker.py` — volume-copy Docker mock
+- `tests/test_helper/data_copy_assertions.py` — volume-copy and configuration assertions
+- `docs/opencode-v2-transition.md` — operator transition runbook
+- `docs/requests/additional-tools.md` — example project request record
+- `docs/superpowers/specs/2026-10-15-opencode-v2-devcontainer-design.md` — v2 devcontainer design record
+- `docs/superpowers/plans/2026-10-15-opencode-v2-devcontainer.md` — corresponding implementation plan
 - `.gitmodules` — external Superpowers submodule URL and path
 - `superpowers` — submodule checkout; source content belongs to the external repository
 - `opencode.json` — OpenCode plugin and curated skill configuration
 - `.tool-versions` — repository-local asdf version pins
+- `.pre-commit-config.yaml` — contributor quality-gate configuration
 
 ## Confidence / gaps
 - Solid: Directory roles and the submodule relationship are grounded in tracked repository paths and configuration.
