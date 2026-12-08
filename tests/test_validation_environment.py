@@ -3,7 +3,6 @@
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -26,8 +25,16 @@ class EnvironmentTests(unittest.TestCase):
         self.root = Path(self.temp.name) / "repo"
         self.root.mkdir()
         (self.root / "tests").mkdir()
-        shutil.copy(ROOT / "Dockerfile", self.root)
-        shutil.copy(ROOT / "tests/requirements.txt", self.root / "tests")
+        # Fixed independent fixtures: upgrading the checkout must not invalidate
+        # the mocked installed-version responses used by these setup tests.
+        (self.root / "Dockerfile").write_text(
+            "ARG BATS_VERSION=1.14.0\n"
+            "ARG BATS_SUPPORT_VERSION=0.3.0\n"
+            "ARG BATS_ASSERT_VERSION=2.1.0\n"
+        )
+        (self.root / "tests/requirements.txt").write_text(
+            "PyYAML==6.0.3\nruff==0.14.0\n"
+        )
         self.cache = Path(self.temp.name) / "cache"
 
     def test_fingerprint_changes_for_each_dependency_but_not_unrelated_pins(self):
