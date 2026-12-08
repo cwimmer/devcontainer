@@ -4,8 +4,7 @@ load 'test_helper/common'
 load 'test_helper/updater'
 load 'test_helper/image-build'
 load 'test_helper/data-copy.bash'
-load '/usr/local/share/bats-support/load'
-load '/usr/local/share/bats-assert/load'
+load_bats_helpers
 
 setup() {
     setup_updater

@@ -99,6 +99,10 @@ upgrade:
 	@echo "Updating Dockerfile, Dockerfile.OpenCode, and Dockerfile.OpenCode2 to latest tool versions..."
 	@bash scripts/update-versions.sh --all
 
+.PHONY: setup_tests
+setup_tests:
+	python3 tests/test_helper/test_environment.py setup
+
 .PHONY: upgrade-terraform
 upgrade-terraform:
 	@echo "Updating Terraform version in Dockerfile..."

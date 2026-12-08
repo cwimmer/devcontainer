@@ -1,8 +1,7 @@
 #!/usr/bin/env bats
 
 load 'test_helper/common'
-load '/usr/local/share/bats-support/load'
-load '/usr/local/share/bats-assert/load'
+load_bats_helpers
 
 @test "README lists file as apt-managed" {
     run grep -Fq -- '| file | apt |' "$REPO_ROOT/README.md"

@@ -1,8 +1,7 @@
 #!/usr/bin/env bats
 
 load 'test_helper/common'
-load '/usr/local/share/bats-support/load'
-load '/usr/local/share/bats-assert/load'
+load_bats_helpers
 
 @test "make upgrade-bats target is available" {
     run make -s -n -C "$REPO_ROOT" upgrade-bats

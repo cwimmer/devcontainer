@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Portable dependency setup must fail closed and never install during checks."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).parent / "test_helper"))
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class EnvironmentTests(unittest.TestCase):
+    def setUp(self):
+        import test_environment
+
+        self.module = test_environment
+        self.temp = tempfile.TemporaryDirectory(prefix="test environment ")
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name) / "repo"
+        self.root.mkdir()
+        (self.root / "tests").mkdir()
+        shutil.copy(ROOT / "Dockerfile", self.root)
+        shutil.copy(ROOT / "tests/requirements.txt", self.root / "tests")
+        self.cache = Path(self.temp.name) / "cache"
+
+    def test_fingerprint_changes_for_each_dependency_but_not_unrelated_pins(self):
+        original = self.module.environment_path(self.root, self.cache)
+        dockerfile = self.root / "Dockerfile"
+        content = dockerfile.read_text()
+        for pin in ("BATS_VERSION", "BATS_ASSERT_VERSION", "BATS_SUPPORT_VERSION"):
+            with self.subTest(pin=pin):
+                lines = content.splitlines()
+                lines = [
+                    f"ARG {pin}=99.0.0" if line.startswith(f"ARG {pin}=") else line
+                    for line in lines
+                ]
+                dockerfile.write_text("\n".join(lines))
+                self.assertNotEqual(
+                    original, self.module.environment_path(self.root, self.cache)
+                )
+        dockerfile.write_text(content + "\nARG UNRELATED_VERSION=999\n")
+        self.assertEqual(original, self.module.environment_path(self.root, self.cache))
+        requirements = self.root / "tests/requirements.txt"
+        requirements.write_text(requirements.read_text() + "\n")
+        self.assertNotEqual(
+            original, self.module.environment_path(self.root, self.cache)
+        )
+
+    def test_invalid_missing_and_duplicate_pins_fail(self):
+        dockerfile = self.root / "Dockerfile"
+        content = dockerfile.read_text()
+        for changed in (
+            content.replace("ARG BATS_VERSION=", "ARG NOT_BATS_VERSION="),
+            content + "\nARG BATS_VERSION=1.0.0\n",
+            content.replace("ARG BATS_VERSION=1.14.0", "ARG BATS_VERSION="),
+        ):
+            dockerfile.write_text(changed)
+            with self.assertRaises(ValueError):
+                self.module.dependency_pins(self.root)
+
+    def test_incomplete_or_mismatched_cache_fails_with_setup_guidance(self):
+        location = self.module.environment_path(self.root, self.cache)
+        for manifest in (None, {}, {"fingerprint": "wrong"}):
+            location.mkdir(parents=True, exist_ok=True)
+            if manifest is not None:
+                (location / "manifest.json").write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, "make setup_tests"):
+                self.module.check_environment(self.root, self.cache)
+
+    def test_setup_failure_never_marks_environment_complete(self):
+        with patch.object(
+            self.module.subprocess, "run", side_effect=OSError("offline")
+        ):
+            with self.assertRaises((ValueError, OSError)):
+                self.module.setup_environment(self.root, self.cache)
+        location = self.module.environment_path(self.root, self.cache)
+        self.assertFalse((location / "manifest.json").exists())
+
+    def test_interpreter_and_platform_identity_affect_fingerprint(self):
+        original = self.module.environment_path(self.root, self.cache)
+        with patch.object(self.module.sys, "_base_executable", "/different/python"):
+            self.assertNotEqual(
+                original, self.module.environment_path(self.root, self.cache)
+            )
+        with patch.object(self.module.platform, "machine", return_value="different"):
+            self.assertNotEqual(
+                original, self.module.environment_path(self.root, self.cache)
+            )
+        with patch.object(self.module.sys, "executable", "/some/venv/bin/python"):
+            self.assertEqual(
+                original, self.module.environment_path(self.root, self.cache)
+            )
+        with patch.object(self.module.sys, "version_info", (3, 99, 0)):
+            self.assertNotEqual(
+                original, self.module.environment_path(self.root, self.cache)
+            )
+
+    def test_valid_cache_checks_and_repeated_setup_do_not_install(self):
+        location = self.module.environment_path(self.root, self.cache)
+        for relative in (
+            "venv/bin/python",
+            "bats/bin/bats",
+            "bats-support/load.bash",
+            "bats-assert/load.bash",
+        ):
+            path = location / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        (location / "manifest.json").write_text(
+            json.dumps(self.module._identity(self.root))
+        )
+        calls = []
+
+        def installed_command(argv, **kwargs):
+            calls.append(argv)
+            if argv[0] == "bash":
+                output = "5"
+            elif argv[-1] == "--version":
+                output = "Bats 1.14.0"
+            else:
+                output = '{"PyYAML":"6.0.3","ruff":"0.14.0"}'
+            return subprocess.CompletedProcess(argv, 0, stdout=output)
+
+        with patch.object(self.module.subprocess, "run", side_effect=installed_command):
+            self.assertEqual(
+                self.module.check_environment(self.root, self.cache), location
+            )
+            self.assertEqual(
+                self.module.setup_environment(self.root, self.cache), location
+            )
+        self.assertFalse(any("clone" in call or "install" in call for call in calls))
+        (location / "bats-assert/load.bash").unlink()
+        with self.assertRaisesRegex(ValueError, "make setup_tests"):
+            self.module.check_environment(self.root, self.cache)
+
+    def test_helper_loading_supports_nested_tests_and_spaced_library_path(self):
+        nested = Path(self.temp.name) / "nested"
+        nested.mkdir()
+        library = Path(self.temp.name) / "helper libraries"
+        for name in ("bats-support", "bats-assert"):
+            (library / name).mkdir(parents=True)
+            (library / name / "load.bash").write_text(":\n")
+        script = (
+            'load() { source "$1.bash"; }\n'
+            f'source "{ROOT}/tests/test_helper/common.bash"\n'
+            'load_bats_helpers\nprintf "%s" "$REPO_ROOT"\n'
+        )
+        result = subprocess.run(
+            ["bash", "-c", script],
+            cwd=nested,
+            env={**os.environ, "DEVCONTAINER_BATS_LIB_PATH": str(library)},
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, str(ROOT))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Explicit setup and offline verification of pinned host test dependencies."""
+
+from __future__ import annotations
+
+import fcntl
+import hashlib
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+def dependency_pins(repo: Path) -> dict[str, str]:
+    contents = (repo / "Dockerfile").read_text()
+    pins = {}
+    for name in ("BATS_VERSION", "BATS_SUPPORT_VERSION", "BATS_ASSERT_VERSION"):
+        matches = re.findall(rf"^ARG {name}=(.*)$", contents, re.MULTILINE)
+        if len(matches) != 1 or not re.fullmatch(r"\d+\.\d+\.\d+", matches[0]):
+            raise ValueError(f"expected exactly one numeric {name} pin")
+        pins[name] = matches[0]
+    return pins
+
+
+def _identity(repo: Path) -> dict:
+    return {
+        "schema": 1,
+        "pins": dependency_pins(repo),
+        "requirements": (repo / "tests/requirements.txt").read_text(),
+        "python": str(Path(getattr(sys, "_base_executable", sys.executable)).resolve()),
+        "version": list(sys.version_info[:3]),
+        "system": platform.system(),
+        "machine": platform.machine(),
+    }
+
+
+def environment_path(repo: Path, cache_root: Path) -> Path:
+    fingerprint = hashlib.sha256(
+        json.dumps(_identity(repo), sort_keys=True).encode()
+    ).hexdigest()
+    return cache_root / fingerprint
+
+
+def _requirements(repo: Path) -> dict[str, str]:
+    return dict(
+        line.strip().split("==", 1)
+        for line in (repo / "tests/requirements.txt").read_text().splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    )
+
+
+def check_environment(repo: Path, cache_root: Path) -> Path:
+    location = environment_path(repo, cache_root)
+    try:
+        manifest = json.loads((location / "manifest.json").read_text())
+        if manifest != _identity(repo):
+            raise ValueError("dependency manifest differs")
+        for relative in (
+            "venv/bin/python",
+            "bats/bin/bats",
+            "bats-support/load.bash",
+            "bats-assert/load.bash",
+        ):
+            if not (location / relative).is_file():
+                raise ValueError(f"missing {relative}")
+        version = subprocess.run(
+            [str(location / "bats/bin/bats"), "--version"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        if version != f"Bats {dependency_pins(repo)['BATS_VERSION']}":
+            raise ValueError("BATS version differs")
+        versions = subprocess.run(
+            [
+                str(location / "venv/bin/python"),
+                "-c",
+                "import importlib.metadata as m,json,sys;"
+                "print(json.dumps({n:m.version(n) for n in sys.argv[1:]}))",
+                *_requirements(repo),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        if json.loads(versions) != _requirements(repo):
+            raise ValueError("Python dependency versions differ")
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        raise ValueError(
+            f"test dependencies unavailable ({error}); run make setup_tests"
+        ) from error
+    return location
+
+
+def setup_environment(repo: Path, cache_root: Path) -> Path:
+    if sys.version_info < (3, 10):
+        raise ValueError(
+            "Python 3.10+ required; run make setup_tests with newer Python"
+        )
+    for command in ("bash", "git", "make", "jq", "pre-commit"):
+        if not shutil.which(command):
+            raise ValueError(
+                f"{command} required; install prerequisites for make setup_tests"
+            )
+    major = subprocess.run(
+        ["bash", "-c", 'printf "%s" "${BASH_VERSINFO[0]}"'],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    if int(major) < 4:
+        raise ValueError("Bash 4+ required on PATH for make setup_tests")
+    cache_root.mkdir(parents=True, exist_ok=True)
+    with (cache_root / ".setup.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            return check_environment(repo, cache_root)
+        except ValueError:
+            pass
+        location = environment_path(repo, cache_root)
+        # Only this content-addressed environment is ours to replace.
+        if location.exists():
+            shutil.rmtree(location)
+        location.mkdir()
+        subprocess.run(
+            [sys.executable, "-m", "venv", str(location / "venv")], check=True
+        )
+        subprocess.run(
+            [
+                str(location / "venv/bin/python"),
+                "-m",
+                "pip",
+                "install",
+                "-r",
+                str(repo / "tests/requirements.txt"),
+            ],
+            check=True,
+            stdout=sys.stderr,
+        )
+        pins = dependency_pins(repo)
+        for name, pin in (
+            ("bats", "BATS_VERSION"),
+            ("bats-support", "BATS_SUPPORT_VERSION"),
+            ("bats-assert", "BATS_ASSERT_VERSION"),
+        ):
+            project = "bats-core" if name == "bats" else name
+            subprocess.run(
+                [
+                    "git",
+                    "clone",
+                    "--quiet",
+                    "--depth",
+                    "1",
+                    "--branch",
+                    f"v{pins[pin]}",
+                    f"https://github.com/bats-core/{project}.git",
+                    str(location / name),
+                ],
+                check=True,
+                stdout=sys.stderr,
+            )
+        manifest = location / "manifest.json"
+        manifest.write_text(json.dumps(_identity(repo), sort_keys=True))
+        try:
+            return check_environment(repo, cache_root)
+        except (ValueError, OSError):
+            manifest.unlink(missing_ok=True)
+            raise
+
+
+def main(arguments: list[str]) -> int:
+    cache = (
+        Path(
+            os.environ.get(
+                "DEVCONTAINER_TEST_CACHE",
+                str(
+                    Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache")))
+                    / "devcontainer-tests"
+                ),
+            )
+        )
+        .expanduser()
+        .resolve()
+    )
+    if arguments == ["setup"]:
+        print(setup_environment(REPO, cache))
+    elif arguments == ["check"]:
+        print(check_environment(REPO, cache))
+    elif arguments == ["path"]:
+        print(environment_path(REPO, cache))
+    else:
+        raise ValueError("usage: test_environment.py {setup|check|path}")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main(sys.argv[1:]))
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        print(f"test environment: {error}", file=sys.stderr)
+        raise SystemExit(1) from None

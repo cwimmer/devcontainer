@@ -17,7 +17,9 @@ ROOT = Path(__file__).resolve().parent.parent
 class DevcontainerContractTests(unittest.TestCase):
     def setUp(self):
         self.config = json.loads((ROOT / ".devcontainer/devcontainer.json").read_text())
-        self.lock = json.loads((ROOT / ".devcontainer/devcontainer-lock.json").read_text())
+        self.lock = json.loads(
+            (ROOT / ".devcontainer/devcontainer-lock.json").read_text()
+        )
 
     def check(self, config, lock):
         with tempfile.TemporaryDirectory(prefix="configuration fixture ") as directory:
@@ -43,12 +45,14 @@ class DevcontainerContractTests(unittest.TestCase):
                 "Gruntfuggly.todo-tree"
             ),
             lambda c, l: c["build"].update(dockerfile="../Dockerfile.OpenCode"),
-            lambda c, l: c.update(mounts=[
-                "source=devcontainer-opencode-data,target=/root/.local/share/opencode,type=volume"
-            ]),
-            lambda c, l: c.update(mounts=[
-                "source=config,target=/root/.config/opencode,type=volume"
-            ]),
+            lambda c, l: c.update(
+                mounts=[
+                    "source=devcontainer-opencode-data,target=/root/.local/share/opencode,type=volume"
+                ]
+            ),
+            lambda c, l: c.update(
+                mounts=["source=config,target=/root/.config/opencode,type=volume"]
+            ),
             lambda c, l: c.update(postCreateCommand="migrate"),
         ]
         for number, mutate in enumerate(mutations):
