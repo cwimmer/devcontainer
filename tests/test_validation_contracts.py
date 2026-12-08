@@ -154,5 +154,212 @@ class SourceRunnerTests(unittest.TestCase):
                 self.assertEqual(events, [])
 
 
+class FullValidationTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="full validation ")
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        (self.root / "scripts").mkdir()
+        (self.root / "bin").mkdir()
+        for name in (
+            "Makefile",
+            "Dockerfile",
+            "Dockerfile.OpenCode",
+            "Dockerfile.OpenCode2",
+        ):
+            shutil.copy(ROOT / name, self.root)
+        shutil.copy(ROOT / "scripts/verify-opencode2.sh", self.root / "scripts")
+        self.log = self.root / "calls"
+        self.env = {
+            **os.environ,
+            "IMAGE_REPO": str(self.root),
+            "IMAGE_LOG": str(self.log),
+            "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
+            "SKIP": "source-tests",
+        }
+        self.executable(
+            "docker",
+            f'#!/bin/sh\nexec python3 "{ROOT}/tests/test_helper/image-docker.py" "$@"\n',
+        )
+        self.executable(
+            "pre-commit",
+            """#!/usr/bin/env python3
+import json,os,sys
+with open(os.environ["IMAGE_LOG"],"a") as log:
+    log.write(json.dumps(["pre-commit",*sys.argv[1:]])+"\\n")
+if os.environ.get("SKIP"):
+    sys.exit(88)
+sys.exit(int(os.environ.get("SOURCE_STATUS","0")))
+""",
+        )
+
+    def executable(self, name, contents):
+        path = self.root / "bin" / name
+        path.write_text(contents)
+        path.chmod(0o755)
+
+    def run_full(self, arch="x86_64", parallel=False, **overrides):
+        self.log.write_text("")
+        result = subprocess.run(
+            [
+                "make",
+                "-s",
+                *(["-j4"] if parallel else []),
+                f"HOST_ARCH={arch}",
+                "test_all",
+            ],
+            cwd=self.root,
+            env={**self.env, **overrides},
+            capture_output=True,
+            text=True,
+        )
+        calls = [json.loads(line) for line in self.log.read_text().splitlines()]
+        return result, calls
+
+    def test_full_gate_runs_source_before_all_lanes_and_shares_base(self):
+        for arch in ("x86_64", "arm64", "aarch64"):
+            for parallel in (False, True):
+                with self.subTest(arch=arch, parallel=parallel):
+                    result, calls = self.run_full(arch, parallel)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(calls[0], ["pre-commit", "run", "--all-files"])
+                    self.assertEqual(
+                        sum(call[:1] == ["pre-commit"] for call in calls), 1
+                    )
+                    builds = [call for call in calls if call[:2] == ["buildx", "build"]]
+                    self.assertEqual(len(builds), 6)
+                    native = "linux/amd64" if arch == "x86_64" else "linux/arm64"
+                    for dockerfile in (
+                        "Dockerfile",
+                        "Dockerfile.OpenCode",
+                        "Dockerfile.OpenCode2",
+                    ):
+                        lane = [
+                            call
+                            for call in builds
+                            if (
+                                call[call.index("-f") + 1]
+                                if "-f" in call
+                                else "Dockerfile"
+                            )
+                            == dockerfile
+                        ]
+                        self.assertEqual(
+                            [call[call.index("--platform") + 1] for call in lane],
+                            ["linux/amd64,linux/arm64", native],
+                        )
+                    self.assertTrue(
+                        any(call[-2:] == ["opencode", "--version"] for call in calls)
+                    )
+                    self.assertFalse(
+                        any("--push" in call or "upgrade" in call for call in calls)
+                    )
+
+    def test_lint_or_source_failure_prevents_any_image_calls(self):
+        result, calls = self.run_full(SOURCE_STATUS="17")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(calls, [["pre-commit", "run", "--all-files"]])
+
+    def test_build_and_runtime_failures_propagate(self):
+        for failure in (
+            "base-build",
+            "v1-build",
+            "v2-multi-build",
+            "v2-native-build",
+            "version",
+        ):
+            with self.subTest(failure=failure):
+                result, _ = self.run_full(IMAGE_FAIL=failure)
+                self.assertNotEqual(result.returncode, 0)
+        result, calls = self.run_full(IMAGE_BATS_STATUS="17")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse(any("Dockerfile.OpenCode2" in call for call in calls))
+
+    def test_upgrade_targets_remain_pin_only(self):
+        targets = (
+            "upgrade",
+            "upgrade-terraform",
+            "upgrade-golang",
+            "upgrade-kubectl",
+            "upgrade-tflint",
+            "upgrade-trivy",
+            "upgrade-terraform-docs",
+            "upgrade-doctl",
+            "upgrade-gh",
+            "upgrade-bats",
+            "upgrade-helm",
+            "upgrade-kind",
+            "upgrade-kubectx",
+            "upgrade-asdf",
+            "upgrade-nodejs",
+            "upgrade-opencode",
+            "upgrade-opencode2",
+        )
+        for target in targets:
+            with self.subTest(target=target):
+                result = subprocess.run(
+                    ["make", "-sn", target],
+                    cwd=ROOT,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("scripts/update-versions.sh", result.stdout)
+                for forbidden in (
+                    "test_source",
+                    "test_all",
+                    "setup_tests",
+                    "pre-commit",
+                    "docker build",
+                ):
+                    self.assertNotIn(forbidden, result.stdout)
+
+
+class RemoteUpdateTests(unittest.TestCase):
+    def test_unchanged_checkout_still_validates_and_failures_stop_the_flow(self):
+        driver = ROOT / "scripts/update-devcontainer.sh"
+        self.assertTrue(driver.exists())
+        expected = [
+            "make upgrade",
+            "git status --short",
+            "git diff",
+            "make setup_tests",
+            "make test_all",
+        ]
+        for failure in ("", "upgrade", "setup_tests", "test_all"):
+            with (
+                self.subTest(failure=failure),
+                tempfile.TemporaryDirectory(prefix="remote update ") as temporary,
+            ):
+                root = Path(temporary)
+                (root / "scripts").mkdir()
+                shutil.copy(driver, root / "scripts")
+                for name in ("make", "git"):
+                    executable = root / name
+                    executable.write_text(
+                        '#!/bin/sh\nprintf "%s %s\\n" "${0##*/}" "$*" >> "$CALL_LOG"\n'
+                        '[ "$1" != "$FAIL_COMMAND" ] || exit 23\n'
+                    )
+                    executable.chmod(0o755)
+                result = subprocess.run(
+                    ["bash", str(root / "scripts/update-devcontainer.sh")],
+                    cwd="/",
+                    env={
+                        **os.environ,
+                        "PATH": str(root) + os.pathsep + os.environ["PATH"],
+                        "CALL_LOG": str(root / "calls"),
+                        "FAIL_COMMAND": failure,
+                    },
+                    capture_output=True,
+                    text=True,
+                )
+                calls = (root / "calls").read_text().splitlines()
+                stop = (
+                    expected.index("make " + failure) + 1 if failure else len(expected)
+                )
+                self.assertEqual(calls, expected[:stop])
+                self.assertEqual(result.returncode, 23 if failure else 0, result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -105,6 +105,11 @@ setup_tests:
 test_source:
 	bash tests/run-source-tests.sh
 
+.PHONY: test_all
+test_all:
+	env -u SKIP pre-commit run --all-files
+	$(MAKE) test_opencode test_opencode2
+
 .PHONY: upgrade-terraform
 upgrade-terraform:
 	@echo "Updating Terraform version in Dockerfile..."
