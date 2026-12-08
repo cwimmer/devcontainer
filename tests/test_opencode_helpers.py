@@ -131,6 +131,63 @@ class WorkflowAssertionsTests(unittest.TestCase):
         check_v2_workflow(self.workflow)
         check_existing_lanes(self.workflow)
 
+    def test_source_gate_precedes_builds_and_rejects_bypasses(self):
+        import workflow_assertions
+
+        self.assertTrue(hasattr(workflow_assertions, "check_source_gate"))
+        check_source_gate = workflow_assertions.check_source_gate
+        check_source_gate(self.workflow)
+        steps = self.workflow["jobs"]["build"]["steps"]
+        source_index = next(
+            i for i, step in enumerate(steps) if step.get("id") == "test_source"
+        )
+        setup_index = next(
+            i for i, step in enumerate(steps) if step.get("id") == "setup_source_tests"
+        )
+        build_index = next(
+            i
+            for i, step in enumerate(steps)
+            if step.get("uses", "").startswith("docker/build-push-action@")
+        )
+        mutations = [
+            lambda w: w["jobs"]["build"]["steps"].pop(source_index),
+            lambda w: w["jobs"]["build"]["steps"].append(
+                w["jobs"]["build"]["steps"].pop(source_index)
+            ),
+            lambda w: w["jobs"]["build"]["steps"].append(
+                copy.deepcopy(w["jobs"]["build"]["steps"][source_index])
+            ),
+            lambda w: w["jobs"]["build"]["steps"][source_index].update(
+                run="make test_source || true"
+            ),
+            lambda w: w["jobs"]["build"]["steps"][setup_index].update(
+                run="echo setup skipped"
+            ),
+            lambda w: w["jobs"]["build"].update({"continue-on-error": True}),
+        ]
+        for index in (source_index, setup_index, build_index):
+            mutations.extend(
+                [
+                    lambda w, i=index: w["jobs"]["build"]["steps"][i].update(
+                        {"continue-on-error": True}
+                    ),
+                    lambda w, i=index: w["jobs"]["build"]["steps"][i].update(
+                        {"if": "always()"}
+                    ),
+                    lambda w, i=index: w["jobs"]["build"]["steps"][i].update(
+                        {"if": "github.event_name != 'pull_request'"}
+                    ),
+                ]
+            )
+        for number, mutate in enumerate(mutations):
+            with self.subTest(mutation=number):
+                changed = copy.deepcopy(self.workflow)
+                mutate(changed)
+                with self.assertRaises(ValueError):
+                    check_source_gate(changed)
+        result = self.invoke(self.workflow_path, "source")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_existing_lane_contract_rejects_legacy_behavior_mutations(self) -> None:
         base_name = "Build and push base multi-architecture image"
         v1_name = "Build and push OpenCode multi-architecture image"

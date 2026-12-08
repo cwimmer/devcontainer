@@ -427,11 +427,59 @@ def check_existing_lanes(workflow: dict) -> None:
     _check_failure_gates(build, selected_gates)
 
 
+def check_source_gate(workflow: dict) -> None:
+    """Source tests must succeed before any expensive image build is eligible."""
+    build, steps, _ = _steps(workflow)
+    positions = []
+    for step_id, command in (
+        ("setup_source_tests", "make setup_tests"),
+        ("test_source", "make test_source"),
+    ):
+        matches = [
+            (index, step)
+            for index, step in enumerate(steps)
+            if step.get("id") == step_id
+        ]
+        if len(matches) != 1:
+            raise ValueError(f"{step_id}: expected exactly one source gate step")
+        index, step = matches[0]
+        if step.get("run", "").strip() != command:
+            raise ValueError(f"{step_id}.run: expected {command!r}")
+        positions.append(index)
+    checkouts = [
+        index
+        for index, step in enumerate(steps)
+        if step.get("uses", "").startswith("actions/checkout@")
+    ]
+    builds = [
+        index
+        for index, step in enumerate(steps)
+        if step.get("uses", "").startswith("docker/build-push-action@")
+    ]
+    if (
+        not checkouts
+        or not builds
+        or not (checkouts[0] < positions[0] < positions[1] < min(builds))
+    ):
+        raise ValueError(
+            "checkout, source setup, source tests, and builds must be in order"
+        )
+    _check_failure_gates(
+        build,
+        [(f"jobs.build.steps[{index}]", step) for index, step in enumerate(steps)],
+    )
+
+
 def main(arguments: list[str]) -> int:
-    if len(arguments) != 2 or arguments[1] not in {"v2", "existing"}:
-        raise ValueError("usage: workflow_assertions.py PATH {v2|existing}")
+    contracts = {
+        "v2": check_v2_workflow,
+        "existing": check_existing_lanes,
+        "source": check_source_gate,
+    }
+    if len(arguments) != 2 or arguments[1] not in contracts:
+        raise ValueError("usage: workflow_assertions.py PATH {v2|existing|source}")
     workflow = load_workflow(Path(arguments[0]))
-    (check_v2_workflow if arguments[1] == "v2" else check_existing_lanes)(workflow)
+    contracts[arguments[1]](workflow)
     return 0
 
 

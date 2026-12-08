@@ -20,6 +20,26 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
+      - name: Provision host test prerequisites
+        run: |
+          if ! command -v jq >/dev/null ||
+             ! python3 -m venv --help >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y jq python3-venv
+          fi
+          python3 -m venv "$RUNNER_TEMP/devcontainer-precommit"
+          "$RUNNER_TEMP/devcontainer-precommit/bin/python" \
+            -m pip install pre-commit==4.7.0
+          echo "$RUNNER_TEMP/devcontainer-precommit/bin" >> "$GITHUB_PATH"
+
+      - name: Set up source test dependencies
+        id: setup_source_tests
+        run: make setup_tests
+
+      - name: Run source-only tests before image builds
+        id: test_source
+        run: make test_source
+
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
 
