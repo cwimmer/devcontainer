@@ -45,8 +45,15 @@ retained as the rollback source. Detailed operator steps and caveats are in
 
 The BATS suite checks tooling, version-update behavior, image build orchestration,
 devcontainer configuration, and safe data-copy behavior. Docker operations and
-network responses are mocked for many script-level scenarios. The GitHub Actions
-workflow builds and tests the base image, builds derived variants, and verifies
+network responses are mocked for source-level scenarios. `make test_source`
+runs these source contracts and Python regressions without real image operations
+or live discovery. Actual runtime BATS checks are separated under `tests/runtime`.
+Pre-commit and an early CI step share the source gate; `make upgrade` remains a
+pin editor. The remote driver always runs `make test_all`, including unchanged
+updates, adding both-architecture builds and host-native runtime checks.
+
+The GitHub Actions workflow gates image builds on the host source suite, then
+builds and tests the base image, builds derived variants, and verifies
 the v2 image's runtime version before its multi-platform publication step.
 
 ## Source map
@@ -60,6 +67,10 @@ the v2 image's runtime version before its multi-platform publication step.
 - `.devcontainer/devcontainer.json` — v2 recipe and persistent volume selection
 - `.github/workflows/image-build.yaml` — CI build, test, verify, and conditional push stages
 - `tests/test-opencode-support.bats` — updater, data-copy, image-build, and devcontainer checks
+- `tests/run-source-tests.sh` — source-only gate
+- `tests/run-image-tests.sh` — built-image BATS gate
+- `scripts/update-devcontainer.sh` — complete remote update/validation sequence
+- `.pre-commit-config.yaml` — commit-time source/lint gate
 - `docs/opencode-v2-transition.md` — operator-level migration and rollback flow
 
 ## Confidence / gaps

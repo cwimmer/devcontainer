@@ -15,6 +15,7 @@ Use the Make targets documented in the root [README](../../README.md):
 make test
 make test_opencode
 make test_opencode2
+make test_all
 ```
 
 These build both supported platforms and runtime-check the locally loaded
@@ -22,6 +23,8 @@ host-native image. Use `make test_native`,
 `make test_native_opencode`, and `make test_native_opencode2` for host-only
 builds. Derived-image targets independently build/check the base as a
 prerequisite but resolve their base from the published `latest` image.
+`make test_all` runs every lint/source check before the multi-platform image
+targets; it clears inherited pre-commit skips and never publishes.
 
 ## Upgrade pinned tools
 
@@ -30,12 +33,24 @@ including `make upgrade-opencode` and `make upgrade-opencode2`, update one
 version lane. Use `bash scripts/update-versions.sh --all --check-only` to
 discover changes without writing files, or replace `--all` with `--tool TOOL`
 to check one tool. `--check-only` alone is invalid. Review the Dockerfile diff
-and run the relevant image checks after a pin changes.
+and run `make test_source` before committing. Upgrade targets remain pin-only:
+their success is not evidence of passing validation.
+
+For laptop setup, run `make setup_tests` and `pre-commit install` after installing
+the host prerequisites in the README. Normal commits enforce source-only tests
+without building or testing images.
+
+On the capable remote machine, `/update-devcontainer` delegates to
+`bash scripts/update-devcontainer.sh`. The driver updates pins, inspects the
+entire checkout, refreshes source dependencies, and always runs `make test_all`,
+including unchanged-pin runs. Allow at least 60 minutes and report failed,
+unavailable, skipped, or timed-out required checks as failed/incomplete.
 
 ## CI and publication
 
 The GitHub Actions workflow runs on pushes and pull requests targeting `main`,
-and supports manual dispatch. It builds/tests the base image, builds derived
+and supports manual dispatch. It provisions and runs host source tests before
+any image build, then builds/tests the base image, builds derived
 images, verifies v2 natively against the Dockerfile pin, and conditionally
 pushes the multi-platform images on `main`. A configured push destination is
 not proof of a completed publication; inspect the workflow run and registry
@@ -70,6 +85,9 @@ See [open-questions](open-questions.md) for the unresolved verification work.
 - `Makefile` — image build/check and upgrade commands
 - `Dockerfile.OpenCode2` — current v2 version pin for comparison with transition documentation
 - `scripts/update-versions.sh` — version discovery and pin updates
+- `scripts/update-devcontainer.sh` — remote update and mandatory full validation
+- `tests/run-source-tests.sh` — shared source gate
+- `.pre-commit-config.yaml` — normal commit validation gate
 - `scripts/prepare-opencode2-data.sh` — safe volume-copy preparation
 - `scripts/verify-opencode2.sh` — v2 image runtime verification
 - `.github/workflows/image-build.yaml` — CI triggers and conditional publication

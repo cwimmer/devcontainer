@@ -135,11 +135,55 @@ for host-side copy, continuity, downstream, and rollback instructions.
 
 ### Testing
 
-The BATS test suite lives in `tests/test-*.bats` and asserts that the
-devcontainer's tooling, upgrade workflow, and OpenCode wiring stay
-consistent. The base targets invoke the suite inside the freshly built base
-image; the derived-image targets first run their base prerequisite and then
-build and check the requested OpenCode variant.
+Validation has two tiers:
+
+- **Laptop/commit:** `make test_source` runs source contracts, Python regressions,
+  and mocked updater/Docker orchestration. It never builds, pulls, or runs images.
+- **Capable remote host:** `make test_all` runs every configured lint hook and the
+  source suite, builds base/v1/v2 for `linux/amd64` and `linux/arm64`, and checks
+  host-native images. It does not runtime-test the other architecture.
+
+#### Host setup (no container required)
+
+Install GNU Make, Bash 4+, Python 3.10+ with venv support, Git, jq, and GNU
+sed/coreutils. On Ubuntu, the host packages include `make bash python3-venv git
+jq sed coreutils`; use your normal package installation procedure. On macOS,
+install newer Bash, GNU sed and coreutils (for example with Homebrew) and put
+their `bin`/`gnubin` directories ahead of the system tools on `PATH`. macOS's
+default Bash 3 and BSD `sed -i` do not support the existing updater suite.
+
+Install `pre-commit==4.7.0` in an isolated environment (for example
+`pipx install pre-commit==4.7.0`), then:
+
+```sh
+make setup_tests
+pre-commit install
+make test_source
+```
+
+Setup downloads pinned BATS/helper libraries and the Python dependencies from
+`tests/requirements.txt` into an isolated content-addressed host cache. Re-run
+`make setup_tests` after a dependency-pin change or an incomplete setup. Warm
+source runs use the cache without installing dependencies or contacting version
+APIs. Missing/stale dependencies fail with setup guidance, not skipped tests.
+The default cache is `${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-tests`;
+`DEVCONTAINER_TEST_CACHE` overrides its parent directory.
+
+Normal commits run the entire source suite once, even for configuration-only or
+deletion-only changes, plus the existing linters. Pre-commit checks staged
+changes using its normal unstaged-change isolation. Hooks are locally
+bypassable; CI reruns the source gate before any image build.
+
+Run the focused source BATS suite or all commit checks manually:
+
+```sh
+bash tests/run-bats.sh tests/test-opencode-support.bats
+pre-commit run --all-files
+```
+
+`run-bats.sh` accepts explicit source-suite filenames (not runtime files or
+arbitrary BATS options). `make pre-commit` is a separate setup/refresh command
+that installs and **autoupdates** hooks; do not use it as a check-only command.
 
 BATS remains the integration runner: keep command orchestration, simple
 assertions, and readable scenario intent in BATS. Literal heredocs are suitable
@@ -149,22 +193,24 @@ checks live in `tests/test_helper/image_assertions.py`, semantic workflow checks
 in `tests/test_helper/workflow_assertions.py`, and their Python regressions in
 `tests/test_opencode_helpers.py`.
 
-The supported runner installs the test-only dependencies pinned in
-`tests/requirements.txt` (PyYAML 6.0.3 and Ruff 0.14.0) into a temporary
-directory, runs Ruff lint and format checks, and removes the temporary
-directory on exit. Dependency installation needs package-index network access;
-the mocked test scenarios themselves do not access the network or Docker
-daemon. Run the focused OpenCode suite or the complete four-file suite from the
-repository root:
+Source BATS files are explicitly selected from `tests/test-*-support.bats`;
+Python regression discovery covers `tests/test_*.py`. Image-only checks live in
+`tests/runtime/` and existing Make/verifier smoke commands. Source validation
+denies unmocked Docker/curl/wget calls, including failures swallowed by a test.
+Direct provisioned BATS usage needs the cache's tools and Python on `PATH` and
+`DEVCONTAINER_BATS_LIB_PATH` set to the cache environment directory.
+
+On the remote machine, `/update-devcontainer` delegates to:
 
 ```sh
-bash tests/run-bats.sh tests/test-opencode-support.bats
-bash tests/run-bats.sh tests/test-bats-support.bats tests/test-gh-support.bats tests/test-opencode-support.bats tests/test-file-support.bats
+bash scripts/update-devcontainer.sh
 ```
 
-Direct `bats` invocation is also supported when the pinned requirements have
-been explicitly provisioned in the Python environment used by the suite; it
-does not install them automatically.
+The driver updates pins, inspects the entire checkout, refreshes test setup,
+and runs `make test_all` **even when no pins changed**. Allow at least 60
+minutes. Failed, unavailable, skipped, or timed-out required checks are not
+success. Full validation does not push or publish; image-build/native-runtime
+results are separate evidence from GitHub Actions or registry publication.
 
 ### Upgrading tool versions
 
@@ -175,6 +221,10 @@ make upgrade-opencode2        # OpenCode v2 only
 bash scripts/update-versions.sh --all --check-only
 bash scripts/update-versions.sh --tool opencode2 --version 2.0.29
 ```
+
+`make upgrade` and individual upgrade targets edit pins only; success does not
+mean tests passed. Run the source gate before committing, or use the remote
+command above for complete update-and-validation.
 
 For OpenCode, discovery selects the highest canonical stable 1.x version for
 `opencode` and 2.x version for `opencode2`. Explicit OpenCode versions must

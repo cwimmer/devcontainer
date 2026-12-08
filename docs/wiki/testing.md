@@ -7,90 +7,98 @@ confidence: high
 
 # Testing
 
-## BATS suite
+## Laptop and commit gate
 
-The supported test runner is `tests/run-bats.sh`. It installs the pinned,
-test-only Python dependencies from `tests/requirements.txt` into a temporary
-directory, runs Ruff lint and format checks over Python helpers, then invokes
-BATS. Package-index access is required for dependency installation.
+`make setup_tests` explicitly provisions pinned BATS, bats-support, bats-assert,
+and Python requirements into a reusable isolated host cache. Prerequisites:
+GNU Make, Bash 4+, Python 3.10+ with venv, Git, jq, GNU sed/coreutils, and
+pre-commit (reproducible setup version: `4.7.0`). macOS requires newer Bash and
+GNU tools ahead of system tools on PATH; see the root README.
 
-Run one suite or all four from the repository root:
+`make test_source` runs Ruff, all `tests/test_*.py` regressions, and the explicit
+four-file source BATS suite. These checks include independent devcontainer and
+workflow contracts, fixture-based updater discovery, and mocked Docker
+orchestration. They do not build/run/pull images or access real version APIs.
+Unmocked Docker/curl/wget calls are denied and logged; even swallowed failures
+fail the outer runner.
+
+Routine checks do not install dependencies. Missing/stale caches require an
+explicit `make setup_tests`. The cache parent defaults to
+`${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-tests` and is overridable with
+`DEVCONTAINER_TEST_CACHE`. BATS helper lookup uses
+`DEVCONTAINER_BATS_LIB_PATH`; built images use `/usr/local/share`.
+
+The pre-commit `source-tests` hook runs the complete source suite once on every
+normal commit, without changed filenames, including config-only/deletion-only
+changes. Existing yamllint, ShellCheck, actionlint, and Ruff hooks remain.
+Pre-commit supplies normal staged/unstaged isolation; integration tests verify
+that unstaged repairs cannot hide staged regressions.
 
 ```sh
+make setup_tests
+pre-commit install
+make test_source
 bash tests/run-bats.sh tests/test-opencode-support.bats
-bash tests/run-bats.sh tests/test-bats-support.bats tests/test-gh-support.bats tests/test-opencode-support.bats tests/test-file-support.bats
-```
-
-The BATS tests cover installed tools, update targets, version updater behavior,
-OpenCode image checks, data-copy safety, and repository devcontainer
-configuration. Python helpers hold semantic assertions for Docker-call logs,
-workflow configuration, and complex test fixtures. Many scenarios use mocked
-Docker and curl commands; they test orchestration and error handling without
-accessing a Docker daemon or remote APIs.
-
-## Contributor quality gates
-
-`.pre-commit-config.yaml` configures strict yamllint, ShellCheck (including
-shell scripts and BATS files), actionlint, and Ruff lint/format hooks for the
-Python test helpers. With pre-commit installed, run the configured hooks without
-intentionally updating their pinned versions:
-
-```sh
 pre-commit run --all-files
 ```
 
-`make pre-commit` is a setup-and-refresh workflow: it runs `pre-commit install`,
-`pre-commit autoupdate`, and then `pre-commit run --all-files`. Unlike a check-only
-invocation, it can update hook revisions in `.pre-commit-config.yaml` and installs
-Git hooks. Review those changes before committing. These hooks cover more
-linters than `tests/run-bats.sh`, whose lint gates are Ruff checks only.
+The focused wrapper accepts only explicit source BATS filenames. Unlike
+check-only commands, `make pre-commit` installs and autoupdates hooks.
+Hooks can be bypassed locally; CI reruns source validation before image builds.
 
-## Image checks
+## Image and complete remote checks
 
-`make test`, `make test_opencode`, and `make test_opencode2` build for
-`linux/amd64` and `linux/arm64`, then load and runtime-check the host-native
-image. Their `test_native*` counterparts build only for the host platform.
-Derived-image targets also run the base target as a prerequisite. The v2
-targets call `scripts/verify-opencode2.sh`, which compares the runtime-reported
-OpenCode version with the `Dockerfile.OpenCode2` pin.
+`tests/runtime/test-base-runtime.bats` contains actual `file` smoke checks.
+`tests/run-image-tests.sh` runs only that suite in a built base image without
+host Python dependency setup. Make retains base metadata/BATS/gh smoke checks,
+v1 `opencode --version`, and the v2 pin/runtime verifier.
 
-These checks establish only the local build/runtime results they execute. A
-multi-platform build does not runtime-test the non-native architecture; remote
-workflow execution and registry publication need separate evidence.
+`make test_all` first runs `pre-commit run --all-files` with inherited `SKIP`
+cleared, then invokes both derived multi-platform Make targets in one graph.
+Their common base prerequisite runs once. Source/lint failure prevents any
+image build, including under parallel Make.
 
-**Known ARM64 verification gap:** `Dockerfile` downloads and installs a
-`doctl-…-linux-amd64.tar.gz` archive unconditionally, including for ARM64 builds.
-The checked-in suites exercise doctl version updating but do not run
-`doctl --version`. Consequently, a successful ARM64 build does not establish
-that its doctl binary is native or usable. Inspect the installed binary and
-runtime-check doctl on ARM64 before claiming tool parity; see
-[open-questions](open-questions.md).
+The existing `test`, `test_opencode`, and `test_opencode2` targets build both
+linux/amd64 and linux/arm64, load native images, and runtime-check native only.
+The `test_native*` alternatives remain available but are not the complete
+remote gate. Derived recipes still resolve the published base, not the
+independently checked local base.
+
+`/update-devcontainer` calls the remote driver to upgrade, inspect all checkout
+changes, explicitly refresh setup, and run full validation even for unchanged
+pins. CI provisions source dependencies and fails before image builds if source
+tests fail. Local full-validation evidence does not establish CI/publication.
 
 ## Source map
-- `README.md` — supported test commands and verification scope
-- `Makefile` — local image build and runtime-check targets
-- `.pre-commit-config.yaml` — configured lint hooks and their pinned revisions
-- `Dockerfile` — architecture-specific doctl archive selection
-- `tests/run-bats.sh` — pinned dependencies, Ruff checks, and BATS invocation
-- `tests/requirements.txt` — test-only Python dependency pins
-- `tests/test-bats-support.bats` — BATS tool and asdf wiring checks
-- `tests/test-gh-support.bats` — GitHub CLI installation and upgrade checks
-- `tests/test-file-support.bats` — `file` command checks
-- `tests/test-opencode-support.bats` — updater, image, data-copy, and devcontainer integration checks
-- `tests/test_opencode_helpers.py` — Python helper regressions
-- `tests/test_helper/common.bash` — repository-root resolution for BATS suites
-- `tests/test_helper/updater.bash` — isolated version-updater fixtures
-- `tests/test_helper/updater-curl.bash` — mocked version-discovery responses
-- `tests/test_helper/image-build.bash` — image-build fixtures and assertion entry points
-- `tests/test_helper/image-docker.py` — mocked Docker behavior for image checks
-- `tests/test_helper/image_assertions.py` — semantic image-build and verifier call assertions
-- `tests/test_helper/workflow_assertions.py` — semantic CI workflow assertions
-- `tests/test_helper/data-copy.bash` — isolated volume-copy fixtures
-- `tests/test_helper/data-copy-docker.py` — mocked Docker behavior for volume-copy checks
-- `tests/test_helper/data_copy_assertions.py` — data-copy and devcontainer configuration assertions
-- `scripts/verify-opencode2.sh` — v2 runtime pin check
-- `.github/workflows/image-build.yaml` — CI test and image verification sequence
+- `README.md` — host setup, commands, dependency and evidence boundaries
+- `Makefile` — setup/source/full and native/multi-platform image targets
+- `.pre-commit-config.yaml` — lint and always-run source hook
+- `tests/run-source-tests.sh` — source suite, lint/unit discovery, external guards
+- `tests/run-bats.sh` — focused source wrapper
+- `tests/run-image-tests.sh` — image-only BATS runner
+- `tests/runtime/test-base-runtime.bats` — file-command runtime checks
+- `tests/requirements.txt` — Python dependency pins
+- `tests/test_helper/test_environment.py` — host environment setup/check/cache
+- `tests/test_helper/common.bash` — portable helper resolution
+- `tests/test_helper/deny-external.sh` — fail-closed external command guard
+- `tests/test-bats-support.bats` — source/asdf contracts and mocked bats updater
+- `tests/test-gh-support.bats` — source contracts and mocked gh updater
+- `tests/test-file-support.bats` — README contract only
+- `tests/test-opencode-support.bats` — source/update/copy/Make/verifier contracts
+- `tests/test_opencode_helpers.py` — semantic helper regressions
+- `tests/test_validation_contracts.py` — configuration/runner/full/remote behavior
+- `tests/test_validation_environment.py` — cache, setup, and helper regressions
+- `tests/test_validation_hooks.py` — disposable-repository commit isolation
+- `tests/test_helper/workflow_assertions.py` — source gate and publication semantics
+- `scripts/update-devcontainer.sh` — remote update-and-validation driver
+- `scripts/verify-opencode2.sh` — actual v2 pin/runtime verification
+- `.github/workflows/image-build.yaml` — host source gate, image tests/publication
+- `Dockerfile` — dependency pins and known amd64-only doctl archive
 
 ## Confidence / gaps
-- Solid: The documented local commands, pinned test dependencies, hook configuration, and test responsibilities match repository source. The doctl archive is explicitly amd64-specific, and the checked-in tests contain no doctl runtime check.
-- Uncertain / to verify: No test suite, lint hook, or image build was run for this documentation correction; current remote CI status is not available from checked-in files. ARM64 doctl functionality remains unverified.
+- Solid: source/unit/mock suite and lint hooks have run successfully; original
+  test coverage was retained when runtime/Python-wrapper cases were relocated.
+- Inferred: warm source validation is suitable for laptops; actual laptop timing
+  has not been measured.
+- Uncertain: full image results and remote CI/publication require their own
+  observed evidence. ARM64 doctl usability remains a pre-existing runtime gap.

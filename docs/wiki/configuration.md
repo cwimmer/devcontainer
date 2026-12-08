@@ -37,6 +37,16 @@ feature lock file records its resolved version and digest.
 `superpowers` is also recorded as a Git submodule in `.gitmodules`; it is an
 external repository checkout, not source maintained in this project.
 
+Host test dependencies are explicitly provisioned by `make setup_tests` from
+the Dockerfile's BATS/helper pins and `tests/requirements.txt`. They live outside
+the checkout under `${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-tests`;
+`DEVCONTAINER_TEST_CACHE` overrides the cache parent. Python interpreter/platform
+identity and dependency contents select the cache environment.
+
+`DEVCONTAINER_BATS_LIB_PATH` selects portable BATS helper libraries for source
+runs. The built-image fallback remains `/usr/local/share`. Pre-commit adds an
+always-run source test hook alongside its existing lint hooks.
+
 ## Source map
 - `Dockerfile` — base tool version pins and asdf installation
 - `Dockerfile.OpenCode` — Node.js and OpenCode v1 pins
@@ -47,6 +57,10 @@ external repository checkout, not source maintained in this project.
 - `.devcontainer/devcontainer-lock.json` — locked feature version and digest
 - `opencode.json` — plugin and skill sources
 - `.gitmodules` — Superpowers submodule source
+- `tests/test_helper/test_environment.py` — dependency cache configuration
+- `tests/test_helper/common.bash` — helper-library path configuration
+- `tests/requirements.txt` — Python test pins
+- `.pre-commit-config.yaml` — source/lint hook configuration
 
 ## Confidence / gaps
 - Solid: Checked-in pins, configured image selection, mounts, and plugin sources are directly verified.

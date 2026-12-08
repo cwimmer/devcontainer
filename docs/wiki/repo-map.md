@@ -23,7 +23,7 @@ confidence: high
 | `superpowers` | Git submodule pointing to `obra/superpowers`; its files are maintained in that separate repository |
 | `opencode.json` | OpenCode plugin and skill source configuration |
 | `.tool-versions` | asdf versions used when working in the repository |
-| `.pre-commit-config.yaml` | Pinned contributor lint hooks |
+| `.pre-commit-config.yaml` | Pinned lint hooks and always-run source test gate |
 
 The image and version-management relationships are summarized in
 [architecture](architecture.md). Test entry points are listed in
@@ -42,10 +42,18 @@ The image and version-management relationships are summarized in
 - `scripts/update-versions.sh` — tool-version discovery and pin updates
 - `scripts/prepare-opencode2-data.sh` — standalone volume-copy preparation
 - `scripts/verify-opencode2.sh` — local v2 image verification
-- `tests/run-bats.sh` — test entry point and Python lint gates
+- `tests/run-bats.sh` — focused source-test wrapper
+- `tests/run-source-tests.sh` — offline host source/unit/mock gate
+- `tests/run-image-tests.sh` — built-base-image runtime BATS entry point
+- `tests/runtime/test-base-runtime.bats` — actual file-command runtime checks
+- `tests/test_helper/test_environment.py` — portable pinned host setup and cache
+- `tests/test_validation_contracts.py` — source/full/remote/configuration contracts
+- `tests/test_validation_environment.py` — dependency setup/cache regressions
+- `tests/test_validation_hooks.py` — staged-change/commit-gate regressions
+- `scripts/update-devcontainer.sh` — deterministic remote update-and-test driver
 - `tests/test-bats-support.bats` — BATS wiring checks
 - `tests/test-gh-support.bats` — GitHub CLI installation checks
-- `tests/test-file-support.bats` — file-command checks
+- `tests/test-file-support.bats` — file-command README contract
 - `tests/test-opencode-support.bats` — updater, image, volume-copy, and configuration integration checks
 - `tests/test_opencode_helpers.py` — Python helper regressions
 - `tests/test_helper/common.bash` — shared repository-root setup
