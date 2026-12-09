@@ -17,6 +17,9 @@ class StartupTests(unittest.TestCase):
             root = Path(temporary) / "space in repo"
             (root / ".devcontainer").mkdir(parents=True)
             (root / "bin").mkdir()
+            git_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            git_env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+            subprocess.run(["git", "init", "-q", str(root)], check=True, env=git_env)
             shutil.copy(ROOT / ".devcontainer/post-start.sh", root / ".devcontainer")
             log = root / "calls"
             for command in ("python3", "make", "pre-commit"):
@@ -150,6 +153,24 @@ class StartupHookTests(unittest.TestCase):
         self.assertEqual(other_hook.read_text(), "#!/bin/sh\nexit 0\n")
         self.assertFalse((victim / ".git/hooks/pre-commit.legacy").exists())
         self.assertTrue((self.root / ".git/hooks/pre-commit").is_file())
+
+    def test_missing_checkout_git_does_not_install_parent_hook(self):
+        child = self.root / "nested-checkout"
+        (child / ".devcontainer").mkdir(parents=True)
+        (child / "tests/test_helper").mkdir(parents=True)
+        shutil.copy(ROOT / ".devcontainer/post-start.sh", child / ".devcontainer")
+        (child / "tests/test_helper/test_environment.py").write_text("pass\n")
+        (child / "Makefile").write_text("setup_tests:\n\t@true\n")
+        shutil.copy(self.root / ".pre-commit-config.yaml", child)
+        result = subprocess.run(
+            ["bash", ".devcontainer/post-start.sh"],
+            cwd=child,
+            env=self.env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.root / ".git/hooks/pre-commit").exists())
 
 
 class ImageSetupContractTests(unittest.TestCase):

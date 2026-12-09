@@ -23,8 +23,18 @@ run_stage() {
     fi
 }
 
+check_checkout() {
+    local root
+    root="$(git rev-parse --show-toplevel)" || return 1
+    if [[ "$(cd -- "$root" && pwd -P)" != "$(pwd -P)" ]]; then
+        printf 'Expected the workspace itself to be the Git checkout root.\n' >&2
+        return 1
+    fi
+}
+
 run_stage "image prerequisites; rebuild with the updated published base" \
     python3 tests/test_helper/test_environment.py prerequisites
+run_stage "Git checkout root" check_checkout
 run_stage "test dependencies" make setup_tests
 run_stage "Git hooks" pre-commit install --install-hooks
 printf 'Development container setup complete.\n'
