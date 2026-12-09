@@ -62,6 +62,32 @@ class EnvironmentTests(unittest.TestCase):
             original, self.module.environment_path(self.root, self.cache)
         )
 
+    def test_empty_cache_overrides_fall_back_outside_checkout(self):
+        home = Path(self.temp.name) / "home"
+        for xdg, expected in (
+            ("", home / ".cache" / "devcontainer-tests"),
+            (str(home / "xdg"), home / "xdg" / "devcontainer-tests"),
+        ):
+            with self.subTest(xdg=xdg):
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        str(ROOT / "tests/test_helper/test_environment.py"),
+                        "path",
+                    ],
+                    cwd=self.root,
+                    env={
+                        **os.environ,
+                        "HOME": str(home),
+                        "XDG_CACHE_HOME": xdg,
+                        "DEVCONTAINER_TEST_CACHE": "",
+                    },
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                self.assertEqual(Path(result.stdout.strip()).parent, expected)
+
     def test_invalid_missing_and_duplicate_pins_fail(self):
         dockerfile = self.root / "Dockerfile"
         content = dockerfile.read_text()
@@ -179,12 +205,16 @@ class EnvironmentTests(unittest.TestCase):
         bats.parent.mkdir(parents=True)
         bats.write_text("#!/bin/sh\necho 'Bats 1.14.0'\n")
         bats.chmod(0o755)
+        git_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        git_env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
         for name, version in (("bats-support", "0.3.0"), ("bats-assert", "2.1.0")):
             library = image / "tools" / name
             library.mkdir()
             (library / "load.bash").write_text(":\n")
-            subprocess.run(["git", "init", "-q", str(library)], check=True)
-            subprocess.run(["git", "-C", str(library), "add", "load.bash"], check=True)
+            subprocess.run(["git", "init", "-q", str(library)], check=True, env=git_env)
+            subprocess.run(
+                ["git", "-C", str(library), "add", "load.bash"], check=True, env=git_env
+            )
             subprocess.run(
                 [
                     "git",
@@ -199,9 +229,12 @@ class EnvironmentTests(unittest.TestCase):
                     "fixture",
                 ],
                 check=True,
+                env=git_env,
             )
             subprocess.run(
-                ["git", "-C", str(library), "tag", "v" + version], check=True
+                ["git", "-C", str(library), "tag", "v" + version],
+                check=True,
+                env=git_env,
             )
         tools = self.module._image_tools(self.root, image)
         self.assertEqual(set(tools), {"bats", "bats-support", "bats-assert"})
@@ -228,6 +261,47 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(set(self.module._image_tools(self.root, image)), {"bats"})
         (image / "tools/bats-support/load.bash").unlink()
         self.assertEqual(set(self.module._image_tools(self.root, image)), {"bats"})
+
+    def test_git_fixture_never_targets_inherited_repository(self):
+        victim = Path(self.temp.name) / "victim"
+        victim.mkdir()
+        clean_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        subprocess.run(["git", "init", "-q", str(victim)], check=True, env=clean_env)
+        (victim / "load.bash").write_text("do not change\n")
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "unittest",
+                "test_validation_environment.EnvironmentTests."
+                "test_matching_image_tools_are_reused_and_stale_helper_is_excluded",
+            ],
+            cwd=ROOT / "tests",
+            env={
+                **clean_env,
+                "GIT_DIR": str(victim / ".git"),
+                "GIT_WORK_TREE": str(victim),
+            },
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((victim / "load.bash").read_text(), "do not change\n")
+        tags = subprocess.run(
+            ["git", "-C", str(victim), "tag"],
+            check=True,
+            capture_output=True,
+            text=True,
+            env=clean_env,
+        )
+        self.assertEqual(tags.stdout, "")
+        head = subprocess.run(
+            ["git", "-C", str(victim), "rev-parse", "--verify", "HEAD"],
+            capture_output=True,
+            text=True,
+            env=clean_env,
+        )
+        self.assertNotEqual(head.returncode, 0)
 
     def test_prerequisites_reject_missing_and_wrong_versions(self):
         with patch.object(self.module.shutil, "which", return_value=None):
@@ -263,6 +337,50 @@ class EnvironmentTests(unittest.TestCase):
                     self.assertRaisesRegex(ValueError, expected),
                 ):
                     self.module.check_prerequisites()
+
+    def test_prerequisites_require_valid_published_image_setup(self):
+        image = Path(self.temp.name) / "image setup"
+        image.mkdir()
+        output = {
+            "bash": "5",
+            "make": "GNU Make 4.4",
+            "sed": "GNU sed 4.9",
+            "cp": "GNU coreutils 9.4",
+            "pre-commit": "pre-commit 4.7.0",
+        }
+
+        def run(argv, **kwargs):
+            return subprocess.CompletedProcess(argv, 0, stdout=output[argv[0]])
+
+        with (
+            patch.object(self.module.shutil, "which", return_value="/fixture"),
+            patch.object(self.module.subprocess, "run", side_effect=run),
+        ):
+            with self.assertRaisesRegex(ValueError, "published base"):
+                self.module.check_prerequisites(image)
+            for name in (
+                "Dockerfile",
+                "tests/requirements.txt",
+                "tests/test_helper/test_environment.py",
+            ):
+                path = image / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            with patch.object(
+                self.module,
+                "_image_tools",
+                return_value={
+                    "bats": image,
+                    "bats-support": image,
+                    "bats-assert": image,
+                },
+            ):
+                self.module.check_prerequisites(image)
+            with (
+                patch.object(self.module, "_image_tools", return_value={"bats": image}),
+                self.assertRaisesRegex(ValueError, "published base"),
+            ):
+                self.module.check_prerequisites(image)
         for command in ("bash", "git", "make", "jq", "sed", "cp", "pre-commit"):
             with self.subTest(missing=command):
                 with (
@@ -288,6 +406,33 @@ class EnvironmentTests(unittest.TestCase):
         (location / "bats").symlink_to(Path(self.temp.name) / "missing")
         with self.assertRaisesRegex(ValueError, "test dependencies unavailable"):
             self.module.check_environment(self.root, self.cache)
+
+    def test_fingerprint_symlink_is_rejected_before_running_its_tools(self):
+        location = self.module.environment_path(self.root, self.cache)
+        location.parent.mkdir(parents=True)
+        target = Path(self.temp.name) / "external environment"
+        target.mkdir()
+        (target / "manifest.json").write_text(
+            json.dumps(self.module._identity(self.root))
+        )
+        for name in (
+            "venv/bin/python",
+            "bats/bin/bats",
+            "bats-support/load.bash",
+            "bats-assert/load.bash",
+        ):
+            path = target / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        location.symlink_to(target)
+        with (
+            patch.object(
+                self.module.subprocess, "run", side_effect=AssertionError("executed")
+            ),
+            self.assertRaisesRegex(ValueError, "test dependencies unavailable"),
+        ):
+            self.module.check_environment(self.root, self.cache)
+        self.assertTrue((target / "manifest.json").exists())
 
     def test_setup_reuses_matching_tools_and_repairs_incomplete_cache(self):
         location = self.module.environment_path(self.root, self.cache)

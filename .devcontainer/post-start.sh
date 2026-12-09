@@ -4,6 +4,12 @@ set -euo pipefail
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo"
 
+# Git hooks must be installed in this checkout, even if the launcher was
+# invoked with another repository or index selected in its environment.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX \
+    GIT_IMPLICIT_WORK_TREE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
+    GIT_GRAFT_FILE GIT_SHALLOW_FILE GIT_NAMESPACE
+
 run_stage() {
     local stage="$1"
     shift

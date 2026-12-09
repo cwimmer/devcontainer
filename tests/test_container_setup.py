@@ -136,6 +136,21 @@ class StartupHookTests(unittest.TestCase):
         )
         self.assertNotIn("complete", result.stdout.lower())
 
+    def test_hook_install_ignores_inherited_git_repository(self):
+        victim = Path(self.temp.name) / "other"
+        victim.mkdir()
+        subprocess.run(["git", "init", "-q", str(victim)], check=True, env=self.env)
+        other_hook = victim / ".git/hooks/pre-commit"
+        other_hook.write_text("#!/bin/sh\nexit 0\n")
+        other_hook.chmod(0o755)
+        self.env["GIT_DIR"] = str(victim / ".git")
+        self.env["GIT_WORK_TREE"] = str(victim)
+        result = self.startup()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(other_hook.read_text(), "#!/bin/sh\nexit 0\n")
+        self.assertFalse((victim / ".git/hooks/pre-commit.legacy").exists())
+        self.assertTrue((self.root / ".git/hooks/pre-commit").is_file())
+
 
 class ImageSetupContractTests(unittest.TestCase):
     def test_image_declares_pinned_prerequisites_and_shared_setup(self):

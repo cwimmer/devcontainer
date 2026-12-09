@@ -18,7 +18,7 @@ REPO = Path(__file__).resolve().parents[2]
 IMAGE_SETUP_ROOT = Path("/usr/local/share/devcontainer-test-setup")
 
 
-def check_prerequisites() -> None:
+def check_prerequisites(image_root: Path = IMAGE_SETUP_ROOT) -> None:
     if sys.version_info < (3, 10):
         raise ValueError("Python 3.10+ required")
     for command in ("bash", "git", "make", "jq", "sed", "cp", "pre-commit"):
@@ -47,6 +47,18 @@ def check_prerequisites() -> None:
             raise ValueError(f"{name} required")
     if output["pre-commit"] != "pre-commit 4.7.0":
         raise ValueError("pre-commit 4.7.0 required")
+    required = (
+        "Dockerfile",
+        "tests/requirements.txt",
+        "tests/test_helper/test_environment.py",
+    )
+    if not all((image_root / name).is_file() for name in required) or set(
+        _image_tools(image_root, image_root)
+    ) != {"bats", "bats-support", "bats-assert"}:
+        raise ValueError(
+            "image setup is missing or invalid; rebuild after the updated "
+            "published base is available"
+        )
 
 
 def _check_helper(library: Path, version: str) -> None:
@@ -167,6 +179,8 @@ def _requirements(repo: Path) -> dict[str, str]:
 def check_environment(repo: Path, cache_root: Path) -> Path:
     location = environment_path(repo, cache_root)
     try:
+        if location.is_symlink():
+            raise ValueError("cache environment must not be a symlink")
         manifest = json.loads((location / "manifest.json").read_text())
         if manifest != _identity(repo):
             raise ValueError("dependency manifest differs")
@@ -292,15 +306,11 @@ def setup_environment(
 
 
 def main(arguments: list[str]) -> int:
+    default_cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
     cache = (
         Path(
-            os.environ.get(
-                "DEVCONTAINER_TEST_CACHE",
-                str(
-                    Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache")))
-                    / "devcontainer-tests"
-                ),
-            )
+            os.environ.get("DEVCONTAINER_TEST_CACHE")
+            or default_cache / "devcontainer-tests"
         )
         .expanduser()
         .resolve()
