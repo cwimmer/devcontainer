@@ -59,7 +59,7 @@ class StartupTests(unittest.TestCase):
         for command, expected in (("python3", 1), ("make", 2), ("pre-commit", 3)):
             with self.subTest(command=command):
                 result, calls, _ = self.run_startup(command)
-                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.returncode, 42)
                 self.assertEqual(len(calls), expected)
                 self.assertIn("failed", result.stderr.lower())
                 self.assertNotIn("complete", result.stdout.lower())
@@ -135,6 +135,27 @@ class StartupHookTests(unittest.TestCase):
             self.git("config", "core.hooksPath").stdout.strip(), "custom-hooks"
         )
         self.assertNotIn("complete", result.stdout.lower())
+
+
+class ImageSetupContractTests(unittest.TestCase):
+    def test_image_declares_pinned_prerequisites_and_shared_setup(self):
+        dockerfile = (ROOT / "Dockerfile").read_text()
+        for package in (
+            "make",
+            "bash",
+            "python3",
+            "python3-venv",
+            "git",
+            "jq",
+            "sed",
+            "coreutils",
+        ):
+            self.assertRegex(dockerfile, rf"(?m)^\s+{package}\s*\\$")
+        self.assertIn("pipx install pre-commit==4.7.0", dockerfile)
+        self.assertIn("COPY tests/requirements.txt", dockerfile)
+        self.assertIn("COPY tests/test_helper/test_environment.py", dockerfile)
+        self.assertIn("test_environment.py setup", dockerfile)
+        self.assertNotIn("pre-commit install --install-hooks", dockerfile)
 
 
 if __name__ == "__main__":

@@ -21,6 +21,11 @@ RUN apt-get update && apt-get install -y \
     curl \
     git \
     make \
+    bash \
+    python3 \
+    python3-venv \
+    sed \
+    coreutils \
     python3-pip \
     pipx \
     jq \
@@ -56,7 +61,7 @@ RUN asdf plugin add terraform
 RUN asdf install terraform $TERRAFORM_VERSION
 
 # Install Python-based development tools
-RUN pipx install pre-commit
+RUN pipx install pre-commit==4.7.0
 RUN pipx install commitizen  # Tool for creating Conventional Commits
 
 RUN wget https://github.com/digitalocean/doctl/releases/download/v$DOCTL_VERSION/doctl-$DOCTL_VERSION-linux-amd64.tar.gz
@@ -88,6 +93,16 @@ RUN git clone --depth 1 --branch v$BATS_SUPPORT_VERSION \
         https://github.com/bats-core/bats-support.git /usr/local/share/bats-support
 RUN git clone --depth 1 --branch v$BATS_ASSERT_VERSION \
         https://github.com/bats-core/bats-assert.git /usr/local/share/bats-assert
+
+# Seed the shared test cache using the checkout's authoritative inputs.
+COPY Dockerfile /usr/local/share/devcontainer-test-setup/Dockerfile
+COPY tests/requirements.txt /usr/local/share/devcontainer-test-setup/tests/requirements.txt
+COPY tests/test_helper/test_environment.py /usr/local/share/devcontainer-test-setup/tests/test_helper/test_environment.py
+RUN mkdir -p /usr/local/share/devcontainer-test-setup/tools \
+    && ln -s "$(asdf where bats "$BATS_VERSION")" /usr/local/share/devcontainer-test-setup/tools/bats \
+    && ln -s /usr/local/share/bats-support /usr/local/share/devcontainer-test-setup/tools/bats-support \
+    && ln -s /usr/local/share/bats-assert /usr/local/share/devcontainer-test-setup/tools/bats-assert \
+    && python3 /usr/local/share/devcontainer-test-setup/tests/test_helper/test_environment.py setup
 
 # Write default asdf tool versions for optional use by consumers.
 # See README.md for usage instructions.
