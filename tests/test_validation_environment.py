@@ -169,6 +169,119 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, str(ROOT))
 
+    def test_matching_image_tools_are_reused_and_stale_helper_is_excluded(self):
+        image = Path(self.temp.name) / "image"
+        (image / "tools").mkdir(parents=True)
+        (image / "Dockerfile").write_text((self.root / "Dockerfile").read_text())
+        bats = image / "tools/bats/bin/bats"
+        bats.parent.mkdir(parents=True)
+        bats.write_text("#!/bin/sh\necho 'Bats 1.14.0'\n")
+        bats.chmod(0o755)
+        for name, version in (("bats-support", "0.3.0"), ("bats-assert", "2.1.0")):
+            library = image / "tools" / name
+            library.mkdir()
+            (library / "load.bash").write_text(":\n")
+            subprocess.run(["git", "init", "-q", str(library)], check=True)
+            subprocess.run(["git", "-C", str(library), "add", "load.bash"], check=True)
+            subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(library),
+                    "-c",
+                    "user.name=Test",
+                    "-c",
+                    "user.email=test@example.invalid",
+                    "commit",
+                    "-qm",
+                    "fixture",
+                ],
+                check=True,
+            )
+            subprocess.run(
+                ["git", "-C", str(library), "tag", "v" + version], check=True
+            )
+        tools = self.module._image_tools(self.root, image)
+        self.assertEqual(set(tools), {"bats", "bats-support", "bats-assert"})
+        (self.root / "Dockerfile").write_text(
+            (self.root / "Dockerfile")
+            .read_text()
+            .replace("ARG BATS_ASSERT_VERSION=2.1.0", "ARG BATS_ASSERT_VERSION=9.0.0")
+        )
+        self.assertEqual(
+            set(self.module._image_tools(self.root, image)), {"bats", "bats-support"}
+        )
+        (image / "tools/bats-support/load.bash").unlink()
+        self.assertEqual(set(self.module._image_tools(self.root, image)), {"bats"})
+
+    def test_prerequisites_reject_missing_and_wrong_versions(self):
+        with patch.object(self.module.shutil, "which", return_value=None):
+            with self.assertRaisesRegex(ValueError, "bash"):
+                self.module.check_prerequisites()
+        with patch.object(self.module.sys, "version_info", (3, 9, 0)):
+            with self.assertRaisesRegex(ValueError, "Python 3.10"):
+                self.module.check_prerequisites()
+
+    def test_cache_detects_broken_link_even_with_valid_manifest(self):
+        location = self.module.environment_path(self.root, self.cache)
+        location.mkdir(parents=True)
+        (location / "manifest.json").write_text(
+            json.dumps(self.module._identity(self.root))
+        )
+        (location / "venv/bin").mkdir(parents=True)
+        (location / "venv/bin/python").touch()
+        (location / "bats").symlink_to(Path(self.temp.name) / "missing")
+        with self.assertRaisesRegex(ValueError, "test dependencies unavailable"):
+            self.module.check_environment(self.root, self.cache)
+
+    def test_setup_reuses_matching_tools_and_repairs_incomplete_cache(self):
+        location = self.module.environment_path(self.root, self.cache)
+        location.mkdir(parents=True)
+        (location / "incomplete").write_text("partial")
+        images = Path(self.temp.name) / "image tools"
+        images.mkdir()
+        for name in ("bats", "bats-support"):
+            (images / name).mkdir()
+        clones = []
+
+        def run(argv, **kwargs):
+            if argv[0] == "bash":
+                return subprocess.CompletedProcess(argv, 0, stdout="5")
+            if "clone" in argv:
+                clones.append(argv)
+                Path(argv[-1]).mkdir()
+            return subprocess.CompletedProcess(argv, 0, stdout="")
+
+        def check(repo, cache):
+            if not (location / "manifest.json").is_file():
+                raise ValueError("incomplete")
+            self.assertFalse((location / "incomplete").exists())
+            self.assertTrue((location / "bats").is_symlink())
+            self.assertTrue((location / "bats-support").is_symlink())
+            self.assertTrue((location / "bats-assert").is_dir())
+            return location
+
+        with (
+            patch.object(self.module.subprocess, "run", side_effect=run),
+            patch.object(self.module, "check_environment", side_effect=check),
+            patch.object(
+                self.module,
+                "_image_tools",
+                return_value={
+                    "bats": images / "bats",
+                    "bats-support": images / "bats-support",
+                },
+            ),
+        ):
+            self.assertEqual(
+                self.module.setup_environment(self.root, self.cache), location
+            )
+            self.assertEqual(
+                self.module.setup_environment(self.root, self.cache), location
+            )
+        self.assertEqual(len(clones), 1)
+        self.assertIn("https://github.com/bats-core/bats-assert.git", clones[0])
+
 
 if __name__ == "__main__":
     unittest.main()

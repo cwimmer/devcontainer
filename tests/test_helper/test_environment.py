@@ -15,6 +15,114 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
+IMAGE_SETUP_ROOT = Path("/usr/local/share/devcontainer-test-setup")
+
+
+def check_prerequisites() -> None:
+    if sys.version_info < (3, 10):
+        raise ValueError("Python 3.10+ required")
+    for command in ("bash", "git", "make", "jq", "sed", "cp", "pre-commit"):
+        if not shutil.which(command):
+            raise ValueError(f"{command} required in the development container")
+    try:
+        import ensurepip  # noqa: F401
+        import venv  # noqa: F401
+    except ImportError as error:
+        raise ValueError("Python venv and ensurepip are required") from error
+    commands = (
+        (["bash", "-c", 'printf "%s" "${BASH_VERSINFO[0]}"'], "bash"),
+        (["make", "--version"], "GNU Make"),
+        (["sed", "--version"], "GNU sed"),
+        (["cp", "--version"], "GNU coreutils"),
+        (["pre-commit", "--version"], "pre-commit"),
+    )
+    output = {}
+    for argv, name in commands:
+        result = subprocess.run(argv, check=True, capture_output=True, text=True)
+        output[name] = result.stdout.strip()
+    if int(output["bash"]) < 4:
+        raise ValueError("Bash 4+ required")
+    for name in ("GNU Make", "GNU sed", "GNU coreutils"):
+        if name not in output[name]:
+            raise ValueError(f"{name} required")
+    if output["pre-commit"] != "pre-commit 4.7.0":
+        raise ValueError("pre-commit 4.7.0 required")
+
+
+def _check_tools(location: Path, pins: dict[str, str]) -> None:
+    bats = location / "bats/bin/bats"
+    if not bats.is_file():
+        raise ValueError("missing bats/bin/bats")
+    version = subprocess.run(
+        [str(bats), "--version"], check=True, capture_output=True, text=True
+    ).stdout.strip()
+    if version != f"Bats {pins['BATS_VERSION']}":
+        raise ValueError("BATS version differs")
+    for name, pin in (
+        ("bats-support", "BATS_SUPPORT_VERSION"),
+        ("bats-assert", "BATS_ASSERT_VERSION"),
+    ):
+        library = location / name
+        if not (library / "load.bash").is_file():
+            raise ValueError(f"missing {name}/load.bash")
+        for reference in ("HEAD", f"refs/tags/v{pins[pin]}^{{commit}}"):
+            result = subprocess.run(
+                ["git", "-C", str(library), "rev-parse", "--verify", reference],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            if reference == "HEAD":
+                head = result
+            elif head != result:
+                raise ValueError(f"{name} version differs")
+
+
+def _image_tools(repo: Path, image_root: Path) -> dict[str, Path]:
+    try:
+        image_pins = dependency_pins(image_root)
+        pins = dependency_pins(repo)
+    except (OSError, ValueError):
+        return {}
+    tools = {}
+    for name, pin in (
+        ("bats", "BATS_VERSION"),
+        ("bats-support", "BATS_SUPPORT_VERSION"),
+        ("bats-assert", "BATS_ASSERT_VERSION"),
+    ):
+        if pins[pin] != image_pins[pin]:
+            continue
+        path = image_root / "tools" / name
+        try:
+            if name == "bats":
+                if not (path / "bin/bats").is_file():
+                    continue
+                output = subprocess.run(
+                    [str(path / "bin/bats"), "--version"],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                ).stdout.strip()
+                if output != f"Bats {pins[pin]}":
+                    continue
+            else:
+                if not (path / "load.bash").is_file():
+                    continue
+                values = [
+                    subprocess.run(
+                        ["git", "-C", str(path), "rev-parse", "--verify", reference],
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                    ).stdout.strip()
+                    for reference in ("HEAD", f"refs/tags/v{pins[pin]}^{{commit}}")
+                ]
+                if values[0] != values[1]:
+                    continue
+        except (OSError, subprocess.CalledProcessError):
+            continue
+        tools[name] = path.resolve()
+    return tools
 
 
 def dependency_pins(repo: Path) -> dict[str, str]:
@@ -69,14 +177,7 @@ def check_environment(repo: Path, cache_root: Path) -> Path:
         ):
             if not (location / relative).is_file():
                 raise ValueError(f"missing {relative}")
-        version = subprocess.run(
-            [str(location / "bats/bin/bats"), "--version"],
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.strip()
-        if version != f"Bats {dependency_pins(repo)['BATS_VERSION']}":
-            raise ValueError("BATS version differs")
+        _check_tools(location, dependency_pins(repo))
         versions = subprocess.run(
             [
                 str(location / "venv/bin/python"),
@@ -98,7 +199,9 @@ def check_environment(repo: Path, cache_root: Path) -> Path:
     return location
 
 
-def setup_environment(repo: Path, cache_root: Path) -> Path:
+def setup_environment(
+    repo: Path, cache_root: Path, image_root: Path | None = IMAGE_SETUP_ROOT
+) -> Path:
     if sys.version_info < (3, 10):
         raise ValueError(
             "Python 3.10+ required; run make setup_tests with newer Python"
@@ -144,11 +247,17 @@ def setup_environment(repo: Path, cache_root: Path) -> Path:
             stdout=sys.stderr,
         )
         pins = dependency_pins(repo)
+        image_tools = _image_tools(repo, image_root) if image_root else {}
         for name, pin in (
             ("bats", "BATS_VERSION"),
             ("bats-support", "BATS_SUPPORT_VERSION"),
             ("bats-assert", "BATS_ASSERT_VERSION"),
         ):
+            if name in image_tools:
+                (location / name).symlink_to(
+                    image_tools[name], target_is_directory=True
+                )
+                continue
             project = "bats-core" if name == "bats" else name
             subprocess.run(
                 [
@@ -194,8 +303,10 @@ def main(arguments: list[str]) -> int:
         print(check_environment(REPO, cache))
     elif arguments == ["path"]:
         print(environment_path(REPO, cache))
+    elif arguments == ["prerequisites"]:
+        check_prerequisites()
     else:
-        raise ValueError("usage: test_environment.py {setup|check|path}")
+        raise ValueError("usage: test_environment.py {setup|check|path|prerequisites}")
     return 0
 
 
