@@ -1,7 +1,7 @@
 ---
 title: Configuration
 type: configuration
-updated: 2026-12-08
+updated: 2026-12-09
 confidence: high
 ---
 
@@ -28,8 +28,9 @@ The OpenCode version pins are independent.
 
 ## Devcontainer and OpenCode
 
-`.devcontainer/devcontainer.json` builds from `Dockerfile.OpenCode2`, adds the
-Docker-in-Docker feature, configures VS Code extensions, and mounts
+`.devcontainer/devcontainer.json` builds from `Dockerfile.OpenCode2` with a
+published-base pull, waits for post-start setup, adds the Docker-in-Docker
+feature, configures VS Code extensions, and mounts
 `devcontainer-opencode2-data` at `/root/.local/share/opencode`. The matching
 feature lock file records its resolved version and digest.
 
@@ -37,9 +38,11 @@ feature lock file records its resolved version and digest.
 `superpowers` is also recorded as a Git submodule in `.gitmodules`; it is an
 external repository checkout, not source maintained in this project.
 
-Host test dependencies are explicitly provisioned by `make setup_tests` from
-the Dockerfile's BATS/helper pins and `tests/requirements.txt`. They live outside
-the checkout under `${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-tests`;
+The base image seeds test dependencies using `make setup_tests`'s helper, the
+Dockerfile's BATS/helper pins, and `tests/requirements.txt`. At each start the
+checkout automatically validates or repairs the cache and installs Git hooks
+and their environments. Dependencies live outside the checkout under
+`${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-tests`;
 `DEVCONTAINER_TEST_CACHE` overrides the cache parent. Python interpreter/platform
 identity and dependency contents select the cache environment.
 
@@ -54,6 +57,8 @@ always-run source test hook alongside its existing lint hooks.
 - `.tool-versions` — repository-local asdf tool versions
 - `README.md` — image tags and consumer use of generated asdf defaults
 - `.devcontainer/devcontainer.json` — selected recipe, feature, extensions, and data mount
+- `.devcontainer/post-start.sh` — automatic checkout setup and hook installation
+- `Makefile` — shared setup entry point
 - `.devcontainer/devcontainer-lock.json` — locked feature version and digest
 - `opencode.json` — plugin and skill sources
 - `.gitmodules` — Superpowers submodule source

@@ -76,8 +76,7 @@ ln -sf /usr/local/share/asdf-tool-versions ~/.tool-versions
 
 **Note:** The home directory is ephemeral in most devcontainers — this
 symlink is lost when the container is rebuilt. To persist it, add the
-`ln` command to your dotfiles or a `postCreateCommand` in
-`devcontainer.json`.
+`ln` command to your dotfiles.
 
 This applies to all directories that don't have a project-level
 `.tool-versions` file.
@@ -137,48 +136,40 @@ for host-side copy, continuity, downstream, and rollback instructions.
 
 Validation has two tiers:
 
-- **Laptop/commit:** `make test_source` runs source contracts, Python regressions,
+- **Source/commit:** `make test_source` runs source contracts, Python regressions,
   and mocked updater/Docker orchestration. It never builds, pulls, or runs images.
 - **Capable remote host:** `make test_all` runs every configured lint hook and the
   source suite, builds base/v1/v2 for `linux/amd64` and `linux/arm64`, and checks
   host-native images. It does not runtime-test the other architecture.
 
-#### Host setup (no container required)
+#### Dev container setup
 
-Install GNU Make, Bash 4+, Python 3.10+ with venv support, Git, jq, and GNU
-sed/coreutils. On Ubuntu, the host packages include `make bash python3-venv git
-jq sed coreutils`; use your normal package installation procedure. On macOS,
-install newer Bash, GNU sed and coreutils (for example with Homebrew) and put
-their `bin`/`gnubin` directories ahead of the system tools on `PATH`. macOS's
-default Bash 3 and BSD `sed -i` do not support the existing updater suite.
-
-Install `pre-commit==4.7.0` in an isolated environment (for example
-`pipx install pre-commit==4.7.0`), then:
+Open this repository in Dev Containers, or rebuild and reopen it. Wait for
+automatic startup setup to finish; it prepares the pinned test dependencies
+and installs the Git hooks. Then run:
 
 ```sh
-make setup_tests
-pre-commit install
 make test_source
+pre-commit run --all-files
 ```
 
-Setup downloads pinned BATS/helper libraries and the Python dependencies from
-`tests/requirements.txt` into an isolated content-addressed host cache. Re-run
-`make setup_tests` after a dependency-pin change or an incomplete setup. Warm
-source runs use the cache without installing dependencies or contacting version
-APIs. Missing/stale dependencies fail with setup guidance, not skipped tests.
-The default cache is `${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-tests`;
-`DEVCONTAINER_TEST_CACHE` overrides its parent directory.
+Startup reuses valid dependencies and repairs incomplete or changed setup.
+First-time setup and changed pins may need network access. If setup fails,
+check its output and restart or rebuild the container. The rebuild pulls the
+published base image; the base must first be published with the matching setup
+changes. Warm source checks do not install dependencies or contact version APIs.
+The cache defaults to `${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-tests`;
+`DEVCONTAINER_TEST_CACHE` overrides its parent.
 
 Normal commits run the entire source suite once, even for configuration-only or
 deletion-only changes, plus the existing linters. Pre-commit checks staged
 changes using its normal unstaged-change isolation. Hooks are locally
 bypassable; CI reruns the source gate before any image build.
 
-Run the focused source BATS suite or all commit checks manually:
+Run a focused source BATS suite if needed:
 
 ```sh
 bash tests/run-bats.sh tests/test-opencode-support.bats
-pre-commit run --all-files
 ```
 
 `run-bats.sh` accepts explicit source-suite filenames (not runtime files or

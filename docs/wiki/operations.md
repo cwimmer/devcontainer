@@ -1,7 +1,7 @@
 ---
 title: Operations
 type: operations
-updated: 2026-12-08
+updated: 2026-12-09
 confidence: high
 ---
 
@@ -36,9 +36,10 @@ to check one tool. `--check-only` alone is invalid. Review the Dockerfile diff
 and run `make test_source` before committing. Upgrade targets remain pin-only:
 their success is not evidence of passing validation.
 
-For laptop setup, run `make setup_tests` and `pre-commit install` after installing
-the host prerequisites in the README. Normal commits enforce source-only tests
-without building or testing images.
+Open or rebuild the repository in Dev Containers and wait for automatic
+post-start dependency and hook setup. Normal commits enforce source-only tests
+without building or testing images. Base image changes reach the configured
+container only after the updated base has been published.
 
 On the capable remote machine, `/update-devcontainer` delegates to
 `bash scripts/update-devcontainer.sh`. The driver updates pins, inspects the
@@ -92,6 +93,8 @@ See [open-questions](open-questions.md) for the unresolved verification work.
 - `scripts/verify-opencode2.sh` — v2 image runtime verification
 - `.github/workflows/image-build.yaml` — CI triggers and conditional publication
 - `.devcontainer/devcontainer.json` — current v2 recipe and destination volume
+- `.devcontainer/post-start.sh` — automatic development setup
+- `tests/test_helper/test_environment.py` — dependency cache and setup
 - `docs/opencode-v2-transition.md` — detailed migration, validation, and rollback runbook
 - `.opencode/commands/update-devcontainer.md` — local upgrade and evidence-reporting guidance
 

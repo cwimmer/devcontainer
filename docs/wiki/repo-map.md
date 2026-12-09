@@ -1,7 +1,7 @@
 ---
 title: Repo Map
 type: repo-map
-updated: 2026-12-08
+updated: 2026-12-09
 confidence: high
 ---
 
@@ -14,7 +14,7 @@ confidence: high
 | `Dockerfile.OpenCode2` | Derived image with standalone OpenCode v2 |
 | `Makefile` | Image build/check targets and per-tool version upgrades |
 | `README.md` | User-facing tool list, image variants, and development instructions |
-| `.devcontainer/` | This repository's devcontainer build, extensions, mounts, and feature lock |
+| `.devcontainer/` | Devcontainer build, automatic startup setup, extensions, mounts, and feature lock |
 | `.github/workflows/` | GitHub Actions image build, verification, and publication workflow |
 | `.opencode/` | OpenCode command configuration |
 | `scripts/` | Version updater, v2 volume-copy preparation, and v2 image verifier |
@@ -36,6 +36,7 @@ The image and version-management relationships are summarized in
 - `Makefile` — build and upgrade entry points
 - `README.md` — project-level user and developer guide
 - `.devcontainer/devcontainer.json` — devcontainer build context, selected image, feature, extensions, and volume
+- `.devcontainer/post-start.sh` — startup prerequisite, dependency, and hook setup
 - `.devcontainer/devcontainer-lock.json` — locked devcontainer feature resolution
 - `.github/workflows/image-build.yaml` — automated image build and publication workflow
 - `.opencode/commands/update-devcontainer.md` — OpenCode version-update workflow instructions
@@ -46,7 +47,8 @@ The image and version-management relationships are summarized in
 - `tests/run-source-tests.sh` — offline host source/unit/mock gate
 - `tests/run-image-tests.sh` — built-base-image runtime BATS entry point
 - `tests/runtime/test-base-runtime.bats` — actual file-command runtime checks
-- `tests/test_helper/test_environment.py` — portable pinned host setup and cache
+- `tests/test_helper/test_environment.py` — pinned test setup and reusable cache
+- `tests/test_container_setup.py` — startup and image setup regressions
 - `tests/test_validation_contracts.py` — source/full/remote/configuration contracts
 - `tests/test_validation_environment.py` — dependency setup/cache regressions
 - `tests/test_validation_hooks.py` — staged-change/commit-gate regressions

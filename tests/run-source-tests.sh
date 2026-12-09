@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline host checks. Run make setup_tests explicitly to provision dependencies.
+# Offline source checks. Container startup provisions dependencies separately.
 set -euo pipefail
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 files=(

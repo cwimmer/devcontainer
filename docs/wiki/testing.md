@@ -1,19 +1,19 @@
 ---
 title: Testing
 type: testing
-updated: 2026-12-08
+updated: 2026-12-09
 confidence: high
 ---
 
 # Testing
 
-## Laptop and commit gate
+## Source and commit gate
 
-`make setup_tests` explicitly provisions pinned BATS, bats-support, bats-assert,
-and Python requirements into a reusable isolated host cache. Prerequisites:
-GNU Make, Bash 4+, Python 3.10+ with venv, Git, jq, GNU sed/coreutils, and
-pre-commit (reproducible setup version: `4.7.0`). macOS requires newer Bash and
-GNU tools ahead of system tools on PATH; see the root README.
+The base image provides GNU Make, Bash 4+, Python 3.10+ with venv, Git, jq,
+GNU sed/coreutils, and pre-commit `4.7.0`. It seeds the reusable pinned
+BATS/helper and Python dependency cache through the shared setup helper.
+Post-start setup automatically verifies or repairs the cache and installs the
+configured Git hooks and their environments.
 
 `make test_source` runs Ruff, all `tests/test_*.py` regressions, and the explicit
 four-file source BATS suite. These checks include independent devcontainer and
@@ -22,8 +22,8 @@ orchestration. They do not build/run/pull images or access real version APIs.
 Unmocked Docker/curl/wget calls are denied and logged; even swallowed failures
 fail the outer runner.
 
-Routine checks do not install dependencies. Missing/stale caches require an
-explicit `make setup_tests`. The cache parent defaults to
+Routine checks do not install dependencies. Restart the container to repair
+missing/stale caches. The cache parent defaults to
 `${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-tests` and is overridable with
 `DEVCONTAINER_TEST_CACHE`. BATS helper lookup uses
 `DEVCONTAINER_BATS_LIB_PATH`; built images use `/usr/local/share`.
@@ -35,8 +35,6 @@ Pre-commit supplies normal staged/unstaged isolation; integration tests verify
 that unstaged repairs cannot hide staged regressions.
 
 ```sh
-make setup_tests
-pre-commit install
 make test_source
 bash tests/run-bats.sh tests/test-opencode-support.bats
 pre-commit run --all-files
@@ -70,7 +68,7 @@ pins. CI provisions source dependencies and fails before image builds if source
 tests fail. Local full-validation evidence does not establish CI/publication.
 
 ## Source map
-- `README.md` — host setup, commands, dependency and evidence boundaries
+- `README.md` — container setup, commands, dependency and evidence boundaries
 - `Makefile` — setup/source/full and native/multi-platform image targets
 - `.pre-commit-config.yaml` — lint and always-run source hook
 - `tests/run-source-tests.sh` — source suite, lint/unit discovery, external guards
@@ -78,7 +76,10 @@ tests fail. Local full-validation evidence does not establish CI/publication.
 - `tests/run-image-tests.sh` — image-only BATS runner
 - `tests/runtime/test-base-runtime.bats` — file-command runtime checks
 - `tests/requirements.txt` — Python dependency pins
-- `tests/test_helper/test_environment.py` — host environment setup/check/cache
+- `tests/test_helper/test_environment.py` — environment setup/check/cache
+- `.devcontainer/post-start.sh` — startup setup and hook installation
+- `.devcontainer/devcontainer.json` — startup lifecycle and image pull
+- `tests/test_container_setup.py` — startup and image recipe regressions
 - `tests/test_helper/common.bash` — portable helper resolution
 - `tests/test_helper/deny-external.sh` — fail-closed external command guard
 - `tests/test-bats-support.bats` — source/asdf contracts and mocked bats updater
@@ -98,7 +99,7 @@ tests fail. Local full-validation evidence does not establish CI/publication.
 ## Confidence / gaps
 - Solid: source/unit/mock suite and lint hooks have run successfully; original
   test coverage was retained when runtime/Python-wrapper cases were relocated.
-- Inferred: warm source validation is suitable for laptops; actual laptop timing
-  has not been measured.
+- Inferred: warm source validation is suitable for routine commits; timing has
+  not been measured.
 - Uncertain: full image results and remote CI/publication require their own
   observed evidence. ARM64 doctl usability remains a pre-existing runtime gap.

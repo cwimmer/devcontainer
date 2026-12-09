@@ -1,7 +1,7 @@
 ---
 title: Architecture
 type: architecture
-updated: 2026-12-08
+updated: 2026-12-09
 confidence: high
 ---
 
@@ -19,6 +19,10 @@ asdf. It writes the pinned asdf tool versions to
 Node.js and OpenCode v1; the v2 recipe installs standalone OpenCode v2 and does
 not add Node.js. The Make targets build/check the base first as a prerequisite,
 but that local base image is not passed to the derived-image build.
+The configured dev container pulls the published base during rebuild; delivery
+of base changes therefore requires publication before a rebuild can use them.
+The base image seeds test dependencies, and post-start setup validates or repairs
+the checkout's environment and installs Git hooks.
 
 ## Version flow
 
@@ -65,6 +69,9 @@ the v2 image's runtime version before its multi-platform publication step.
 - `scripts/prepare-opencode2-data.sh` — copy-only volume preparation and verification
 - `scripts/verify-opencode2.sh` — local v2 metadata and runtime-version check
 - `.devcontainer/devcontainer.json` — v2 recipe and persistent volume selection
+- `.devcontainer/post-start.sh` — automatic dependency and hook setup
+- `tests/test_helper/test_environment.py` — shared seeded and checkout cache provisioning
+- `tests/requirements.txt` — Python test dependency pins
 - `.github/workflows/image-build.yaml` — CI build, test, verify, and conditional push stages
 - `tests/test-opencode-support.bats` — updater, data-copy, image-build, and devcontainer checks
 - `tests/run-source-tests.sh` — source-only gate
