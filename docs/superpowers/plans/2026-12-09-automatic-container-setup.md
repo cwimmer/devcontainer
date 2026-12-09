@@ -263,3 +263,27 @@
 - All five Review Focus risks have specified owning tests; setup tests use fixtures, not live installers inside source validation.
 - Source red/green cycles and real image/lifecycle checks are separate. Blocked publication never becomes manufactured success.
 - No implementation, dependency installation, image operation, publication, or real hook installation was performed while writing this plan.
+
+## Execution Evidence (2026-12-09)
+
+- `make test_source` and `pre-commit run --all-files` passed on the final
+  implementation: 69 Python regressions, 59 source BATS cases, and all lint
+  hooks. Independent review findings were fixed with regression tests.
+- `make test_all CONTAINER_NAME=localhost/automatic-container-setup-final`
+  passed: base, v1, and v2 builds for `linux/amd64` and `linux/arm64`; arm64
+  native base runtime checks and derived-image verification. Temporary tags
+  avoided overwriting the developer's existing image tags. Nothing was pushed.
+- A disposable standalone base-image test with empty caches passed startup,
+  source and pre-commit checks, repeated startup without installation, missing
+  helper repair, and visible conflicting-hooksPath failure. This did not
+  exercise the Dev Container client's lifecycle.
+- The derived build resolved published base index
+  `sha256:23ead8f3ef733181eb066e98629b7afd751857385e4658001b51238cd4c3f6ef`.
+  Published amd64 `sha256:2abe510fd4e50894580a1dc3decf654dcae4b69e1326230efbb89de26125edd9`
+  and arm64 `sha256:76993817b3ea51a29df39beee9f374d65819a27fe7d81e648475c5227619e23c`
+  both reject startup because the new image setup is absent.
+- Actual configured-container acceptance is **blocked** until the updated base
+  is published and startup is tested with a Dev Container client. The client
+  was unavailable here. CI and publication were not triggered.
+- `llm-wiki` was unavailable; the `repo-wiki-superpowers` audit checklist was
+  used instead. Existing migration-version drift remains documented separately.
