@@ -49,6 +49,27 @@ def check_prerequisites() -> None:
         raise ValueError("pre-commit 4.7.0 required")
 
 
+def _check_helper(library: Path, version: str) -> None:
+    if not (library / "load.bash").is_file():
+        raise ValueError(f"missing {library.name}/load.bash")
+    commits = [
+        subprocess.run(
+            ["git", "-C", str(library), "rev-parse", "--verify", reference],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        for reference in ("HEAD", f"refs/tags/v{version}^{{commit}}")
+    ]
+    if commits[0] != commits[1]:
+        raise ValueError(f"{library.name} version differs")
+    subprocess.run(
+        ["git", "-C", str(library), "diff", "--quiet", "HEAD", "--"],
+        check=True,
+        capture_output=True,
+    )
+
+
 def _check_tools(location: Path, pins: dict[str, str]) -> None:
     bats = location / "bats/bin/bats"
     if not bats.is_file():
@@ -62,20 +83,7 @@ def _check_tools(location: Path, pins: dict[str, str]) -> None:
         ("bats-support", "BATS_SUPPORT_VERSION"),
         ("bats-assert", "BATS_ASSERT_VERSION"),
     ):
-        library = location / name
-        if not (library / "load.bash").is_file():
-            raise ValueError(f"missing {name}/load.bash")
-        for reference in ("HEAD", f"refs/tags/v{pins[pin]}^{{commit}}"):
-            result = subprocess.run(
-                ["git", "-C", str(library), "rev-parse", "--verify", reference],
-                check=True,
-                capture_output=True,
-                text=True,
-            ).stdout.strip()
-            if reference == "HEAD":
-                head = result
-            elif head != result:
-                raise ValueError(f"{name} version differs")
+        _check_helper(location / name, pins[pin])
 
 
 def _image_tools(repo: Path, image_root: Path) -> dict[str, Path]:
@@ -106,20 +114,8 @@ def _image_tools(repo: Path, image_root: Path) -> dict[str, Path]:
                 if output != f"Bats {pins[pin]}":
                     continue
             else:
-                if not (path / "load.bash").is_file():
-                    continue
-                values = [
-                    subprocess.run(
-                        ["git", "-C", str(path), "rev-parse", "--verify", reference],
-                        check=True,
-                        capture_output=True,
-                        text=True,
-                    ).stdout.strip()
-                    for reference in ("HEAD", f"refs/tags/v{pins[pin]}^{{commit}}")
-                ]
-                if values[0] != values[1]:
-                    continue
-        except (OSError, subprocess.CalledProcessError):
+                _check_helper(path, pins[pin])
+        except (OSError, ValueError, subprocess.CalledProcessError):
             continue
         tools[name] = path.resolve()
     return tools

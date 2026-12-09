@@ -213,6 +213,8 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(
             set(self.module._image_tools(self.root, image)), {"bats", "bats-support"}
         )
+        (image / "tools/bats-support/load.bash").write_text("# corrupted\n")
+        self.assertEqual(set(self.module._image_tools(self.root, image)), {"bats"})
         (image / "tools/bats-support/load.bash").unlink()
         self.assertEqual(set(self.module._image_tools(self.root, image)), {"bats"})
 
