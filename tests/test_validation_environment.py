@@ -2,7 +2,9 @@
 """Portable dependency setup must fail closed and never install during checks."""
 
 import json
+import fcntl
 import os
+import select
 import subprocess
 import sys
 import tempfile
@@ -222,6 +224,46 @@ class EnvironmentTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Python 3.10"):
                 self.module.check_prerequisites()
 
+        defaults = {
+            "bash": "5",
+            "make": "GNU Make 4.4",
+            "sed": "sed (GNU sed) 4.9",
+            "cp": "cp (GNU coreutils) 9.4",
+            "pre-commit": "pre-commit 4.7.0",
+        }
+        for command, invalid, expected in (
+            ("bash", "3", "Bash 4"),
+            ("make", "BSD make", "GNU Make"),
+            ("sed", "BSD sed", "GNU sed"),
+            ("cp", "BSD cp", "GNU coreutils"),
+            ("pre-commit", "pre-commit 1.0.0", "pre-commit 4.7.0"),
+        ):
+            with self.subTest(command=command):
+                outputs = {**defaults, command: invalid}
+
+                def run(argv, **kwargs):
+                    return subprocess.CompletedProcess(argv, 0, stdout=outputs[argv[0]])
+
+                with (
+                    patch.object(self.module.shutil, "which", return_value="/fixture"),
+                    patch.object(self.module.subprocess, "run", side_effect=run),
+                    self.assertRaisesRegex(ValueError, expected),
+                ):
+                    self.module.check_prerequisites()
+        for command in ("bash", "git", "make", "jq", "sed", "cp", "pre-commit"):
+            with self.subTest(missing=command):
+                with (
+                    patch.object(
+                        self.module.shutil,
+                        "which",
+                        side_effect=lambda name: None
+                        if name == command
+                        else "/fixture",
+                    ),
+                    self.assertRaisesRegex(ValueError, command),
+                ):
+                    self.module.check_prerequisites()
+
     def test_cache_detects_broken_link_even_with_valid_manifest(self):
         location = self.module.environment_path(self.root, self.cache)
         location.mkdir(parents=True)
@@ -281,6 +323,52 @@ class EnvironmentTests(unittest.TestCase):
             )
         self.assertEqual(len(clones), 1)
         self.assertIn("https://github.com/bats-core/bats-assert.git", clones[0])
+
+    def test_setup_waits_for_shared_cache_lock(self):
+        self.cache.mkdir()
+        program = """
+import subprocess, sys
+from pathlib import Path
+from unittest.mock import patch
+sys.path.insert(0, sys.argv[1])
+import test_environment as environment
+def check(repo, cache):
+    print("ENTERED", flush=True)
+    return cache / "ready"
+def run(*args, **kwargs):
+    return subprocess.CompletedProcess(args[0], 0, stdout="5")
+with patch.object(environment.shutil, "which", return_value="/fixture"), \\
+     patch.object(environment.subprocess, "run", side_effect=run), \\
+     patch.object(environment, "check_environment", side_effect=check):
+    print("READY", flush=True)
+    environment.setup_environment(Path(sys.argv[2]), Path(sys.argv[3]), None)
+"""
+        with (self.cache / ".setup.lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            process = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-c",
+                    program,
+                    str(ROOT / "tests/test_helper"),
+                    str(self.root),
+                    str(self.cache),
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            try:
+                self.assertEqual(process.stdout.readline().strip(), "READY")
+                self.assertEqual(select.select([process.stdout], [], [], 0.2)[0], [])
+                fcntl.flock(lock, fcntl.LOCK_UN)
+                stdout, stderr = process.communicate(timeout=5)
+                self.assertEqual(process.returncode, 0, stderr)
+                self.assertIn("ENTERED", stdout)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+                    process.communicate()
 
 
 if __name__ == "__main__":
