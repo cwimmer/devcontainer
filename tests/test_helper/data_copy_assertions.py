@@ -466,6 +466,13 @@ def check_devcontainer(root: Path) -> None:
         build.get("dockerfile"), "../Dockerfile.OpenCode2", "build.dockerfile"
     )
     require_equal(build.get("context"), "..", "build.context")
+    require_equal(build.get("options"), ["--pull"], "build.options")
+    require_equal(
+        config.get("postStartCommand"),
+        ["bash", ".devcontainer/post-start.sh"],
+        "postStartCommand",
+    )
+    require_equal(config.get("waitFor"), "postStartCommand", "waitFor")
 
     mounts = config.get("mounts")
     if not isinstance(mounts, list) or any(
@@ -484,13 +491,12 @@ def check_devcontainer(root: Path) -> None:
         "onCreateCommand",
         "updateContentCommand",
         "postCreateCommand",
-        "postStartCommand",
         "postAttachCommand",
     }
     configured_lifecycle = sorted(lifecycle_fields.intersection(config))
     if configured_lifecycle:
         raise AssertionError(
-            f"lifecycle commands must be absent; found {configured_lifecycle!r}"
+            f"other lifecycle commands must be absent; found {configured_lifecycle!r}"
         )
 
     features = require_mapping(config.get("features"), "features")

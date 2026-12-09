@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Post-start behavior in disposable workspaces."""
+
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class StartupTests(unittest.TestCase):
+    def run_startup(self, failure=""):
+        with tempfile.TemporaryDirectory(prefix="startup fixture ") as temporary:
+            root = Path(temporary) / "space in repo"
+            (root / ".devcontainer").mkdir(parents=True)
+            (root / "bin").mkdir()
+            shutil.copy(ROOT / ".devcontainer/post-start.sh", root / ".devcontainer")
+            log = root / "calls"
+            for command in ("python3", "make", "pre-commit"):
+                executable = root / "bin" / command
+                executable.write_text(
+                    "#!/bin/bash\n"
+                    'printf "%s|%s|%s\\n" "${0##*/}" "$*" "$PWD" >> "$CALL_LOG"\n'
+                    '[[ "${0##*/}" != "$FAIL_COMMAND" ]] || exit 42\n'
+                )
+                executable.chmod(0o755)
+            result = subprocess.run(
+                ["bash", str(root / ".devcontainer/post-start.sh")],
+                cwd="/",
+                env={
+                    **os.environ,
+                    "PATH": str(root / "bin") + os.pathsep + os.environ["PATH"],
+                    "CALL_LOG": str(log),
+                    "FAIL_COMMAND": failure,
+                },
+                capture_output=True,
+                text=True,
+            )
+            calls = log.read_text().splitlines() if log.exists() else []
+            return result, calls, root
+
+    def test_startup_runs_setup_and_installs_hooks_from_workspace(self):
+        result, calls, root = self.run_startup()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            calls,
+            [
+                f"python3|tests/test_helper/test_environment.py prerequisites|{root}",
+                f"make|setup_tests|{root}",
+                f"pre-commit|install --install-hooks|{root}",
+            ],
+        )
+        self.assertIn("complete", result.stdout.lower())
+
+    def test_each_failure_stops_later_setup(self):
+        for command, expected in (("python3", 1), ("make", 2), ("pre-commit", 3)):
+            with self.subTest(command=command):
+                result, calls, _ = self.run_startup(command)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(len(calls), expected)
+                self.assertIn("failed", result.stderr.lower())
+                self.assertNotIn("complete", result.stdout.lower())
+
+
+class StartupHookTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="startup hook ")
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name) / "repo"
+        self.root.mkdir()
+        (self.root / ".devcontainer").mkdir()
+        shutil.copy(ROOT / ".devcontainer/post-start.sh", self.root / ".devcontainer")
+        (self.root / "tests/test_helper").mkdir(parents=True)
+        (self.root / "tests/test_helper/test_environment.py").write_text("pass\n")
+        (self.root / "Makefile").write_text("setup_tests:\n\t@true\n")
+        (self.root / ".pre-commit-config.yaml").write_text(
+            "repos:\n- repo: local\n  hooks:\n  - id: fixture\n"
+            "    name: fixture\n    entry: 'true'\n    language: system\n"
+            "    always_run: true\n    pass_filenames: false\n"
+        )
+        self.env = {
+            key: value
+            for key, value in os.environ.items()
+            if not key.startswith("GIT_") and key not in ("SKIP", "PRE_COMMIT")
+        }
+        self.env["PRE_COMMIT_HOME"] = str(Path(self.temp.name) / "cache")
+        self.env["GIT_CONFIG_GLOBAL"] = os.devnull
+        self.env["GIT_CONFIG_NOSYSTEM"] = "1"
+        self.git("init", "-q")
+        self.git("config", "user.name", "Fixture")
+        self.git("config", "user.email", "fixture@example.invalid")
+
+    def git(self, *args):
+        return subprocess.run(
+            ["git", *args],
+            cwd=self.root,
+            env=self.env,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
+    def startup(self):
+        return subprocess.run(
+            ["bash", ".devcontainer/post-start.sh"],
+            cwd=self.root,
+            env=self.env,
+            capture_output=True,
+            text=True,
+        )
+
+    def test_installs_repeatedly_without_discarding_existing_hook(self):
+        hook = self.root / ".git/hooks/pre-commit"
+        hook.write_text("#!/bin/sh\nexit 0\n")
+        hook.chmod(0o755)
+        first = self.startup()
+        self.assertEqual(first.returncode, 0, first.stderr)
+        self.assertTrue((self.root / ".git/hooks/pre-commit.legacy").is_file())
+        second = self.startup()
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertTrue(os.access(hook, os.X_OK))
+        self.assertIn("pre-commit", hook.read_text())
+        self.git("add", ".pre-commit-config.yaml")
+        committed = self.git("commit", "-m", "fixture")
+        self.assertIn("fixture", committed.stdout)
+
+    def test_conflicting_hooks_path_remains_unchanged_and_fails(self):
+        self.git("config", "core.hooksPath", "custom-hooks")
+        result = self.startup()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(
+            self.git("config", "core.hooksPath").stdout.strip(), "custom-hooks"
+        )
+        self.assertNotIn("complete", result.stdout.lower())
+
+
+if __name__ == "__main__":
+    unittest.main()

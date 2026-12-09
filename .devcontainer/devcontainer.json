@@ -3,8 +3,12 @@
 
     "build": {
         "context": "..",
-        "dockerfile": "../Dockerfile.OpenCode2"
+        "dockerfile": "../Dockerfile.OpenCode2",
+        "options": ["--pull"]
     },
+
+    "postStartCommand": ["bash", ".devcontainer/post-start.sh"],
+    "waitFor": "postStartCommand",
 
     "features": {
         "ghcr.io/devcontainers/features/docker-in-docker:4": {}

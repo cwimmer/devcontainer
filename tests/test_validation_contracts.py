@@ -33,6 +33,12 @@ class DevcontainerContractTests(unittest.TestCase):
             check_devcontainer(root)
 
     def test_current_v4_configuration_passes(self):
+        self.assertEqual(
+            self.config.get("postStartCommand"),
+            ["bash", ".devcontainer/post-start.sh"],
+        )
+        self.assertEqual(self.config.get("waitFor"), "postStartCommand")
+        self.assertIn("--pull", self.config["build"].get("options", []))
         self.check(self.config, self.lock)
 
     def test_inconsistent_configuration_is_rejected(self):
@@ -57,6 +63,13 @@ class DevcontainerContractTests(unittest.TestCase):
                 mounts=["source=config,target=/root/.config/opencode,type=volume"]
             ),
             lambda c, lock: c.update(postCreateCommand="migrate"),
+            lambda c, lock: c.update(postStartCommand="migrate"),
+            lambda c, lock: c.update(
+                postStartCommand=["bash", ".devcontainer/post-start.sh", "extra"]
+            ),
+            lambda c, lock: c.update(waitFor="postCreateCommand"),
+            lambda c, lock: c["build"].update(options=[]),
+            lambda c, lock: c.update(postAttachCommand="migrate"),
         ]
         for number, mutate in enumerate(mutations):
             with self.subTest(mutation=number):
