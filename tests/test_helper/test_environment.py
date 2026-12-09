@@ -229,7 +229,9 @@ def setup_environment(
             pass
         location = environment_path(repo, cache_root)
         # Only this content-addressed environment is ours to replace.
-        if location.exists():
+        if location.is_symlink() or (location.exists() and not location.is_dir()):
+            location.unlink()
+        elif location.exists():
             shutil.rmtree(location)
         location.mkdir()
         subprocess.run(

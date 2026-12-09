@@ -383,6 +383,43 @@ with patch.object(environment.shutil, "which", return_value="/fixture"), \\
                     process.kill()
                     process.communicate()
 
+    def test_setup_repairs_file_or_symlink_at_cache_location_without_touching_target(
+        self,
+    ):
+        target = Path(self.temp.name) / "protected"
+        target.mkdir()
+        (target / "keep").write_text("untouched")
+        for kind in ("file", "symlink"):
+            with self.subTest(kind=kind):
+                cache = Path(self.temp.name) / f"cache-{kind}"
+                cache.mkdir()
+                location = self.module.environment_path(self.root, cache)
+                if kind == "file":
+                    location.write_text("incomplete")
+                else:
+                    location.symlink_to(target)
+
+                def command(argv, **kwargs):
+                    output = "5" if argv[0] == "bash" else ""
+                    if "clone" in argv:
+                        Path(argv[-1]).mkdir()
+                    return subprocess.CompletedProcess(argv, 0, stdout=output)
+
+                with (
+                    patch.object(self.module.subprocess, "run", side_effect=command),
+                    patch.object(
+                        self.module,
+                        "check_environment",
+                        side_effect=[ValueError("incomplete"), location],
+                    ),
+                ):
+                    self.assertEqual(
+                        self.module.setup_environment(self.root, cache, None), location
+                    )
+                self.assertTrue(location.is_dir())
+                self.assertFalse(location.is_symlink())
+                self.assertEqual((target / "keep").read_text(), "untouched")
+
 
 if __name__ == "__main__":
     unittest.main()
