@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Offline source checks. Container startup provisions dependencies separately.
 set -euo pipefail
+# Keep outer Make options and command-line overrides out of disposable fixtures.
+unset MAKEFLAGS MFLAGS MAKELEVEL MAKEOVERRIDES
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 files=(
     "$repo/tests/test-bats-support.bats"

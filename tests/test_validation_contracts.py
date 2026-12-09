@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parent / "test_helper"))
 from data_copy_assertions import check_devcontainer
@@ -80,7 +81,7 @@ class DevcontainerContractTests(unittest.TestCase):
 
 
 class SourceRunnerTests(unittest.TestCase):
-    def run_fixture(self, arguments=(), failure="", escape=""):
+    def run_fixture(self, arguments=(), failure="", escape="", makeflags=""):
         self.assertTrue((ROOT / "tests/run-source-tests.sh").exists())
         with tempfile.TemporaryDirectory(prefix="source runner ") as directory:
             root = Path(directory)
@@ -108,6 +109,7 @@ class SourceRunnerTests(unittest.TestCase):
             bats = environment / "bats/bin/bats"
             bats.write_text(
                 '#!/bin/sh\necho bats >> "$EVENT_LOG"\nprintf "%s\\n" "$@"\n'
+                'if [ -n "$MAKEFLAGS" ]; then echo inherited MAKEFLAGS >&2; exit 44; fi\n'
                 'if [ -n "$ESCAPE_COMMAND" ]; then "$ESCAPE_COMMAND" ignored || :; fi\n'
                 '[ "$FAIL_STAGE" != bats ] || exit 42\n'
             )
@@ -122,6 +124,7 @@ class SourceRunnerTests(unittest.TestCase):
                     "EVENT_LOG": str(root / "events"),
                     "FAIL_STAGE": failure,
                     "ESCAPE_COMMAND": escape,
+                    "MAKEFLAGS": makeflags,
                 },
             )
             events = (
@@ -154,6 +157,10 @@ class SourceRunnerTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("unmocked external command", result.stderr)
 
+    def test_source_runner_does_not_pass_outer_make_overrides_to_tests(self):
+        result, _ = self.run_fixture(makeflags=" -- CONTAINER_NAME=poison")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_focused_mode_rejects_empty_unknown_and_runtime_suites(self):
         for args in (
             ("--bats",),
@@ -184,7 +191,11 @@ class FullValidationTests(unittest.TestCase):
         shutil.copy(ROOT / "scripts/verify-opencode2.sh", self.root / "scripts")
         self.log = self.root / "calls"
         self.env = {
-            **os.environ,
+            **{
+                key: value
+                for key, value in os.environ.items()
+                if key not in {"MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES"}
+            },
             "IMAGE_REPO": str(self.root),
             "IMAGE_LOG": str(self.log),
             "PATH": str(self.root / "bin") + os.pathsep + os.environ["PATH"],
@@ -372,6 +383,20 @@ class RemoteUpdateTests(unittest.TestCase):
                 )
                 self.assertEqual(calls, expected[:stop])
                 self.assertEqual(result.returncode, 23 if failure else 0, result.stderr)
+
+
+class FullValidationFixtureIsolationTests(unittest.TestCase):
+    def test_parent_make_overrides_do_not_redirect_fixture_images(self):
+        with patch.dict(os.environ, {"MAKEFLAGS": " -- CONTAINER_NAME=poison"}):
+            fixture = FullValidationTests(
+                "test_full_gate_runs_source_before_all_lanes_and_shares_base"
+            )
+            fixture.setUp()
+            try:
+                result, _ = fixture.run_full()
+            finally:
+                fixture.doCleanups()
+        self.assertEqual(result.returncode, 0, result.stderr)
 
 
 if __name__ == "__main__":
