@@ -205,6 +205,17 @@ class EnvironmentTests(unittest.TestCase):
             )
         tools = self.module._image_tools(self.root, image)
         self.assertEqual(set(tools), {"bats", "bats-support", "bats-assert"})
+        with patch.dict(
+            os.environ,
+            {
+                "GIT_DIR": str(self.root / "unrelated.git"),
+                "GIT_WORK_TREE": str(self.root),
+            },
+        ):
+            self.assertEqual(
+                set(self.module._image_tools(self.root, image)),
+                {"bats", "bats-support", "bats-assert"},
+            )
         (self.root / "Dockerfile").write_text(
             (self.root / "Dockerfile")
             .read_text()

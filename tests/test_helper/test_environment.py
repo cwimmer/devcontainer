@@ -52,12 +52,16 @@ def check_prerequisites() -> None:
 def _check_helper(library: Path, version: str) -> None:
     if not (library / "load.bash").is_file():
         raise ValueError(f"missing {library.name}/load.bash")
+    git_env = {
+        key: value for key, value in os.environ.items() if not key.startswith("GIT_")
+    }
     commits = [
         subprocess.run(
             ["git", "-C", str(library), "rev-parse", "--verify", reference],
             check=True,
             capture_output=True,
             text=True,
+            env=git_env,
         ).stdout.strip()
         for reference in ("HEAD", f"refs/tags/v{version}^{{commit}}")
     ]
@@ -67,6 +71,7 @@ def _check_helper(library: Path, version: str) -> None:
         ["git", "-C", str(library), "diff", "--quiet", "HEAD", "--"],
         check=True,
         capture_output=True,
+        env=git_env,
     )
 
 
@@ -269,6 +274,11 @@ def setup_environment(
                 ],
                 check=True,
                 stdout=sys.stderr,
+                env={
+                    key: value
+                    for key, value in os.environ.items()
+                    if not key.startswith("GIT_")
+                },
             )
         manifest = location / "manifest.json"
         manifest.write_text(json.dumps(_identity(repo), sort_keys=True))
