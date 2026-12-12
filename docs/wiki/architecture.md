@@ -1,7 +1,7 @@
 ---
 title: Architecture
 type: architecture
-updated: 2026-12-09
+updated: 2026-12-12
 confidence: high
 ---
 
@@ -43,7 +43,8 @@ unused destination volume and verifies the copy. It does not start OpenCode or
 migrate the database; the pinned v2 application performs its own migration
 when it first starts with that copied destination. The original v1 volume is
 retained as the rollback source. Detailed operator steps and caveats are in
-[`../opencode-v2-transition.md`](../opencode-v2-transition.md).
+[`../opencode-v2-transition.md`](../opencode-v2-transition.md); checkout-specific
+settings are in the [contributor guide](../../CONTRIBUTING.md#this-checkouts-opencode-transition).
 
 ## Verification and publication
 
@@ -79,6 +80,7 @@ the v2 image's runtime version before its multi-platform publication step.
 - `scripts/update-devcontainer.sh` — complete remote update/validation sequence
 - `.pre-commit-config.yaml` — commit-time source/lint gate
 - `docs/opencode-v2-transition.md` — operator-level migration and rollback flow
+- `CONTRIBUTING.md` — checkout-specific transition settings
 
 ## Confidence / gaps
 - Solid: Image ancestry, configured mount, updater mapping, copy/migrate separation, and workflow stages are verified in source.

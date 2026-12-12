@@ -1,7 +1,7 @@
 ---
 title: Open Questions
 type: open-questions
-updated: 2026-12-08
+updated: 2026-12-12
 confidence: medium
 ---
 
@@ -11,12 +11,10 @@ These are source-documentation drift and verification gaps. Runtime outcomes
 remain unverified:
 
 - **Has migration guidance been revalidated for the current v2 pin?** The
-  transition runbook and the root README's transition section still identify
-  `2.0.29` as the expected version, but `Dockerfile.OpenCode2` pins `2.4.5`.
-  The runbook also scopes migration limitations and copy-spike evidence to
-  `2.0.29`. Its version-specific commands and migration behavior need validation
-  against the current pin; updating a version string alone would not supply
-  that evidence.
+  transition runbook scopes migration limitations and copy-spike evidence to
+  `2.0.29`, but `Dockerfile.OpenCode2` pins `2.4.5`. Its version-specific
+  commands and migration behavior need validation against the current pin;
+  updating a version string alone would not supply that evidence.
 - **Does doctl work natively in the ARM64 image?** `Dockerfile` unconditionally
   installs the Linux amd64 doctl archive. The tests cover doctl version updates
   but contain no doctl runtime check. Verify the installed binary architecture
@@ -36,7 +34,8 @@ remain unverified:
   repository does not track downstream image and volume state.
 
 ## Source map
-- `README.md` — publication caveat and historical v2 transition pin
+- `README.md` — publication caveat and consumer runbook link
+- `CONTRIBUTING.md` — checkout transition and current-pin verification guidance
 - `Dockerfile.OpenCode2` — current v2 version pin
 - `Dockerfile` — unconditional amd64 doctl archive installation
 - `tests/test-opencode-support.bats` — doctl updater coverage and image-verification scenarios

@@ -1,6 +1,6 @@
 # Downstream README and contributor guide
 
-Status: approach 1 selected; spec awaiting user approval.
+Status: approach 1 selected; spec approved by the user on 2026-12-12.
 
 ## Intent and scope
 

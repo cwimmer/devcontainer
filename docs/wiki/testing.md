@@ -1,7 +1,7 @@
 ---
 title: Testing
 type: testing
-updated: 2026-12-09
+updated: 2026-12-12
 confidence: high
 ---
 
@@ -34,15 +34,11 @@ changes. Existing yamllint, ShellCheck, actionlint, and Ruff hooks remain.
 Pre-commit supplies normal staged/unstaged isolation; integration tests verify
 that unstaged repairs cannot hide staged regressions.
 
-```sh
-make test_source
-bash tests/run-bats.sh tests/test-opencode-support.bats
-pre-commit run --all-files
-```
-
-The focused wrapper accepts only explicit source BATS filenames. Unlike
-check-only commands, `make pre-commit` installs and autoupdates hooks.
-Hooks can be bypassed locally; CI reruns source validation before image builds.
+The focused wrapper accepts only explicit source BATS filenames. The
+[contributor source-testing guide](../../CONTRIBUTING.md#source-testing)
+owns the commands; its [setup and hooks section](../../CONTRIBUTING.md#development-setup-and-git-hooks)
+explains hook installation and the autoupdate warning. Hooks can be bypassed
+locally; CI reruns source validation before image builds.
 
 ## Image and complete remote checks
 
@@ -51,16 +47,17 @@ Hooks can be bypassed locally; CI reruns source validation before image builds.
 host Python dependency setup. Make retains base metadata/BATS/gh smoke checks,
 v1 `opencode --version`, and the v2 pin/runtime verifier.
 
-`make test_all` first runs `pre-commit run --all-files` with inherited `SKIP`
-cleared, then invokes both derived multi-platform Make targets in one graph.
+The full validation target first runs all pre-commit checks with inherited
+`SKIP` cleared, then invokes both derived multi-platform Make targets in one graph.
 Their common base prerequisite runs once. Source/lint failure prevents any
 image build, including under parallel Make.
 
-The existing `test`, `test_opencode`, and `test_opencode2` targets build both
-linux/amd64 and linux/arm64, load native images, and runtime-check native only.
-The `test_native*` alternatives remain available but are not the complete
-remote gate. Derived recipes still resolve the published base, not the
-independently checked local base.
+The multi-platform targets build both linux/amd64 and linux/arm64, load native
+images, and runtime-check native only. Host-native alternatives are not the
+complete remote gate. Derived recipes still resolve the published base, not
+the independently checked local base. See the
+[contributor build guide](../../CONTRIBUTING.md#image-builds-and-full-validation)
+for commands.
 
 `/update-devcontainer` calls the remote driver to upgrade, inspect all checkout
 changes, explicitly refresh setup, and run full validation even for unchanged
@@ -68,7 +65,7 @@ pins. CI provisions source dependencies and fails before image builds if source
 tests fail. Local full-validation evidence does not establish CI/publication.
 
 ## Source map
-- `README.md` — container setup, commands, dependency and evidence boundaries
+- `CONTRIBUTING.md` — setup, commands, dependency and evidence boundaries
 - `Makefile` — setup/source/full and native/multi-platform image targets
 - `.pre-commit-config.yaml` — lint and always-run source hook
 - `tests/run-source-tests.sh` — source suite, lint/unit discovery, external guards

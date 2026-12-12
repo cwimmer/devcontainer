@@ -1,7 +1,7 @@
 ---
 title: Repo Map
 type: repo-map
-updated: 2026-12-09
+updated: 2026-12-12
 confidence: high
 ---
 
@@ -13,7 +13,8 @@ confidence: high
 | `Dockerfile.OpenCode` | Derived image with Node.js and OpenCode v1 |
 | `Dockerfile.OpenCode2` | Derived image with standalone OpenCode v2 |
 | `Makefile` | Image build/check targets and per-tool version upgrades |
-| `README.md` | User-facing tool list, image variants, and development instructions |
+| `README.md` | Downstream image selection, tool list, and asdf defaults |
+| `CONTRIBUTING.md` | Image development, validation, maintenance, and checkout transition guidance |
 | `.devcontainer/` | Devcontainer build, automatic startup setup, extensions, mounts, and feature lock |
 | `.github/workflows/` | GitHub Actions image build, verification, and publication workflow |
 | `.opencode/` | OpenCode command configuration |
@@ -34,7 +35,8 @@ The image and version-management relationships are summarized in
 - `Dockerfile.OpenCode` — v1 image recipe
 - `Dockerfile.OpenCode2` — v2 image recipe
 - `Makefile` — build and upgrade entry points
-- `README.md` — project-level user and developer guide
+- `README.md` — downstream image and tool guide
+- `CONTRIBUTING.md` — contributor procedures and checkout-specific transition
 - `.devcontainer/devcontainer.json` — devcontainer build context, selected image, feature, extensions, and volume
 - `.devcontainer/post-start.sh` — startup prerequisite, dependency, and hook setup
 - `.devcontainer/devcontainer-lock.json` — locked devcontainer feature resolution

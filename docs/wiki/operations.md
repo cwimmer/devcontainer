@@ -1,7 +1,7 @@
 ---
 title: Operations
 type: operations
-updated: 2026-12-09
+updated: 2026-12-12
 confidence: high
 ---
 
@@ -9,43 +9,26 @@ confidence: high
 
 ## Build and verify images
 
-Use the Make targets documented in the root [README](../../README.md):
-
-```sh
-make test
-make test_opencode
-make test_opencode2
-make test_all
-```
-
-These build both supported platforms and runtime-check the locally loaded
-host-native image. Use `make test_native`,
-`make test_native_opencode`, and `make test_native_opencode2` for host-only
-builds. Derived-image targets independently build/check the base as a
-prerequisite but resolve their base from the published `latest` image.
-`make test_all` runs every lint/source check before the multi-platform image
-targets; it clears inherited pre-commit skips and never publishes.
+The [contributor build guide](../../CONTRIBUTING.md#image-builds-and-full-validation)
+owns the Make commands for multi-platform, host-native, and complete validation.
+Multi-platform targets build both supported platforms but runtime-check only the
+locally loaded host-native image. Derived-image targets independently build/check
+the base as a prerequisite but resolve their base from the published `latest`
+image. Full validation clears inherited pre-commit skips and never publishes.
 
 ## Upgrade pinned tools
 
-`make upgrade` runs the updater for all supported tools. Individual targets,
-including `make upgrade-opencode` and `make upgrade-opencode2`, update one
-version lane. Use `bash scripts/update-versions.sh --all --check-only` to
-discover changes without writing files, or replace `--all` with `--tool TOOL`
-to check one tool. `--check-only` alone is invalid. Review the Dockerfile diff
-and run `make test_source` before committing. Upgrade targets remain pin-only:
+The [contributor maintenance guide](../../CONTRIBUTING.md#tool-version-maintenance)
+owns version update and check-only commands. Upgrade targets remain pin-only:
 their success is not evidence of passing validation.
 
-Open or rebuild the repository in Dev Containers and wait for automatic
-post-start dependency and hook setup. Normal commits enforce source-only tests
-without building or testing images. Base image changes reach the configured
-container only after the updated base has been published.
+The [contributor setup guide](../../CONTRIBUTING.md#development-setup-and-git-hooks)
+explains automatic post-start dependency and hook setup. Normal commits enforce
+source-only tests without building or testing images. Base image changes reach
+the configured container only after the updated base has been published.
 
-On the capable remote machine, `/update-devcontainer` delegates to
-`bash scripts/update-devcontainer.sh`. The driver updates pins, inspects the
-entire checkout, refreshes source dependencies, and always runs `make test_all`,
-including unchanged-pin runs. Allow at least 60 minutes and report failed,
-unavailable, skipped, or timed-out required checks as failed/incomplete.
+The remote driver updates pins, inspects the entire checkout, refreshes source
+dependencies, and always runs full validation, including unchanged-pin runs.
 
 ## CI and publication
 
@@ -60,29 +43,21 @@ manifest for that evidence.
 ## OpenCode v1-to-v2 data transition
 
 The transition is a host-side copy followed by v2's application-managed
-database migration. Stop all source-volume writers, verify the active host
-Docker daemon and named source volume, choose a new destination, and run
-`scripts/prepare-opencode2-data.sh SOURCE DESTINATION HELPER_IMAGE`. The
-script refuses existing destinations and leaves a possibly partial destination
-in place after failure; use a different new name for a retry.
+database migration. The [runbook](../opencode-v2-transition.md) owns preflight,
+copy, inventory, continuity, and rollback; the [contributor guide](../../CONTRIBUTING.md#this-checkouts-opencode-transition)
+owns this checkout's settings. The original v1 volume is retained for rollback;
+a migrated v2 volume must not be mounted in v1.
 
-Only switch the devcontainer to the v2 recipe and destination volume after the
-copy is verified. Preserve the original v1 volume for rollback, and do not
-mount a migrated v2 volume into v1. The full preflight, inventory, continuity,
-and rollback procedure is in
-[`../opencode-v2-transition.md`](../opencode-v2-transition.md).
-
-**Runbook version drift:** The runbook and the root README's transition section
-still identify `2.0.29` as the expected v2 pin, while `Dockerfile.OpenCode2`
-currently pins `2.4.5`. Read the expected version from the Dockerfile rather
-than copying the historical value. The runbook's migration limitations and
+**Runbook version drift:** `Dockerfile.OpenCode2` currently pins `2.4.5`.
+Read the expected version from the Dockerfile rather than copying a historical
+value. The runbook's migration limitations and
 reported copy-spike evidence concern `2.0.29`; they do not establish equivalent
 migration behavior for `2.4.5`. Revalidate version-specific commands, migration
 behavior, and continuity checks before relying on that evidence for cutover.
 See [open-questions](open-questions.md) for the unresolved verification work.
 
 ## Source map
-- `README.md` — operator-facing commands and v2 transition summary
+- `CONTRIBUTING.md` — build, upgrade, and checkout transition guidance
 - `Makefile` — image build/check and upgrade commands
 - `Dockerfile.OpenCode2` — current v2 version pin for comparison with transition documentation
 - `scripts/update-versions.sh` — version discovery and pin updates

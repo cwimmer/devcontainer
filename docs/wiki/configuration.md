@@ -1,7 +1,7 @@
 ---
 title: Configuration
 type: configuration
-updated: 2026-12-09
+updated: 2026-12-12
 confidence: high
 ---
 
@@ -13,7 +13,8 @@ The Dockerfile `ARG` declarations are the build-time version pins. The base
 recipe installs asdf-managed tools and emits their matching versions to
 `/usr/local/share/asdf-tool-versions`; the repository's `.tool-versions` file
 also pins tools for local development. The README describes how consumers can
-symlink the generated file into a project or their home directory.
+select an image and symlink the generated file into a project or their home
+directory.
 
 Image tags and recipes:
 
@@ -49,6 +50,8 @@ identity and dependency contents select the cache environment.
 `DEVCONTAINER_BATS_LIB_PATH` selects portable BATS helper libraries for source
 runs. The built-image fallback remains `/usr/local/share`. Pre-commit adds an
 always-run source test hook alongside its existing lint hooks.
+See the [contributor setup guide](../../CONTRIBUTING.md#development-setup-and-git-hooks)
+for the checkout workflow.
 
 ## Source map
 - `Dockerfile` — base tool version pins and asdf installation
@@ -56,6 +59,7 @@ always-run source test hook alongside its existing lint hooks.
 - `Dockerfile.OpenCode2` — OpenCode v2 pin
 - `.tool-versions` — repository-local asdf tool versions
 - `README.md` — image tags and consumer use of generated asdf defaults
+- `CONTRIBUTING.md` — checkout setup and test cache guidance
 - `.devcontainer/devcontainer.json` — selected recipe, feature, extensions, and data mount
 - `.devcontainer/post-start.sh` — automatic checkout setup and hook installation
 - `Makefile` — shared setup entry point
