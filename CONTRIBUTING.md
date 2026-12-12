@@ -5,6 +5,10 @@ in another project, see the [README](README.md).
 
 ## Development setup and Git hooks
 
+If this checkout previously used OpenCode v1, follow the
+[transition preflight](#this-checkouts-opencode-transition) before opening or
+rebuilding the v2 container. Opening it first can initialize the new volume.
+
 Clone this repository and open its checkout in Dev Containers, or rebuild and
 reopen it. Wait for automatic startup setup to finish; it prepares the pinned
 test dependencies and installs the Git hooks.

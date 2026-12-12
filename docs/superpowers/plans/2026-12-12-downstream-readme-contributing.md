@@ -239,7 +239,7 @@ copies were left untouched.
   `contributor_commands_complete`, and `migration_safe_and_single_home`:
   exit 0 after the guide and wiki changes. The initial missing-example and
   missing-guide checks failed as expected before implementation.
-- Temporary relative-link/fragment checker: 31 links, zero errors.
+- Temporary relative-link/fragment checker: 32 links, zero errors.
   `git diff --check`: exit 0.
 - Wiki audit: seven indexed content pages, no missing targets, source-map paths,
   required frontmatter, or required sections. Reviewed contradictions, orphan
@@ -250,3 +250,6 @@ copies were left untouched.
   pin; ARM64 doctl runtime behavior, registry publication, CI results, and
   interactive migration remain separate pre-existing uncertainties. No image
   builds, publication, or migration were performed.
+- Independent review found that checkout setup preceded the v1 migration
+  warning. A temporary ordering assertion failed before the correction and
+  passed afterward; the source suite and link/wiki checks passed again.
