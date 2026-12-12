@@ -6,6 +6,12 @@ repositories: the preparation script takes explicit volume and image arguments
 and does not require this repository's checkout when run. Each consumer still
 needs its own recipe/image and mount update.
 
+**Version boundary:** The commands and migration evidence below were documented
+for OpenCode v2 `2.0.29` and have not been revalidated against the current pin
+in `Dockerfile.OpenCode2`. Check that pin and revalidate version-specific
+commands, migration behavior, and continuity checks before cutover; do not
+assume the historical evidence applies to a newer version.
+
 The preparation script copies data only. It does not start OpenCode or migrate
 the database. The pinned v2 application performs its built-in migration the
 first time it starts with the copied destination volume. Keep the original v1
@@ -107,14 +113,8 @@ HELPER_IMAGE=replace-with-local-image-id
 sh "$HOME/prepare-opencode2-data.sh" "$SOURCE_VOLUME" "$DESTINATION_VOLUME" "$HELPER_IMAGE"
 ```
 
-For this repository, the configured pair is:
-
-```sh
-SOURCE_VOLUME=devcontainer-opencode-data
-DESTINATION_VOLUME=devcontainer-opencode2-data
-HELPER_IMAGE=$(docker inspect --format '{{.Image}}' "$V1_CONTAINER")
-sh "$HOME/prepare-opencode2-data.sh" "$SOURCE_VOLUME" "$DESTINATION_VOLUME" "$HELPER_IMAGE"
-```
+For this checkout's configured volumes, see the
+[contributor guide](../CONTRIBUTING.md#this-checkouts-opencode-transition).
 
 The script copies the whole volume tree, including hidden entries, credentials,
 the database and any SQLite WAL/SHM sidecars, then compares the copied tree. It
@@ -180,13 +180,11 @@ if it fails.
 
 Do not start v2 until the preparation script succeeds and the copy/source
 inventory is recorded. Switch the image recipe and data mount together, then
-rebuild/reopen the same workspace. For this repository the v2 selection is
-`../Dockerfile.OpenCode2`, build context `..`, and mount
-`devcontainer-opencode2-data` at `/root/.local/share/opencode`. In VS Code use
-**Dev Containers: Rebuild and Reopen in Container** (or **Rebuild Container**
-if already attached). Downstream consumers must select their own v2
+rebuild/reopen the same workspace. Downstream consumers must select their own v2
 recipe/image and new destination mount using their normal devcontainer workflow;
-this repository's configuration does not update them.
+this repository's configuration does not update them. For this checkout's
+settings and rebuild action, see the
+[contributor guide](../CONTRIBUTING.md#this-checkouts-opencode-transition).
 
 ## 5. Wait for migration and verify continuity
 
@@ -198,10 +196,10 @@ opencode debug paths
 opencode debug paths db
 ```
 
-The expected pin in this repository's `Dockerfile.OpenCode2` is `2.0.29`. The
-reported data directory must correspond to the mounted persistent volume, and
-the database path must be the location being checked. Stop if a custom
-`OPENCODE_DB` override or another database location is in use.
+Compare the version to the pin in the selected image recipe. The reported data
+directory must correspond to the mounted persistent volume, and the database
+path must be the location being checked. Stop if a custom `OPENCODE_DB` override
+or another database location is in use.
 
 Run the following from the workspace/repository directory inside the reopened
 v2 devcontainer, using the background service for that v2 workspace. First
@@ -306,8 +304,9 @@ success.
 
 ## Migration limitations
 
-The pinned `2.0.29` migration is a transformation, not a lossless database
-copy. In particular:
+The historically investigated `2.0.29` migration is a transformation, not a
+lossless database copy. These limitations have not been revalidated for the
+current pin. In particular:
 
 - Saved session permissions and pending revert state are cleared.
 - Incomplete tools become interrupted-tool errors.
@@ -328,14 +327,8 @@ Retaining the original volume is the recovery path for the original v1 data.
 
 Stop the v2 consumers explicitly. Restore both the v1 image/recipe selection
 and the original data mount; changing only one can pair an incompatible binary
-and database. For this repository restore:
-
-```text
-Dockerfile: ../Dockerfile.OpenCode
-Context:    ..
-Mount:      devcontainer-opencode-data → /root/.local/share/opencode
-```
-
+and database. For this checkout's settings, see the
+[contributor guide](../CONTRIBUTING.md#this-checkouts-opencode-transition).
 Downstream consumers restore their own prior v1 recipe/image and original
 source mount. Preserve both volumes, keep the original workspace path, and
 rebuild/reopen. Verify the v1 version and several known pre-cutover sessions.

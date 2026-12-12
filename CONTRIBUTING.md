@@ -1,0 +1,148 @@
+# Contributing
+
+This guide is for developing the images in this repository. For using an image
+in another project, see the [README](README.md).
+
+## Development setup and Git hooks
+
+Clone this repository and open its checkout in Dev Containers, or rebuild and
+reopen it. Wait for automatic startup setup to finish; it prepares the pinned
+test dependencies and installs the Git hooks.
+
+Startup reuses valid dependencies and repairs incomplete or changed setup.
+First-time setup and changed pins may need network access. If setup fails,
+check its output and restart or rebuild the container. The rebuild pulls the
+published base image; the base must first be published with matching setup
+changes. Warm source checks do not install dependencies or contact version APIs.
+The cache defaults to `${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-tests`;
+`DEVCONTAINER_TEST_CACHE` overrides its parent.
+
+Normal commits run the entire source suite once, even for configuration-only or
+deletion-only changes, plus the existing linters. Pre-commit checks staged
+changes using its normal unstaged-change isolation. Hooks are locally
+bypassable; CI reruns the source gate before any image build.
+
+`make pre-commit` is a separate setup/refresh command that installs and
+**autoupdates** hooks; do not use it as a check-only command.
+
+## Source testing
+
+After startup, run:
+
+```sh
+make test_source
+pre-commit run --all-files
+```
+
+`make test_source` runs source contracts, Python regressions, and mocked
+updater/Docker orchestration. It never builds, pulls, or runs images. For full
+image validation, see [Image builds and full validation](#image-builds-and-full-validation).
+
+Run a focused source BATS suite if needed:
+
+```sh
+bash tests/run-bats.sh tests/test-opencode-support.bats
+```
+
+`run-bats.sh` accepts explicit source-suite filenames, not runtime files or
+arbitrary BATS options. BATS remains the integration runner: keep command
+orchestration, simple assertions, and readable scenario intent in BATS.
+Literal heredocs are suitable for short fixture data, while substantial
+Python-backed assertions belong in named Python helpers, organized by purpose
+rather than line count. Command-log checks live in
+`tests/test_helper/image_assertions.py`, semantic workflow checks in
+`tests/test_helper/workflow_assertions.py`, and their Python regressions in
+`tests/test_opencode_helpers.py`.
+
+Source BATS files are explicitly selected from `tests/test-*-support.bats`;
+Python regression discovery covers `tests/test_*.py`. Image-only checks live in
+`tests/runtime/` and existing Make/verifier smoke commands. Source validation
+denies unmocked Docker/curl/wget calls, including failures swallowed by a test.
+Direct provisioned BATS usage needs the cache's tools and Python on `PATH` and
+`DEVCONTAINER_BATS_LIB_PATH` set to the cache environment directory.
+
+## Image builds and full validation
+
+The verification targets cover the base image, OpenCode v1, and OpenCode v2.
+The `test*` targets build both `linux/amd64` and `linux/arm64`; the
+`test_native*` targets build only the host's native platform. Each target runs
+runtime checks on the locally loaded image for the relevant variant. A
+multi-platform target also loads its native-platform image for those runtime
+checks; it does not runtime-test the other architecture.
+
+```sh
+make test                    # base: multi-platform build, native runtime checks
+make test_opencode           # v1: multi-platform build, native runtime checks
+make test_opencode2          # v2: multi-platform build, native runtime checks
+make test_native             # base: host-native build and runtime checks
+make test_native_opencode    # v1: host-native build and runtime checks
+make test_native_opencode2   # v2: host-native build and runtime checks
+```
+
+The v1 and v2 targets depend on the base target, which independently builds and
+checks the base image from this checkout. That local base image is not passed to
+the derived-image build: derived builds resolve their base from the published
+`ghcr.io/cwimmer/devcontainer:latest` image. The v2 runtime check compares the
+reported version with the pin in `Dockerfile.OpenCode2`.
+
+On a capable remote host, `make test_all` runs every configured lint hook and
+the source suite, builds base/v1/v2 for `linux/amd64` and `linux/arm64`, and
+checks host-native images. It does not runtime-test the other architecture.
+
+On the remote machine, `/update-devcontainer` delegates to:
+
+```sh
+bash scripts/update-devcontainer.sh
+```
+
+The driver updates pins, inspects the entire checkout, refreshes test setup,
+and runs `make test_all` **even when no pins changed**. Allow at least 60
+minutes. Failed, unavailable, skipped, or timed-out required checks are not
+success. Full validation does not push or publish; image-build/native-runtime
+results are separate evidence from GitHub Actions or registry publication.
+
+## Tool-version maintenance
+
+```sh
+make upgrade                  # base tools plus stable OpenCode 1.x and 2.x
+make upgrade-opencode         # OpenCode v1 only
+make upgrade-opencode2        # OpenCode v2 only
+bash scripts/update-versions.sh --all --check-only
+bash scripts/update-versions.sh --tool opencode2 --version 2.0.29
+```
+
+`make upgrade` and individual upgrade targets edit pins only; success does not
+mean tests passed. Run the [source gate](#source-testing) before committing, or
+use the [remote driver](#image-builds-and-full-validation) for complete
+update-and-validation.
+
+For OpenCode, discovery selects the highest canonical stable 1.x version for
+`opencode` and 2.x version for `opencode2`. Explicit OpenCode versions must
+also be canonical stable versions, and the two updates are independent. Other
+tools retain their existing source behavior. Node.js continues to target only
+`Dockerfile.OpenCode` (v1).
+
+When adding a new asdf-managed tool to this repository, update these together:
+`Dockerfile`, the `/usr/local/share/asdf-tool-versions` block in `Dockerfile`,
+`scripts/update-versions.sh`, `Makefile`, `README.md`, and any related smoke tests.
+
+## This checkout's OpenCode transition
+
+Before the first v2 reopen, follow the host-side preflight, copy, and inventory
+steps in the [OpenCode v2 transition runbook](docs/opencode-v2-transition.md).
+Stop all writers and copy the complete v1 data volume before switching. The
+original `devcontainer-opencode-data` volume remains the v1 rollback source.
+
+This checkout selects `../Dockerfile.OpenCode2` with build context `..` and
+mounts `devcontainer-opencode2-data` at `/root/.local/share/opencode`.
+After the runbook's copy and inventory succeed, use VS Code's **Dev Containers:
+Rebuild and Reopen in Container** (or **Rebuild Container** if already attached).
+Verify `opencode --version` against the current `OPENCODE_VERSION` in
+`Dockerfile.OpenCode2`, follow the runbook's continuity checks, and confirm
+sessions persist after recreation. The runbook's historical `2.0.29` migration
+evidence has not been revalidated for the current pin.
+
+For rollback, stop v2 and restore both the `../Dockerfile.OpenCode` recipe
+(context `..`) and the original `devcontainer-opencode-data` mount at
+`/root/.local/share/opencode`. Follow the runbook's rollback checks; never
+mount migrated v2 data into v1.
