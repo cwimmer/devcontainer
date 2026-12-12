@@ -28,6 +28,9 @@ bypassable; CI reruns the source gate before any image build.
 
 `make pre-commit` is a separate setup/refresh command that installs and
 **autoupdates** hooks; do not use it as a check-only command.
+The remote `/update-devcontainer` driver intentionally runs it before updating
+image pins, then stages `.pre-commit-config.yaml` with the three Dockerfiles so
+the refreshed hook revisions are included in the reviewed update.
 
 ## Source testing
 
@@ -99,11 +102,13 @@ On the remote machine, `/update-devcontainer` delegates to:
 bash scripts/update-devcontainer.sh
 ```
 
-The driver updates pins, inspects the entire checkout, refreshes test setup,
-and runs `make test_all` **even when no pins changed**. Allow at least 60
-minutes. Failed, unavailable, skipped, or timed-out required checks are not
-success. Full validation does not push or publish; image-build/native-runtime
-results are separate evidence from GitHub Actions or registry publication.
+The driver refreshes pre-commit hook pins, updates image pins, stages the three
+Dockerfiles and `.pre-commit-config.yaml`, inspects the entire checkout,
+refreshes test setup, and runs `make test_all` **even when no pins changed**.
+Allow at least 60 minutes. Failed, unavailable, skipped, or timed-out required
+checks are not success. Full validation does not push or publish;
+image-build/native-runtime results are separate evidence from GitHub Actions
+or registry publication.
 
 ## Tool-version maintenance
 

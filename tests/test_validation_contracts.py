@@ -344,13 +344,15 @@ class RemoteUpdateTests(unittest.TestCase):
         driver = ROOT / "scripts/update-devcontainer.sh"
         self.assertTrue(driver.exists())
         expected = [
+            "make pre-commit",
             "make upgrade",
+            "git add -- Dockerfile Dockerfile.OpenCode Dockerfile.OpenCode2 .pre-commit-config.yaml",
             "git status --short",
-            "git diff",
+            "git diff HEAD",
             "make setup_tests",
             "make test_all",
         ]
-        for failure in ("", "upgrade", "setup_tests", "test_all"):
+        for failure in ("", "pre-commit", "upgrade", "setup_tests", "test_all"):
             with (
                 self.subTest(failure=failure),
                 tempfile.TemporaryDirectory(prefix="remote update ") as temporary,

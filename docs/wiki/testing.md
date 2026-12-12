@@ -59,10 +59,12 @@ the independently checked local base. See the
 [contributor build guide](../../CONTRIBUTING.md#image-builds-and-full-validation)
 for commands.
 
-`/update-devcontainer` calls the remote driver to upgrade, inspect all checkout
-changes, explicitly refresh setup, and run full validation even for unchanged
-pins. CI provisions source dependencies and fails before image builds if source
-tests fail. Local full-validation evidence does not establish CI/publication.
+`/update-devcontainer` calls the remote driver, which refreshes pre-commit hook
+pins before image pins, stages the three Dockerfiles and `.pre-commit-config.yaml`,
+inspects staged and unstaged changes, explicitly refreshes setup, and runs full
+validation even for unchanged pins. CI provisions source dependencies and fails
+before image builds if source tests fail. Local full-validation evidence does
+not establish CI/publication.
 
 ## Source map
 - `CONTRIBUTING.md` — setup, commands, dependency and evidence boundaries

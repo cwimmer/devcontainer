@@ -27,8 +27,10 @@ explains automatic post-start dependency and hook setup. Normal commits enforce
 source-only tests without building or testing images. Base image changes reach
 the configured container only after the updated base has been published.
 
-The remote driver updates pins, inspects the entire checkout, refreshes source
-dependencies, and always runs full validation, including unchanged-pin runs.
+The remote driver first refreshes pinned pre-commit hooks, then updates image
+pins. It stages the three Dockerfiles and `.pre-commit-config.yaml`, inspects
+the complete staged and unstaged diff, refreshes source dependencies, and always
+runs full validation, including unchanged-pin runs.
 
 ## CI and publication
 

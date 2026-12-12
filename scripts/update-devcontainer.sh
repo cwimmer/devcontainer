@@ -7,8 +7,10 @@ if (( $# )); then
 fi
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo"
+make pre-commit
 make upgrade
+git add -- Dockerfile Dockerfile.OpenCode Dockerfile.OpenCode2 .pre-commit-config.yaml
 git status --short
-git diff
+git diff HEAD
 make setup_tests
 make test_all

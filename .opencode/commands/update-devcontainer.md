@@ -20,9 +20,11 @@ model: github-copilot/gpt-6-luna
 
 1. On this capable remote machine, run `bash scripts/update-devcontainer.sh`.
    Allow at least 60 minutes for the aggregate command (at least 20 minutes per
-   image). It runs `make upgrade`, inspects the entire checkout using
-   `git status --short` and `git diff`, explicitly refreshes host test dependencies
-   with `make setup_tests`, then runs `make test_all`.
+   image). It first runs `make pre-commit` to refresh pinned hook versions, then
+   runs `make upgrade`. It stages `Dockerfile`, `Dockerfile.OpenCode`,
+   `Dockerfile.OpenCode2`, and `.pre-commit-config.yaml`, inspects the checkout
+   with `git status --short` and `git diff HEAD`, explicitly refreshes host test
+   dependencies with `make setup_tests`, then runs `make test_all`.
 2. Full validation is mandatory even when no pins or Dockerfiles changed.
    Never stop early because the updater reports "no changes".
 3. `make test_all` runs all configured lint hooks and source-only tests first,
