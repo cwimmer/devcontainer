@@ -1,7 +1,7 @@
 ---
 title: Architecture
 type: architecture
-updated: 2026-12-12
+updated: 2026-12-13
 confidence: high
 ---
 
@@ -33,18 +33,13 @@ v2 are separate update lanes. `Makefile` exposes whole-set and individual
 upgrade targets. The base image's asdf version file is generated from those
 same build arguments.
 
-## Data and migration flow
+## Persistent data
 
 The checked-in `.devcontainer/devcontainer.json` selects the v2 recipe and
-mounts `devcontainer-opencode2-data` at
-`/root/.local/share/opencode`. The standalone
-`scripts/prepare-opencode2-data.sh` copies a stopped source volume into a new,
-unused destination volume and verifies the copy. It does not start OpenCode or
-migrate the database; the pinned v2 application performs its own migration
-when it first starts with that copied destination. The original v1 volume is
-retained as the rollback source. Detailed operator steps and caveats are in
-[`../opencode-v2-transition.md`](../opencode-v2-transition.md); checkout-specific
-settings are in the [contributor guide](../../CONTRIBUTING.md#this-checkouts-opencode-transition).
+mounts `devcontainer-opencode2-data` at `/root/.local/share/opencode`.
+OpenCode data persists across container recreation when the same named volume
+is used. See the [contributor setup guide](../../CONTRIBUTING.md#development-setup-and-git-hooks)
+for normal container startup and automatic development setup.
 
 ## Verification and publication
 
@@ -79,9 +74,8 @@ the v2 image's runtime version before its multi-platform publication step.
 - `tests/run-image-tests.sh` — built-image BATS gate
 - `scripts/update-devcontainer.sh` — complete remote update/validation sequence
 - `.pre-commit-config.yaml` — commit-time source/lint gate
-- `docs/opencode-v2-transition.md` — operator-level migration and rollback flow
-- `CONTRIBUTING.md` — checkout-specific transition settings
+- `CONTRIBUTING.md` — current checkout storage and startup guidance
 
 ## Confidence / gaps
-- Solid: Image ancestry, configured mount, updater mapping, copy/migrate separation, and workflow stages are verified in source.
+- Solid: Image ancestry, configured mount, updater mapping, and workflow stages are verified in source.
 - Uncertain / to verify: Repository configuration cannot establish whether a particular CI run or registry publication succeeded.

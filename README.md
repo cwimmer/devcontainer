@@ -110,8 +110,3 @@ cp /usr/local/share/asdf-tool-versions .tool-versions
 ```
 
 Then edit the version for the tool you want to change.
-
-## OpenCode migration
-
-For a volume-backed OpenCode v1-to-v2 transition, see the reusable
-[OpenCode v2 transition runbook](docs/opencode-v2-transition.md).

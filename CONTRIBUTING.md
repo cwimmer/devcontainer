@@ -5,13 +5,13 @@ in another project, see the [README](README.md).
 
 ## Development setup and Git hooks
 
-If this checkout previously used OpenCode v1, follow the
-[transition preflight](#this-checkouts-opencode-transition) before opening or
-rebuilding the v2 container. Opening it first can initialize the new volume.
-
 Clone this repository and open its checkout in Dev Containers, or rebuild and
 reopen it. Wait for automatic startup setup to finish; it prepares the pinned
 test dependencies and installs the Git hooks.
+
+This checkout builds `../Dockerfile.OpenCode2` with context `..` and mounts
+`devcontainer-opencode2-data` at `/root/.local/share/opencode`. OpenCode data
+persists across container recreation when the same named volume is used.
 
 Startup reuses valid dependencies and repairs incomplete or changed setup.
 First-time setup and changed pins may need network access. If setup fails,
@@ -134,24 +134,3 @@ tools retain their existing source behavior. Node.js continues to target only
 When adding a new asdf-managed tool to this repository, update these together:
 `Dockerfile`, the `/usr/local/share/asdf-tool-versions` block in `Dockerfile`,
 `scripts/update-versions.sh`, `Makefile`, `README.md`, and any related smoke tests.
-
-## This checkout's OpenCode transition
-
-Before the first v2 reopen, follow the host-side preflight, copy, and inventory
-steps in the [OpenCode v2 transition runbook](docs/opencode-v2-transition.md).
-Stop all writers and copy the complete v1 data volume before switching. The
-original `devcontainer-opencode-data` volume remains the v1 rollback source.
-
-This checkout selects `../Dockerfile.OpenCode2` with build context `..` and
-mounts `devcontainer-opencode2-data` at `/root/.local/share/opencode`.
-After the runbook's copy and inventory succeed, use VS Code's **Dev Containers:
-Rebuild and Reopen in Container** (or **Rebuild Container** if already attached).
-Verify `opencode --version` against the current `OPENCODE_VERSION` in
-`Dockerfile.OpenCode2`, follow the runbook's continuity checks, and confirm
-sessions persist after recreation. The runbook's historical `2.0.29` migration
-evidence has not been revalidated for the current pin.
-
-For rollback, stop v2 and restore both the `../Dockerfile.OpenCode` recipe
-(context `..`) and the original `devcontainer-opencode-data` mount at
-`/root/.local/share/opencode`. Follow the runbook's rollback checks; never
-mount migrated v2 data into v1.

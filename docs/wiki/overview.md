@@ -1,7 +1,7 @@
 ---
 title: Overview
 type: overview
-updated: 2026-12-12
+updated: 2026-12-13
 confidence: high
 ---
 
@@ -18,10 +18,9 @@ Three image recipes serve different environments:
 - The OpenCode v1 image adds Node.js and OpenCode v1.
 - The OpenCode v2 image adds standalone OpenCode v2 without Node.js.
 
-The repository also contains Make targets for image builds and upgrades,
-automated tests for the recipes and scripts, and the v1-to-v2 persistent-data
-transition runbook. See [architecture](architecture.md) for how these parts
-connect and [operations](operations.md) for common workflows.
+The repository also contains Make targets for image builds and upgrades and
+automated tests for the recipes and scripts. See [architecture](architecture.md)
+for how these parts connect and [operations](operations.md) for common workflows.
 The root [README](../../README.md) starts downstream usage; the
 [contributor guide](../../CONTRIBUTING.md) covers developing the images.
 
@@ -32,7 +31,6 @@ The root [README](../../README.md) starts downstream usage; the
 - `Dockerfile.OpenCode` — OpenCode v1 image recipe
 - `Dockerfile.OpenCode2` — OpenCode v2 image recipe
 - `Makefile` — image verification and upgrade targets
-- `docs/opencode-v2-transition.md` — v1-to-v2 data transition procedures
 
 ## Confidence / gaps
 - Solid: The image recipes, tool-manager roles, and documented workflows are verified against repository source.
