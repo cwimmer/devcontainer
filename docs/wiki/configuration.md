@@ -1,7 +1,7 @@
 ---
 title: Configuration
 type: configuration
-updated: 2026-12-12
+updated: 2026-12-13
 confidence: high
 ---
 
@@ -39,6 +39,14 @@ feature lock file records its resolved version and digest.
 `superpowers` is also recorded as a Git submodule in `.gitmodules`; it is an
 external repository checkout, not source maintained in this project.
 
+The root [AGENTS.md](../../AGENTS.md) provides repository-wide instructions.
+[OpenCode v2 instruction discovery](https://opencode.ai/docs/instructions)
+loads it when project discovery is enabled. It references the public and
+personal repository-wiki skills alongside the existing Superpowers setup.
+Wiki roadmap records, open questions, inline TODO markers, and Superpowers
+specs and plans serve distinct roles. The roadmap does not yet exist and this
+configuration change does not create one.
+
 The base image seeds test dependencies using `make setup_tests`'s helper, the
 Dockerfile's BATS/helper pins, and `tests/requirements.txt`. At each start the
 checkout automatically validates or repairs the cache and installs Git hooks
@@ -65,6 +73,8 @@ for the checkout workflow.
 - `Makefile` — shared setup entry point
 - `.devcontainer/devcontainer-lock.json` — locked feature version and digest
 - `opencode.json` — plugin and skill sources
+- `AGENTS.md` — repository instructions and wiki workflow references
+- https://opencode.ai/docs/instructions — OpenCode v2 instruction discovery
 - `.gitmodules` — Superpowers submodule source
 - `tests/test_helper/test_environment.py` — dependency cache configuration
 - `tests/test_helper/common.bash` — helper-library path configuration
@@ -74,3 +84,4 @@ for the checkout workflow.
 ## Confidence / gaps
 - Solid: Checked-in pins, configured image selection, mounts, and plugin sources are directly verified.
 - Uncertain / to verify: A configured image tag or plugin URL does not establish availability or successful publication at runtime.
+- Uncertain / to verify: Root instruction loading has not been runtime-tested, and skill availability outside the current environment is not established.

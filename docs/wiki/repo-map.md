@@ -23,6 +23,7 @@ confidence: high
 | `docs/` | Design records, requests, plans, and the repository wiki |
 | `superpowers` | Git submodule pointing to `obra/superpowers`; its files are maintained in that separate repository |
 | `opencode.json` | OpenCode plugin and skill source configuration |
+| `AGENTS.md` | Repository-wide OpenCode conventions and wiki workflow guidance |
 | `.tool-versions` | asdf versions used when working in the repository |
 | `.pre-commit-config.yaml` | Pinned lint hooks and always-run source test gate |
 
@@ -76,6 +77,7 @@ The image and version-management relationships are summarized in
 - `.gitmodules` — external Superpowers submodule URL and path
 - `superpowers` — submodule checkout; source content belongs to the external repository
 - `opencode.json` — OpenCode plugin and curated skill configuration
+- `AGENTS.md` — repository instructions and wiki workflow references
 - `.tool-versions` — repository-local asdf version pins
 - `.pre-commit-config.yaml` — contributor quality-gate configuration
 
