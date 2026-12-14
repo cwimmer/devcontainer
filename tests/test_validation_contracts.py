@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Hashable
 from pathlib import Path
 from unittest.mock import patch
 
@@ -21,13 +22,31 @@ from data_copy_assertions import check_devcontainer
 ROOT = Path(__file__).resolve().parent.parent
 
 
+class UniqueKeySafeLoader(yaml.SafeLoader):
+    def construct_mapping(self, node, deep=False):
+        self.flatten_mapping(node)
+        keys = set()
+        for key_node, _ in node.value:
+            key = self.construct_object(key_node, deep=deep)
+            if isinstance(key, Hashable):
+                if key in keys:
+                    raise yaml.constructor.ConstructorError(
+                        "while constructing a mapping",
+                        node.start_mark,
+                        f"duplicate key {key!r}; remove the duplicate declaration",
+                        key_node.start_mark,
+                    )
+                keys.add(key)
+        return super().construct_mapping(node, deep=deep)
+
+
 def require_matching_ruff_pins(config_text: str, requirements_text: str) -> None:
     guidance = (
         "Update .pre-commit-config.yaml and tests/requirements.txt together "
         "to the same exact version, then run make setup_tests."
     )
     try:
-        config = yaml.safe_load(config_text)
+        config = yaml.load(config_text, Loader=UniqueKeySafeLoader)
     except yaml.YAMLError as error:
         raise ValueError(
             f"Invalid .pre-commit-config.yaml: {error}. {guidance}"
@@ -123,6 +142,36 @@ class RuffPinContractTests(unittest.TestCase):
                 with self.assertRaises(ValueError) as error:
                     require_matching_ruff_pins(config, requirements)
                 self.assertIn(affected_file, str(error.exception))
+
+    def test_duplicate_yaml_mapping_keys_are_rejected(self):
+        fixtures = (
+            ("duplicate repos", "repos: []\n" + self.CONFIG),
+            ("identical repos", self.CONFIG + self.CONFIG),
+            (
+                "duplicate rev",
+                self.CONFIG.replace("rev: v0.17.7", "rev: v0.14.0\n    rev: v0.17.7"),
+            ),
+            (
+                "identical rev",
+                self.CONFIG.replace("rev: v0.17.7", "rev: v0.17.7\n    rev: v0.17.7"),
+            ),
+        )
+        for name, config in fixtures:
+            with self.subTest(name=name):
+                with self.assertRaises(ValueError) as error:
+                    require_matching_ruff_pins(config, "ruff==0.17.7")
+                for detail in (
+                    ".pre-commit-config.yaml",
+                    "duplicate",
+                    "make setup_tests",
+                ):
+                    self.assertIn(detail, str(error.exception))
+
+    def test_yaml_loader_rejects_unsafe_python_tags(self):
+        config = "!!python/object/apply:os.system ['false']"
+        with self.assertRaises(ValueError) as error:
+            require_matching_ruff_pins(config, "ruff==0.17.7")
+        self.assertIn(".pre-commit-config.yaml", str(error.exception))
 
     def test_comments_and_unrelated_dependencies_do_not_count_as_pins(self):
         config = (
