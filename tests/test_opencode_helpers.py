@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Regression tests for the standalone test helpers."""
 
 from __future__ import annotations
@@ -13,7 +12,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "test_helper"))
-from workflow_assertions import (  # noqa: E402
+from workflow_assertions import (
     check_existing_lanes,
     check_v2_workflow,
     load_workflow,
@@ -23,6 +22,73 @@ from workflow_assertions import (  # noqa: E402
 ROOT = Path(__file__).resolve().parent
 IMAGE_ASSERTIONS = ROOT / "test_helper" / "image_assertions.py"
 IMAGE_DOCKER = ROOT / "test_helper" / "image-docker.py"
+
+
+class ValidationTypeTests(unittest.TestCase):
+    def test_type_validators_reject_wrong_types(self):
+        import data_copy_assertions
+        import workflow_assertions
+
+        for validator, value in (
+            (data_copy_assertions.require_mapping, []),
+            (workflow_assertions._mapping, []),
+            (workflow_assertions._sequence, {}),
+            (workflow_assertions._split_values, []),
+            (workflow_assertions._check_condition, []),
+            (workflow_assertions.verifier_argv, []),
+        ):
+            with (
+                self.subTest(validator=validator.__name__),
+                self.assertRaisesRegex(TypeError, "fixture"),
+            ):
+                validator(value, "fixture")
+
+    def test_workflow_loader_rejects_non_mapping_root(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "workflow.yaml"
+            path.write_text("[]", encoding="utf-8")
+            with self.assertRaisesRegex(TypeError, "workflow.yaml"):
+                load_workflow(path)
+
+    def test_cli_type_errors_are_contextual_without_tracebacks(self):
+        import yaml
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            workflow_path = root / "workflow.yaml"
+            workflow_path.write_text("[]", encoding="utf-8")
+            config = root / ".devcontainer" / "devcontainer.json"
+            config.parent.mkdir()
+            config.write_text("[]", encoding="utf-8")
+            workflow = load_workflow(ROOT.parent / ".github/workflows/image-build.yaml")
+            verify = next(
+                step
+                for step in workflow["jobs"]["build"]["steps"]
+                if step.get("id") == "verify_opencode2"
+            )
+            verify["run"] = []
+            invalid_run = root / "invalid-run.yaml"
+            invalid_run.write_text(yaml.safe_dump(workflow), encoding="utf-8")
+            cases = (
+                ("workflow_assertions.py", [str(workflow_path), "v2"], "workflow.yaml"),
+                ("data_copy_assertions.py", ["config", str(root)], "devcontainer.json"),
+                (
+                    "workflow_assertions.py",
+                    [str(invalid_run), "v2"],
+                    "verify_opencode2].run",
+                ),
+            )
+            for script, args, expected in cases:
+                with self.subTest(script=script, expected=expected):
+                    result = subprocess.run(
+                        [sys.executable, str(ROOT / "test_helper" / script), *args],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(expected, result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
 
 
 class ImageAssertionsTests(unittest.TestCase):
@@ -98,6 +164,7 @@ class RunnerTests(unittest.TestCase):
                         "case name",
                     ],
                     cwd="/",
+                    check=False,
                     capture_output=True,
                     text=True,
                 )
@@ -270,9 +337,10 @@ class WorkflowAssertionsTests(unittest.TestCase):
             with self.subTest(trigger=trigger):
                 workflow = copy.deepcopy(self.workflow)
                 workflow["on"][trigger]["branches"] = "main"
-                self.assert_contract_error(
-                    workflow, "existing", rf"on\.{trigger}\.branches: expected a list"
-                )
+                with self.assertRaisesRegex(
+                    TypeError, rf"on\.{trigger}\.branches: expected a list"
+                ):
+                    check_existing_lanes(workflow)
 
     def named_step(self, workflow: dict, name: str) -> dict:
         return next(
@@ -504,11 +572,13 @@ class WorkflowAssertionsTests(unittest.TestCase):
             "sh 'scripts/verify-opencode2.sh \\\n                ghcr.io/cwimmer/devcontainer:opencode2'",
         )
         for command in negative_command_forms:
-            with self.subTest(command=command):
-                with self.assertRaisesRegex(
+            with (
+                self.subTest(command=command),
+                self.assertRaisesRegex(
                     ValueError, "jobs.build.steps\\[verify_opencode2\\].run.*command"
-                ):
-                    verifier_argv(command, "jobs.build.steps[verify_opencode2].run")
+                ),
+            ):
+                verifier_argv(command, "jobs.build.steps[verify_opencode2].run")
 
         for command in (
             "bash scripts/verify-opencode2.sh ghcr.io/cwimmer/devcontainer:opencode2",
@@ -517,9 +587,11 @@ class WorkflowAssertionsTests(unittest.TestCase):
             "sh scripts/verify-opencode2.sh",
             "sh scripts/verify-opencode2.sh ghcr.io/cwimmer/devcontainer:opencode2 extra",
         ):
-            with self.subTest(command=command):
-                with self.assertRaisesRegex(ValueError, "argument vector"):
-                    verifier_argv(command, "jobs.build.steps[verify_opencode2].run")
+            with (
+                self.subTest(command=command),
+                self.assertRaisesRegex(ValueError, "argument vector"),
+            ):
+                verifier_argv(command, "jobs.build.steps[verify_opencode2].run")
 
     def test_cli_reports_contextual_errors_and_preserves_spaced_paths(self) -> None:
         with tempfile.TemporaryDirectory(prefix="workflow assertions ") as temporary:

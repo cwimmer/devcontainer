@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Finite Docker CLI fixture for the standalone data-preparation command."""
 
 from __future__ import annotations
@@ -101,14 +100,16 @@ def main(argv: list[str]) -> int:
         if scenario == "consumer-failure":
             return fail("consumer query failed")
         volume = argv[2].split("=", 1)[1]
-        if scenario == "running-source" and volume == "other-repo-v1":
-            print("fixture-writer")
-        elif scenario == "running-destination" and volume == "other-repo-v2":
-            print("fixture-writer")
-        elif (
-            scenario == "consumer-race"
+        if (
+            scenario == "running-source"
+            and volume == "other-repo-v1"
+            or scenario == "running-destination"
             and volume == "other-repo-v2"
-            and state["created"]
+            or (
+                scenario == "consumer-race"
+                and volume == "other-repo-v2"
+                and state["created"]
+            )
         ):
             print("fixture-writer")
         return 0

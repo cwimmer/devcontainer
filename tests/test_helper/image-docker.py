@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Docker stub for the v2 verifier and Make integration tests."""
 
 import json
@@ -6,7 +5,6 @@ import os
 import pathlib
 import re
 import sys
-
 
 args = sys.argv[1:]
 with pathlib.Path(os.environ["IMAGE_LOG"]).open("a", encoding="utf-8") as log:

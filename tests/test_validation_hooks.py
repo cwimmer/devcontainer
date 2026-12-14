@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Exercise our real local hook registration without touching the real index."""
 
 import json
@@ -72,6 +71,7 @@ class HookIsolationTests(unittest.TestCase):
     def run_command(self, *argv, check=True):
         result = subprocess.run(
             argv,
+            check=False,
             cwd=self.root,
             env=self.env,
             capture_output=True,

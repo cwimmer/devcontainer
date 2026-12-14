@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Explicit setup and offline verification of pinned host test dependencies."""
 
 from __future__ import annotations
@@ -18,9 +17,15 @@ REPO = Path(__file__).resolve().parents[2]
 IMAGE_SETUP_ROOT = Path("/usr/local/share/devcontainer-test-setup")
 
 
+def require_supported_python(version: tuple[int, ...]) -> None:
+    if version < (3, 10):
+        raise ValueError(
+            "Python 3.10+ required; run make setup_tests with newer Python"
+        )
+
+
 def check_prerequisites(image_root: Path = IMAGE_SETUP_ROOT) -> None:
-    if sys.version_info < (3, 10):
-        raise ValueError("Python 3.10+ required")
+    require_supported_python(tuple(sys.version_info))
     for command in ("bash", "git", "make", "jq", "sed", "cp", "pre-commit"):
         if not shutil.which(command):
             raise ValueError(f"{command} required in the development container")
@@ -197,8 +202,10 @@ def check_environment(repo: Path, cache_root: Path) -> Path:
             [
                 str(location / "venv/bin/python"),
                 "-c",
-                "import importlib.metadata as m,json,sys;"
-                "print(json.dumps({n:m.version(n) for n in sys.argv[1:]}))",
+                (
+                    "import importlib.metadata as m,json,sys;"
+                    "print(json.dumps({n:m.version(n) for n in sys.argv[1:]}))"
+                ),
                 *_requirements(repo),
             ],
             check=True,
@@ -217,10 +224,7 @@ def check_environment(repo: Path, cache_root: Path) -> Path:
 def setup_environment(
     repo: Path, cache_root: Path, image_root: Path | None = IMAGE_SETUP_ROOT
 ) -> Path:
-    if sys.version_info < (3, 10):
-        raise ValueError(
-            "Python 3.10+ required; run make setup_tests with newer Python"
-        )
+    require_supported_python(tuple(sys.version_info))
     for command in ("bash", "git", "make", "jq", "pre-commit"):
         if not shutil.which(command):
             raise ValueError(

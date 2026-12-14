@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Behavioral contracts for source-only and full validation."""
 
 import copy
@@ -53,7 +52,8 @@ def require_matching_ruff_pins(config_text: str, requirements_text: str) -> None
         ) from error
 
     repos = config.get("repos") if isinstance(config, dict) else None
-    if not isinstance(repos, list):
+    valid_repos = isinstance(repos, list)
+    if not valid_repos:
         raise ValueError(f"Invalid repos in .pre-commit-config.yaml. {guidance}")
     ruff_repos = [
         repo
@@ -77,13 +77,17 @@ def require_matching_ruff_pins(config_text: str, requirements_text: str) -> None
 
     lines = [line.split("#", 1)[0].strip() for line in requirements_text.splitlines()]
     ruff_lines = [
-        line for line in lines if re.match(r"ruff(?=$|[^a-zA-Z0-9_.-])", line, re.I)
+        line
+        for line in lines
+        if re.match(r"ruff(?=$|[^a-zA-Z0-9_.-])", line, re.IGNORECASE)
     ]
     if len(ruff_lines) != 1:
         raise ValueError(
             f"Expected exactly one Ruff pin in tests/requirements.txt. {guidance}"
         )
-    match = re.fullmatch(r"ruff\s*==\s*(" + numeric_version + r")", ruff_lines[0], re.I)
+    match = re.fullmatch(
+        r"ruff\s*==\s*(" + numeric_version + r")", ruff_lines[0], re.IGNORECASE
+    )
     if match is None:
         raise ValueError(
             f"Ruff pin in tests/requirements.txt must be an exact version. {guidance}"
@@ -270,7 +274,8 @@ class DevcontainerContractTests(unittest.TestCase):
             with self.subTest(mutation=number):
                 config, lock = copy.deepcopy(self.config), copy.deepcopy(self.lock)
                 mutate(config, lock)
-                with self.assertRaises((AssertionError, ValueError)):
+                expected = TypeError if number < 2 else (AssertionError, ValueError)
+                with self.assertRaises(expected):
                     self.check(config, lock)
 
 
@@ -310,6 +315,7 @@ class SourceRunnerTests(unittest.TestCase):
             bats.chmod(0o755)
             result = subprocess.run(
                 ["bash", str(tests / "run-source-tests.sh"), *arguments],
+                check=False,
                 cwd=directory,
                 capture_output=True,
                 text=True,
@@ -426,6 +432,7 @@ sys.exit(int(os.environ.get("SOURCE_STATUS","0")))
                 f"HOST_ARCH={arch}",
                 "test_all",
             ],
+            check=False,
             cwd=self.root,
             env={**self.env, **overrides},
             capture_output=True,
@@ -517,6 +524,7 @@ sys.exit(int(os.environ.get("SOURCE_STATUS","0")))
             with self.subTest(target=target):
                 result = subprocess.run(
                     ["make", "-sn", target],
+                    check=False,
                     cwd=ROOT,
                     capture_output=True,
                     text=True,
@@ -563,6 +571,7 @@ class RemoteUpdateTests(unittest.TestCase):
                     executable.chmod(0o755)
                 result = subprocess.run(
                     ["bash", str(root / "scripts/update-devcontainer.sh")],
+                    check=False,
                     cwd="/",
                     env={
                         **os.environ,

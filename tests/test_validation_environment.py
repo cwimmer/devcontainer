@@ -1,8 +1,7 @@
-#!/usr/bin/env python3
 """Portable dependency setup must fail closed and never install during checks."""
 
-import json
 import fcntl
+import json
 import os
 import select
 import subprocess
@@ -18,6 +17,17 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class EnvironmentTests(unittest.TestCase):
+    @staticmethod
+    def make_version_runner(outputs: dict[str, str]):
+        def run(argv, **kwargs):
+            return subprocess.CompletedProcess(argv, 0, stdout=outputs[argv[0]])
+
+        return run
+
+    @staticmethod
+    def make_command_lookup(command: str):
+        return lambda name: None if name == command else "/fixture"
+
     def setUp(self):
         import test_environment
 
@@ -38,6 +48,39 @@ class EnvironmentTests(unittest.TestCase):
             "PyYAML==6.0.3\nruff==0.14.0\n"
         )
         self.cache = Path(self.temp.name) / "cache"
+
+    def test_python_floor_accepts_310_and_rejects_39(self):
+        self.assertIsNone(self.module.require_supported_python((3, 10, 0)))
+        with self.assertRaisesRegex(ValueError, "Python 3.10"):
+            self.module.require_supported_python((3, 9, 0))
+
+    def test_old_python_rejected_before_setup_side_effects(self):
+        with (
+            patch.object(self.module.sys, "version_info", (3, 9, 0)),
+            patch.object(self.module.subprocess, "run") as run,
+        ):
+            for action in (
+                self.module.check_prerequisites,
+                lambda: self.module.setup_environment(self.root, self.cache),
+            ):
+                with self.subTest(action=action):
+                    with self.assertRaisesRegex(ValueError, "Python 3.10"):
+                        action()
+                    run.assert_not_called()
+                    self.assertFalse(self.cache.exists())
+
+    def test_mock_callbacks_capture_each_iteration(self):
+        runners = []
+        lookups = []
+        for command, output in (("bash", "first"), ("make", "second")):
+            runners.append(self.make_version_runner({command: output}))
+            lookups.append(self.make_command_lookup(command))
+        self.assertEqual(runners[0](["bash"]).stdout, "first")
+        self.assertEqual(runners[1](["make"]).stdout, "second")
+        self.assertIsNone(lookups[0]("bash"))
+        self.assertEqual(lookups[0]("make"), "/fixture")
+        self.assertIsNone(lookups[1]("make"))
+        self.assertEqual(lookups[1]("bash"), "/fixture")
 
     def test_fingerprint_changes_for_each_dependency_but_not_unrelated_pins(self):
         original = self.module.environment_path(self.root, self.cache)
@@ -110,11 +153,11 @@ class EnvironmentTests(unittest.TestCase):
                 self.module.check_environment(self.root, self.cache)
 
     def test_setup_failure_never_marks_environment_complete(self):
-        with patch.object(
-            self.module.subprocess, "run", side_effect=OSError("offline")
+        with (
+            patch.object(self.module.subprocess, "run", side_effect=OSError("offline")),
+            self.assertRaises((ValueError, OSError)),
         ):
-            with self.assertRaises((ValueError, OSError)):
-                self.module.setup_environment(self.root, self.cache)
+            self.module.setup_environment(self.root, self.cache)
         location = self.module.environment_path(self.root, self.cache)
         self.assertFalse((location / "manifest.json").exists())
 
@@ -189,6 +232,7 @@ class EnvironmentTests(unittest.TestCase):
         )
         result = subprocess.run(
             ["bash", "-c", script],
+            check=False,
             cwd=nested,
             env={**os.environ, "DEVCONTAINER_BATS_LIB_PATH": str(library)},
             capture_output=True,
@@ -273,9 +317,12 @@ class EnvironmentTests(unittest.TestCase):
                 sys.executable,
                 "-m",
                 "unittest",
-                "test_validation_environment.EnvironmentTests."
-                "test_matching_image_tools_are_reused_and_stale_helper_is_excluded",
+                (
+                    "test_validation_environment.EnvironmentTests."
+                    "test_matching_image_tools_are_reused_and_stale_helper_is_excluded"
+                ),
             ],
+            check=False,
             cwd=ROOT / "tests",
             env={
                 **clean_env,
@@ -297,6 +344,7 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(tags.stdout, "")
         head = subprocess.run(
             ["git", "-C", str(victim), "rev-parse", "--verify", "HEAD"],
+            check=False,
             capture_output=True,
             text=True,
             env=clean_env,
@@ -304,12 +352,16 @@ class EnvironmentTests(unittest.TestCase):
         self.assertNotEqual(head.returncode, 0)
 
     def test_prerequisites_reject_missing_and_wrong_versions(self):
-        with patch.object(self.module.shutil, "which", return_value=None):
-            with self.assertRaisesRegex(ValueError, "bash"):
-                self.module.check_prerequisites()
-        with patch.object(self.module.sys, "version_info", (3, 9, 0)):
-            with self.assertRaisesRegex(ValueError, "Python 3.10"):
-                self.module.check_prerequisites()
+        with (
+            patch.object(self.module.shutil, "which", return_value=None),
+            self.assertRaisesRegex(ValueError, "bash"),
+        ):
+            self.module.check_prerequisites()
+        with (
+            patch.object(self.module.sys, "version_info", (3, 9, 0)),
+            self.assertRaisesRegex(ValueError, "Python 3.10"),
+        ):
+            self.module.check_prerequisites()
 
         defaults = {
             "bash": "5",
@@ -328,12 +380,13 @@ class EnvironmentTests(unittest.TestCase):
             with self.subTest(command=command):
                 outputs = {**defaults, command: invalid}
 
-                def run(argv, **kwargs):
-                    return subprocess.CompletedProcess(argv, 0, stdout=outputs[argv[0]])
-
                 with (
                     patch.object(self.module.shutil, "which", return_value="/fixture"),
-                    patch.object(self.module.subprocess, "run", side_effect=run),
+                    patch.object(
+                        self.module.subprocess,
+                        "run",
+                        side_effect=self.make_version_runner(outputs),
+                    ),
                     self.assertRaisesRegex(ValueError, expected),
                 ):
                     self.module.check_prerequisites()
@@ -382,18 +435,16 @@ class EnvironmentTests(unittest.TestCase):
             ):
                 self.module.check_prerequisites(image)
         for command in ("bash", "git", "make", "jq", "sed", "cp", "pre-commit"):
-            with self.subTest(missing=command):
-                with (
-                    patch.object(
-                        self.module.shutil,
-                        "which",
-                        side_effect=lambda name: (
-                            None if name == command else "/fixture"
-                        ),
-                    ),
-                    self.assertRaisesRegex(ValueError, command),
-                ):
-                    self.module.check_prerequisites()
+            with (
+                self.subTest(missing=command),
+                patch.object(
+                    self.module.shutil,
+                    "which",
+                    side_effect=self.make_command_lookup(command),
+                ),
+                self.assertRaisesRegex(ValueError, command),
+            ):
+                self.module.check_prerequisites()
 
     def test_cache_detects_broken_link_even_with_valid_manifest(self):
         location = self.module.environment_path(self.root, self.cache)

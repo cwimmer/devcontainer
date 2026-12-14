@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Assertions for argument-array logs emitted by the Docker test stub."""
 
 from __future__ import annotations

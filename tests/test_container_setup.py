@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Post-start behavior in disposable workspaces."""
 
 import os
@@ -32,6 +31,7 @@ class StartupTests(unittest.TestCase):
                 executable.chmod(0o755)
             result = subprocess.run(
                 ["bash", str(root / ".devcontainer/post-start.sh")],
+                check=False,
                 cwd="/",
                 env={
                     **os.environ,
@@ -109,6 +109,7 @@ class StartupHookTests(unittest.TestCase):
     def startup(self):
         return subprocess.run(
             ["bash", ".devcontainer/post-start.sh"],
+            check=False,
             cwd=self.root,
             env=self.env,
             capture_output=True,
@@ -164,6 +165,7 @@ class StartupHookTests(unittest.TestCase):
         shutil.copy(self.root / ".pre-commit-config.yaml", child)
         result = subprocess.run(
             ["bash", ".devcontainer/post-start.sh"],
+            check=False,
             cwd=child,
             env=self.env,
             capture_output=True,

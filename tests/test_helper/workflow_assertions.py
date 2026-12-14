@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Semantic contracts for the image-build GitHub Actions workflow."""
 
 from __future__ import annotations
@@ -56,7 +55,7 @@ def load_workflow(path: Path) -> dict:
     except (OSError, yaml.YAMLError) as error:
         raise ValueError(f"{path}: cannot load workflow YAML: {error}") from error
     if not isinstance(workflow, dict):
-        raise ValueError(f"{path}: workflow root must be a mapping")
+        raise TypeError(f"{path}: workflow root must be a mapping")
     return workflow
 
 
@@ -76,7 +75,7 @@ def normalize_boolean(value: object, field: str) -> bool:
 def verifier_argv(command: str, field: str) -> list[str]:
     """Validate the narrow verifier command form, then lex and compare argv."""
     if not isinstance(command, str):
-        raise ValueError(f"{field}: command form must be a string")
+        raise TypeError(f"{field}: command form must be a string")
 
     logical_parts: list[str] = []
     current: list[str] = []
@@ -161,19 +160,19 @@ def verifier_argv(command: str, field: str) -> list[str]:
 
 def _mapping(value: object, field: str) -> dict:
     if not isinstance(value, dict):
-        raise ValueError(f"{field}: expected a mapping")
+        raise TypeError(f"{field}: expected a mapping")
     return value
 
 
 def _sequence(value: object, field: str) -> list:
     if not isinstance(value, list):
-        raise ValueError(f"{field}: expected a list")
+        raise TypeError(f"{field}: expected a list")
     return value
 
 
 def _split_values(value: object, field: str) -> list[str]:
     if not isinstance(value, str):
-        raise ValueError(f"{field}: expected a string list")
+        raise TypeError(f"{field}: expected a string list")
     values = [item.strip() for item in re.split(r"[,\n]", value) if item.strip()]
     if not values:
         raise ValueError(f"{field}: expected at least one value")
@@ -225,7 +224,7 @@ def _check_failure_gates(build: dict, selected: list[tuple[str, dict]]) -> None:
 
 def _check_condition(value: object, field: str) -> None:
     if not isinstance(value, str):
-        raise ValueError(
+        raise TypeError(
             f"{field}: unsupported condition; expected success() or no condition"
         )
     condition = value.strip()
@@ -486,6 +485,6 @@ def main(arguments: list[str]) -> int:
 if __name__ == "__main__":
     try:
         raise SystemExit(main(sys.argv[1:]))
-    except (AssertionError, ValueError) as error:
+    except (AssertionError, ValueError, TypeError) as error:
         print(error, file=sys.stderr)
         raise SystemExit(1) from None

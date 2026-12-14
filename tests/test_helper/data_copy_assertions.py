@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Semantic checks for data-copy Docker-call fixtures."""
 
 from __future__ import annotations
@@ -534,7 +533,7 @@ def load_json(path: Path) -> dict:
 
 def require_mapping(value: object, field: str) -> dict:
     if not isinstance(value, dict):
-        raise ValueError(f"{field}: expected an object")
+        raise TypeError(f"{field}: expected an object")
     return value
 
 
@@ -552,7 +551,7 @@ def main(argv: list[str]) -> int:
     if len(argv) == 2 and argv[0] == "config":
         try:
             check_devcontainer(Path(argv[1]))
-        except (OSError, ValueError, AssertionError) as error:
+        except (OSError, ValueError, TypeError, AssertionError) as error:
             print(f"devcontainer assertion failed: {error}", file=sys.stderr)
             return 1
         return 0
