@@ -33,6 +33,8 @@ declare -A TOOL_ARG_NAMES=(
     ["helm"]="HELM_VERSION"
     ["kind"]="KIND_VERSION"
     ["kubectx"]="KUBECTX_VERSION"
+    ["updatecli"]="UPDATECLI_VERSION"
+    ["runner-server"]="RUNNER_SERVER_VERSION"
     ["nodejs"]="NODE_MAJOR"
     ["opencode"]="OPENCODE_VERSION"
     ["opencode2"]="OPENCODE_VERSION"
@@ -52,6 +54,8 @@ declare -A TOOL_DOCKERFILE_PATHS=(
     ["helm"]="$DOCKERFILE_PATH"
     ["kind"]="$DOCKERFILE_PATH"
     ["kubectx"]="$DOCKERFILE_PATH"
+    ["updatecli"]="$DOCKERFILE_PATH"
+    ["runner-server"]="$DOCKERFILE_PATH"
     ["nodejs"]="$OPENCODE_DOCKERFILE_PATH"
     ["opencode"]="$OPENCODE_DOCKERFILE_PATH"
     ["opencode2"]="$OPENCODE2_DOCKERFILE_PATH"
@@ -323,6 +327,33 @@ get_latest_asdf_version() {
     echo "$latest_version"
 }
 
+get_latest_stable_github_version() {
+    local tool="$1" repository="$2" metadata version
+    if ! metadata=$(curl -fsSL "https://api.github.com/repos/$repository/releases/latest"); then
+        print_error "Failed to fetch $tool release" >&2
+        return 1
+    fi
+    if ! version=$(jq -er '
+        if type == "object" and .draft == false and .prerelease == false
+           and (.tag_name | type == "string")
+           and (.tag_name | test("^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"))
+        then .tag_name[1:]
+        else error("invalid stable release") end' <<< "$metadata"); then
+        print_error "Invalid $tool stable release metadata" >&2
+        return 1
+    fi
+    printf '%s\n' "$version"
+}
+
+validate_release_tool_version() {
+    local tool="$1" version="$2"
+    case "$tool" in updatecli|runner-server) ;; *) return 0 ;; esac
+    if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+        print_error "Invalid $tool version: '$version'; expected stable MAJOR.MINOR.PATCH" >&2
+        return 1
+    fi
+}
+
 # Function to get the latest version for a tool
 get_latest_version() {
     local tool="$1"
@@ -363,6 +394,12 @@ get_latest_version() {
             ;;
         kubectx)
             get_latest_kubectx_version
+            ;;
+        updatecli)
+            get_latest_stable_github_version "$tool" updatecli/updatecli
+            ;;
+        runner-server)
+            get_latest_stable_github_version "$tool" ChristopherHX/runner.server
             ;;
         nodejs)
             get_latest_nodejs_version
@@ -482,6 +519,7 @@ process_tool() {
     fi
 
     validate_opencode_version "$tool" "$target_version" || return 1
+    validate_release_tool_version "$tool" "$target_version" || return 1
     
     # Check if update is needed
     if [[ "$current_version" == "$target_version" ]]; then
@@ -542,6 +580,8 @@ SUPPORTED TOOLS:
     helm            - Kubernetes package manager
     kind            - Kubernetes in Docker
     kubectx         - Kubernetes context and namespace switcher
+    updatecli       - Declarative dependency manager
+    runner-server   - Local runner backend
     nodejs          - Node.js major version for Dockerfile.OpenCode
     opencode        - OpenCode v1 version for Dockerfile.OpenCode
     opencode2       - OpenCode v2 version for Dockerfile.OpenCode2

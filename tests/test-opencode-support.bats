@@ -241,6 +241,135 @@ setup() {
     assert_output --partial 'scripts/update-versions.sh --all'
 }
 
+@test "Make routes new upgrades independently and preserves all-tools route" {
+    run make -s -n -C "$REPO_ROOT" upgrade-updatecli
+    assert_success
+    assert_output --partial 'scripts/update-versions.sh --tool updatecli'
+    refute_output --partial '--tool runner-server'
+    run make -s -n -C "$REPO_ROOT" upgrade-runner-server
+    assert_success
+    assert_output --partial 'scripts/update-versions.sh --tool runner-server'
+    refute_output --partial '--tool updatecli'
+    run make -s -n -C "$REPO_ROOT" upgrade
+    assert_success
+    assert_output --partial 'scripts/update-versions.sh --all'
+}
+
+@test "new base tools discover and explicitly update only their own pin" {
+    local tool arg url selection
+    for tool in updatecli runner-server; do
+        case "$tool" in
+            updatecli) arg=UPDATECLI_VERSION; url=https://api.github.com/repos/updatecli/updatecli/releases/latest ;;
+            runner-server) arg=RUNNER_SERVER_VERSION; url=https://api.github.com/repos/ChristopherHX/runner.server/releases/latest ;;
+        esac
+        for selection in discovery explicit; do
+            cp "$REPO_ROOT"/Dockerfile{,.OpenCode,.OpenCode2} "$UPDATER_REPO/"
+            rm -f "$UPDATER_REPO"/*.backup
+            rm -rf "$BATS_TEST_TMPDIR/before"
+            : > "$UPDATER_REQUESTS"
+            snapshot_updater
+            if [[ "$selection" == discovery ]]; then
+                run bash "$UPDATER_REPO/scripts/update-versions.sh" --tool "$tool"
+                printf '%s\n' "$url" > "$BATS_TEST_TMPDIR/expected-requests"
+                cmp "$BATS_TEST_TMPDIR/expected-requests" "$UPDATER_REQUESTS"
+                version=9.9.9
+            else
+                run bash "$UPDATER_REPO/scripts/update-versions.sh" --tool "$tool" --version 8.7.6
+                test ! -s "$UPDATER_REQUESTS"
+                version=8.7.6
+            fi
+            assert_success
+            sed "s/^ARG ${arg}=.*/ARG ${arg}=${version}/" "$BATS_TEST_TMPDIR/before/Dockerfile" > "$BATS_TEST_TMPDIR/expected"
+            cmp "$BATS_TEST_TMPDIR/expected" "$UPDATER_REPO/Dockerfile"
+            cmp "$BATS_TEST_TMPDIR/before/Dockerfile" "$UPDATER_REPO/Dockerfile.backup"
+            cmp "$BATS_TEST_TMPDIR/before/Dockerfile.OpenCode" "$UPDATER_REPO/Dockerfile.OpenCode"
+            cmp "$BATS_TEST_TMPDIR/before/Dockerfile.OpenCode2" "$UPDATER_REPO/Dockerfile.OpenCode2"
+        done
+    done
+}
+
+@test "new base tools preserve files for invalid discovery and nonmutating operations" {
+    local tool payload mode
+    for tool in updatecli runner-server; do
+        for payload in '' 'bad' 'null' '[]' '{}' '{"tag_name":null,"draft":false,"prerelease":false}' '{"tag_name":9,"draft":false,"prerelease":false}' '{"tag_name":"v1.2.3","draft":true,"prerelease":false}' '{"tag_name":"v1.2.3","draft":false,"prerelease":true}' '{"tag_name":"v01.2.3","draft":false,"prerelease":false}' '{"tag_name":"v1.2.3-rc.1","draft":false,"prerelease":false}'; do
+            printf '%s\n' "$payload" > "$UPDATER_RESPONSES/$tool"
+            for mode in normal check-only; do
+                rm -rf "$BATS_TEST_TMPDIR/before"
+                snapshot_updater
+                if [[ "$mode" == normal ]]; then
+                    run bash "$UPDATER_REPO/scripts/update-versions.sh" --tool "$tool"
+                else
+                    run bash "$UPDATER_REPO/scripts/update-versions.sh" --tool "$tool" --check-only
+                fi
+                assert_failure
+                assert_updater_unchanged
+            done
+        done
+        for payload in v1.2.3 1.2 01.2.3 1.02.3 1.2.03 1.2.3-rc.1 1.2.3+build ' 1.2.3'; do
+            run bash "$UPDATER_REPO/scripts/update-versions.sh" --tool "$tool" --version "$payload"
+            assert_failure
+            assert_updater_unchanged
+        done
+        run bash "$UPDATER_REPO/scripts/update-versions.sh" --tool "$tool" --version 8.7.6 --check-only
+        assert_success
+        assert_updater_unchanged
+    done
+}
+
+@test "aggregate new-tool discovery failure preserves the failed pin" {
+    local tool arg before
+    for tool in updatecli runner-server; do
+        cp "$REPO_ROOT"/Dockerfile{,.OpenCode,.OpenCode2} "$UPDATER_REPO/"
+        case "$tool" in updatecli) arg=UPDATECLI_VERSION ;; runner-server) arg=RUNNER_SERVER_VERSION ;; esac
+        before="$(grep "^ARG $arg=" "$UPDATER_REPO/Dockerfile")"
+        touch "$UPDATER_RESPONSES/$tool.fail"
+        run bash "$UPDATER_REPO/scripts/update-versions.sh" --all --no-backup
+        assert_failure
+        assert_output --partial "$tool"
+        grep -Fx "$before" "$UPDATER_REPO/Dockerfile"
+        if [[ "$tool" == updatecli ]]; then
+            grep -Fx 'ARG RUNNER_SERVER_VERSION=9.9.9' "$UPDATER_REPO/Dockerfile"
+        else
+            grep -Fx 'ARG UPDATECLI_VERSION=9.9.9' "$UPDATER_REPO/Dockerfile"
+        fi
+        rm "$UPDATER_RESPONSES/$tool.fail"
+    done
+}
+
+@test "new tool backup and discovery failure modes preserve existing semantics" {
+    local tool arg current payload
+    for tool in updatecli runner-server; do
+        case "$tool" in updatecli) arg=UPDATECLI_VERSION ;; runner-server) arg=RUNNER_SERVER_VERSION ;; esac
+        cp "$REPO_ROOT"/Dockerfile{,.OpenCode,.OpenCode2} "$UPDATER_REPO/"
+        printf 'backup sentinel\n' > "$UPDATER_REPO/Dockerfile.backup"
+        current="$(sed -n "s/^ARG ${arg}=//p" "$UPDATER_REPO/Dockerfile")"
+        rm -rf "$BATS_TEST_TMPDIR/before"
+        snapshot_updater
+        run bash "$UPDATER_REPO/scripts/update-versions.sh" --tool "$tool" --version "$current"
+        assert_success
+        assert_updater_unchanged
+        run bash "$UPDATER_REPO/scripts/update-versions.sh" --tool "$tool" --check-only
+        assert_success
+        assert_updater_unchanged
+        touch "$UPDATER_RESPONSES/$tool.fail"
+        run bash "$UPDATER_REPO/scripts/update-versions.sh" --tool "$tool"
+        assert_failure
+        assert_output --partial "$tool"
+        assert_updater_unchanged
+        rm "$UPDATER_RESPONSES/$tool.fail"
+        for payload in '{"tag_name":[],"draft":false,"prerelease":false}' '{"tag_name":{},"draft":false,"prerelease":false}' '{"tag_name":"v1.2.3"}' '{"tag_name":"v1.2.3","draft":"false","prerelease":false}' '{"tag_name":"v1.2.3+build","draft":false,"prerelease":false}'; do
+            printf '%s\n' "$payload" > "$UPDATER_RESPONSES/$tool"
+            run bash "$UPDATER_REPO/scripts/update-versions.sh" --tool "$tool"
+            assert_failure
+            assert_updater_unchanged
+        done
+        run bash "$UPDATER_REPO/scripts/update-versions.sh" --tool "$tool" --version 8.7.6 --no-backup
+        assert_success
+        cmp "$BATS_TEST_TMPDIR/before/Dockerfile.backup" "$UPDATER_REPO/Dockerfile.backup"
+        grep -Fx "ARG ${arg}=8.7.6" "$UPDATER_REPO/Dockerfile"
+    done
+}
+
 @test "upgrade check for nodejs succeeds" {
     run bash "$UPDATER_REPO/scripts/update-versions.sh" --tool nodejs --check-only
     assert_success
@@ -480,7 +609,7 @@ setup() {
     local file arg
     local -a base_args=(TERRAFORM_VERSION GOLANG_VERSION KUBECTL_VERSION TFLINT_VERSION
         TRIVY_VERSION TERRAFORM_DOCS_VERSION DOCTL_VERSION GH_VERSION BATS_VERSION
-        HELM_VERSION KIND_VERSION KUBECTX_VERSION ASDF_VERSION)
+        HELM_VERSION KIND_VERSION KUBECTX_VERSION ASDF_VERSION UPDATECLI_VERSION RUNNER_SERVER_VERSION)
     snapshot_updater
 
     run bash "$UPDATER_REPO/scripts/update-versions.sh" --all --no-backup
@@ -528,6 +657,8 @@ https://api.github.com/repos/helm/helm/releases/latest
 https://api.github.com/repos/kubernetes-sigs/kind/releases/latest
 https://api.github.com/repos/ahmetb/kubectx/releases/latest
 https://api.github.com/repos/asdf-vm/asdf/releases/latest
+https://api.github.com/repos/updatecli/updatecli/releases/latest
+https://api.github.com/repos/ChristopherHX/runner.server/releases/latest
 https://go.dev/VERSION?m=text
 https://dl.k8s.io/release/stable.txt
 https://nodejs.org/dist/index.json
@@ -548,7 +679,7 @@ EOF
     local arg value
     local -a base_args=(TERRAFORM_VERSION GOLANG_VERSION KUBECTL_VERSION TFLINT_VERSION
         TRIVY_VERSION TERRAFORM_DOCS_VERSION DOCTL_VERSION GH_VERSION BATS_VERSION
-        HELM_VERSION KIND_VERSION KUBECTX_VERSION ASDF_VERSION)
+        HELM_VERSION KIND_VERSION KUBECTX_VERSION ASDF_VERSION UPDATECLI_VERSION RUNNER_SERVER_VERSION)
     snapshot_updater
     printf '%s\n' 'v2 backup sentinel' > "$UPDATER_REPO/Dockerfile.OpenCode2.backup"
     printf '%s\n' 'v2 backup sentinel' > "$BATS_TEST_TMPDIR/expected-v2-backup"

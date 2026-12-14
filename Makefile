@@ -170,6 +170,16 @@ upgrade-kubectx:
 	@echo "Updating kubectx version in Dockerfile..."
 	@bash scripts/update-versions.sh --tool kubectx
 
+.PHONY: upgrade-updatecli
+upgrade-updatecli:
+	@echo "Updating Updatecli version in Dockerfile..."
+	@bash scripts/update-versions.sh --tool updatecli
+
+.PHONY: upgrade-runner-server
+upgrade-runner-server:
+	@echo "Updating Runner.Server version in Dockerfile..."
+	@bash scripts/update-versions.sh --tool runner-server
+
 .PHONY: upgrade-asdf
 upgrade-asdf:
 	@echo "Updating asdf version in Dockerfile..."

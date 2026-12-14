@@ -515,6 +515,8 @@ sys.exit(int(os.environ.get("SOURCE_STATUS","0")))
             "upgrade-helm",
             "upgrade-kind",
             "upgrade-kubectx",
+            "upgrade-updatecli",
+            "upgrade-runner-server",
             "upgrade-asdf",
             "upgrade-nodejs",
             "upgrade-opencode",

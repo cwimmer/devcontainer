@@ -16,6 +16,9 @@ setup_updater() {
     for tool in terraform tflint trivy terraform-docs doctl gh bats helm kind kubectx asdf; do
         printf '%s\n' '{"tag_name":"v9.9.9"}' > "$UPDATER_RESPONSES/$tool"
     done
+    for tool in updatecli runner-server; do
+        printf '%s\n' '{"tag_name":"v9.9.9","draft":false,"prerelease":false}' > "$UPDATER_RESPONSES/$tool"
+    done
     printf 'go9.9.9\n' > "$UPDATER_RESPONSES/golang"
     printf 'v9.9.9\n' > "$UPDATER_RESPONSES/kubectl"
 }

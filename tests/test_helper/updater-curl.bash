@@ -13,6 +13,8 @@ case "$url" in
     https://api.github.com/repos/kubernetes-sigs/kind/releases/latest) key=kind ;;
     https://api.github.com/repos/ahmetb/kubectx/releases/latest) key=kubectx ;;
     https://api.github.com/repos/asdf-vm/asdf/releases/latest) key=asdf ;;
+    https://api.github.com/repos/updatecli/updatecli/releases/latest) key=updatecli ;;
+    https://api.github.com/repos/ChristopherHX/runner.server/releases/latest) key=runner-server ;;
     https://go.dev/VERSION?m=text) key=golang ;;
     https://dl.k8s.io/release/stable.txt) key=kubectl ;;
     https://registry.npmjs.org/opencode-ai) key=opencode ;;
