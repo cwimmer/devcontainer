@@ -1,7 +1,7 @@
 # Updatecli and Runner.Server in the base image
 
-Status: draft for approval. The user selected approach 1; implementation is
-not authorized by approach selection alone.
+Status: approved by the user on 2026-12-14, including the three review
+revisions. Implementation has not begun.
 
 ## Intent and scope
 
@@ -127,8 +127,11 @@ Extend `scripts/update-versions.sh`, rather than introducing another updater:
   both new tools automatically.
 
 An individual update changes only its ARG line, not the other new pin, other
-Dockerfile content, or either derived Dockerfile. Discovery failure leaves the
-affected pin unchanged. A failed individual operation preserves backup state.
+Dockerfile content, or either derived Dockerfile. For individual operations,
+discovery and input-validation failures before mutation leave files and backups
+unchanged, as do check-only and unchanged-version operations. These guarantees
+do not extend to arbitrary failures after mutation begins; preserve the existing
+backup replacement and restoration behavior without adding transactions.
 Aggregate upgrades remain non-transactional: healthy tools may update and the
 command returns failure if any tool fails. Because base tools share a Dockerfile,
 healthy updates may rewrite its shared backup; do not add per-tool backups or
@@ -142,6 +145,14 @@ change the existing overwrite convention.
   releases and exact endpoint routing for both tools.
 - Extend the existing source BATS suite and aggregate assertions in
   `tests/test-opencode-support.bats`; keep the explicit source-suite allowlist.
+- Add offline Make routing assertions: `make upgrade-updatecli` invokes
+  `scripts/update-versions.sh --tool updatecli`, `make upgrade-runner-server`
+  invokes it with `--tool runner-server`, and `make upgrade` continues to invoke
+  it with `--all`.
+- Extend `test_upgrade_targets_remain_pin_only` in
+  `tests/test_validation_contracts.py` to include both new individual targets.
+  Preserve the existing prohibition on upgrades invoking setup, verification,
+  pre-commit, or image builds.
 - For each new tool, cover discovery, explicit selection without HTTP requests,
   normal backups, `--no-backup`, unchanged pins, and check-only in discovery and
   explicit modes with existing/absent backup state.
@@ -149,7 +160,10 @@ change the existing overwrite convention.
   individual updates, and preserve both derived files and the other tool's pin.
 - Cover HTTP/transport errors, empty/invalid JSON, wrong JSON types, missing/null/
   malformed tags, draft/prerelease metadata, and invalid explicit versions.
-  Failed individual operations must leave all pins and backups untouched.
+  These discovery and input-validation failures before mutation must leave all
+  pins and backups untouched in individual operations. Assert the same
+  preservation for check-only and unchanged-version operations, not arbitrary
+  post-mutation failures.
 - Extend exact aggregate pin and request assertions, check-only preservation,
   and existing partial-failure expectations. Add partial-failure cases for each
   new tool: its pin stays unchanged, healthy lanes still update, and exit is
@@ -167,10 +181,13 @@ Extend `tests/runtime/test-base-runtime.bats`, already invoked by
 1. Read the expected versions from `/repo/Dockerfile`, not hard-coded tests.
 2. Run Updatecli from a temporary directory with temporary HOME and a home
    `.tool-versions` symlink to `/usr/local/share/asdf-tool-versions`.
-   Clear an inherited `ASDF_UPDATECLI_VERSION` override; do not select a
-   version with an override. Require `updatecli version` to exit successfully
-   and its `Application:` value to equal the pin. Also check the generated
-   default entry matches the pin.
+   Set `ASDF_DATA_DIR=/root/.asdf` to retain access to the image's installed
+   tools despite the temporary HOME. Clear an inherited `ASDF_UPDATECLI_VERSION`
+   override; select the version normally through asdf and the generated
+   `.tool-versions`, not a version override. Require
+   `updatecli version --disable-version-check` to exit successfully without
+   external version discovery and its `Application:` value to equal the
+   Dockerfile pin. Also check the generated default entry matches the pin.
 3. Verify Runner.Server is executable on PATH and the upstream dependency
    manifest identifies the expected project version and architecture.
 4. Start `Runner.Server --urls http://127.0.0.1:0` from a temporary directory.
@@ -247,10 +264,12 @@ must name the tested image and platform separately.
 
 ## Builder review
 
-A fresh software-engineering reviewer read this draft and reported
+A fresh software-engineering reviewer read the preceding draft and reported
 "nothing important left": no material unanswered question blocking an
-implementation plan. This review does not approve the design on the user's
-behalf or establish build/runtime results.
+implementation plan. The current revision addresses the user's subsequent
+findings about asdf runtime isolation, Make routing/pin-only coverage, and
+pre-mutation preservation guarantees. The user approved the revised spec;
+the earlier review does not establish build/runtime results.
 
 ## Wiki context used
 
@@ -275,6 +294,13 @@ behalf or establish build/runtime results.
   `.github/workflows/image-build.yaml`, `README.md`, and `CONTRIBUTING.md`
   establish the existing installation, update, fixture, and verification model.
   Recent commits retain the separation of offline source and real image checks.
+- **Confirmed-from-source (revision):**
+  `tests/test_validation_contracts.py::test_upgrade_targets_remain_pin_only`
+  dry-runs upgrade targets and rejects setup, verification, pre-commit, and
+  image-build commands; both new targets must join that coverage.
+  `scripts/update-versions.sh` resolves discovery and validates input before
+  calling `update_version`, which replaces backups before editing. Its existing
+  behavior does not guarantee unchanged backups for arbitrary mutation failures.
 - **Confirmed-from-upstream:** [Updatecli installation](https://www.updatecli.io/docs/prologue/installation/),
   [asdf plugin](https://github.com/updatecli/asdf-updatecli),
   [Updatecli stable release](https://github.com/updatecli/updatecli/releases/tag/v0.126.0),
@@ -283,6 +309,14 @@ behalf or establish build/runtime results.
   [connection-data endpoint](https://github.com/ChristopherHX/runner.server/blob/v3.14.0/src/Runner.Server/Controllers/ConnectionDataController.cs),
   and [Ubuntu native dependencies](https://learn.microsoft.com/en-us/dotnet/core/install/linux-ubuntu-install?pivots=os-linux-ubuntu-2404)
   ground the installation and smoke-test choices.
+- **Confirmed-from-upstream (revision):**
+  [asdf configuration](https://github.com/asdf-vm/asdf/blob/v0.20.2/internal/config/config.go)
+  defaults its data directory to `~/.asdf`, expanded against HOME, unless
+  `ASDF_DATA_DIR` is set.
+  [Updatecli command setup](https://github.com/updatecli/updatecli/blob/v0.126.0/cmd/root.go)
+  supports `--disable-version-check` and otherwise performs a post-command
+  version check, including for the version command. The revised runtime test
+  preserves the installed data directory and disables external discovery.
 - **Confirmed-by-archive-inspection:** both v3.14.0 Linux x64 and arm64 archives
   contain `Runner.Server.deps.json` with a `Runner.Server/3.14.0` project entry,
   the corresponding architecture runtime target, and bundled 8.0.23 frameworks.
