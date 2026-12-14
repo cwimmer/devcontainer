@@ -66,6 +66,12 @@ setup() {
     grep -F 'runner_server_runtime.py' "$REPO_ROOT/tests/runtime/test-base-runtime.bats"
 }
 
+@test "README identifies Updatecli and Runner.Server installation and startup" {
+    grep -Fx '| updatecli | asdf |' "$REPO_ROOT/README.md"
+    grep -Fx '| Runner.Server | upstream release |' "$REPO_ROOT/README.md"
+    grep -Fx 'Runner.Server is installed but is not started automatically.' "$REPO_ROOT/README.md"
+}
+
 @test "repository devcontainer selects v2 and isolated persistence" {
     run python3 "$REPO_ROOT/tests/test_helper/data_copy_assertions.py" config "$REPO_ROOT"
     assert_success

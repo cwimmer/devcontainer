@@ -1,7 +1,7 @@
 ---
 title: Testing
 type: testing
-updated: 2026-12-12
+updated: 2026-12-14
 confidence: high
 ---
 
@@ -42,7 +42,9 @@ locally; CI reruns source validation before image builds.
 
 ## Image and complete remote checks
 
-`tests/runtime/test-base-runtime.bats` contains actual `file` smoke checks.
+`tests/runtime/test-base-runtime.bats` contains actual `file` smoke checks,
+Updatecli default-asdf version verification, and Runner.Server release identity
+and bounded loopback HTTP startup checks.
 `tests/run-image-tests.sh` runs only that suite in a built base image without
 host Python dependency setup. Make retains base metadata/BATS/gh smoke checks,
 v1 `opencode --version`, and the v2 pin/runtime verifier.
@@ -74,6 +76,8 @@ not establish CI/publication.
 - `tests/run-bats.sh` — focused source wrapper
 - `tests/run-image-tests.sh` — image-only BATS runner
 - `tests/runtime/test-base-runtime.bats` — file-command runtime checks
+- `tests/test_helper/runner_server_runtime.py` — Runner.Server release and bounded startup checks
+- `tests/test_runner_server_runtime.py` — offline runtime-helper regressions
 - `tests/requirements.txt` — Python dependency pins
 - `tests/test_helper/test_environment.py` — environment setup/check/cache
 - `.devcontainer/post-start.sh` — startup setup and hook installation

@@ -1,7 +1,7 @@
 ---
 title: Repo Map
 type: repo-map
-updated: 2026-12-13
+updated: 2026-12-14
 confidence: high
 ---
 
@@ -50,6 +50,8 @@ The image and version-management relationships are summarized in
 - `tests/run-source-tests.sh` — offline host source/unit/mock gate
 - `tests/run-image-tests.sh` — built-base-image runtime BATS entry point
 - `tests/runtime/test-base-runtime.bats` — actual file-command runtime checks
+- `tests/test_helper/runner_server_runtime.py` — Runner.Server release identity and bounded startup checks
+- `tests/test_runner_server_runtime.py` — runtime-helper offline regressions
 - `tests/test_helper/test_environment.py` — pinned test setup and reusable cache
 - `tests/test_container_setup.py` — startup and image setup regressions
 - `tests/test_validation_contracts.py` — source/full/remote/configuration contracts

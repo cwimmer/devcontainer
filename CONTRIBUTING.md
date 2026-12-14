@@ -116,6 +116,8 @@ or registry publication.
 make upgrade                  # base tools plus stable OpenCode 1.x and 2.x
 make upgrade-opencode         # OpenCode v1 only
 make upgrade-opencode2        # OpenCode v2 only
+make upgrade-updatecli        # Updatecli only
+make upgrade-runner-server    # Runner.Server only
 bash scripts/update-versions.sh --all --check-only
 bash scripts/update-versions.sh --tool opencode2 --version 2.0.29
 ```
@@ -137,6 +139,27 @@ For OpenCode, discovery selects the highest canonical stable 1.x version for
 also be canonical stable versions, and the two updates are independent. Other
 tools retain their existing source behavior. Node.js continues to target only
 `Dockerfile.OpenCode` (v1).
+
+Updatecli and Runner.Server discover stable GitHub releases from
+`updatecli/updatecli` and `ChristopherHX/runner.server`. Explicit versions for
+these tools use `MAJOR.MINOR.PATCH` without a `v` prefix. For example:
+
+```sh
+bash scripts/update-versions.sh --tool updatecli --version 0.126.0 --check-only
+bash scripts/update-versions.sh --tool runner-server --no-backup
+```
+
+Discovery and input-validation failures before mutation leave an individual
+tool's files and backups unchanged, as do check-only and unchanged-version
+operations. Backups use the existing shared Dockerfile backup; aggregate upgrades
+are not transactional and successful tools may replace that backup even if a
+different tool fails.
+
+Runtime image tests select the generated asdf defaults and compare Updatecli's
+reported version with its Dockerfile pin. Runner.Server's upstream dependency
+manifest is checked against its pin and architecture, followed by a bounded
+loopback HTTP startup check. The self-contained 3.14.0 release bundles .NET
+8.0.23; its runtime updates depend on future upstream releases.
 
 When adding a new asdf-managed tool to this repository, update these together:
 `Dockerfile`, the `/usr/local/share/asdf-tool-versions` block in `Dockerfile`,

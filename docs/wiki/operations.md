@@ -1,7 +1,7 @@
 ---
 title: Operations
 type: operations
-updated: 2026-12-13
+updated: 2026-12-14
 confidence: high
 ---
 
@@ -21,6 +21,9 @@ image. Full validation clears inherited pre-commit skips and never publishes.
 The [contributor maintenance guide](../../CONTRIBUTING.md#tool-version-maintenance)
 owns version update and check-only commands. Upgrade targets remain pin-only:
 their success is not evidence of passing validation.
+`make upgrade-updatecli` and `make upgrade-runner-server` update their
+respective base-image pins. Aggregate upgrades preserve the existing
+non-transactional and shared-backup behavior.
 
 The [contributor setup guide](../../CONTRIBUTING.md#development-setup-and-git-hooks)
 explains automatic post-start dependency and hook setup. Normal commits enforce

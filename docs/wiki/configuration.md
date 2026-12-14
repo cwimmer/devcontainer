@@ -1,7 +1,7 @@
 ---
 title: Configuration
 type: configuration
-updated: 2026-12-13
+updated: 2026-12-14
 confidence: high
 ---
 
@@ -15,6 +15,9 @@ recipe installs asdf-managed tools and emits their matching versions to
 also pins tools for local development. The README describes how consumers can
 select an image and symlink the generated file into a project or their home
 directory.
+Updatecli uses those generated defaults. Runner.Server instead uses a
+self-contained upstream release under `/opt/runner-server`; its Dockerfile ARG
+pins the release, and `/usr/local/bin/Runner.Server` exposes the apphost.
 
 Image tags and recipes:
 

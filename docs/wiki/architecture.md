@@ -1,7 +1,7 @@
 ---
 title: Architecture
 type: architecture
-updated: 2026-12-13
+updated: 2026-12-14
 confidence: high
 ---
 
@@ -13,6 +13,9 @@ confidence: high
 standalone tools, Python CLI applications through pipx, and tools managed by
 asdf. It writes the pinned asdf tool versions to
 `/usr/local/share/asdf-tool-versions`.
+Updatecli is asdf-managed; Runner.Server uses a complete self-contained
+architecture-specific upstream release, exposed on PATH without automatic
+startup.
 
 `Dockerfile.OpenCode` and `Dockerfile.OpenCode2` both use the published
 `ghcr.io/cwimmer/devcontainer:latest` image as their base. The v1 recipe adds
@@ -72,6 +75,7 @@ the v2 image's runtime version before its multi-platform publication step.
 - `tests/test-opencode-support.bats` — updater, data-copy, image-build, and devcontainer checks
 - `tests/run-source-tests.sh` — source-only gate
 - `tests/run-image-tests.sh` — built-image BATS gate
+- `tests/test_helper/runner_server_runtime.py` — release identity and bounded HTTP startup verification
 - `scripts/update-devcontainer.sh` — complete remote update/validation sequence
 - `.pre-commit-config.yaml` — commit-time source/lint gate
 - `CONTRIBUTING.md` — current checkout storage and startup guidance

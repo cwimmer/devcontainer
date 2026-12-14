@@ -44,11 +44,15 @@ a completed registry publication.
 | terraform-docs | asdf |
 | tflint | asdf |
 | trivy | asdf |
+| updatecli | asdf |
+| Runner.Server | upstream release |
 | doctl | binary |
 | gh | apt |
 | file | apt |
 | pre-commit | pipx |
 | commitizen | pipx |
+
+Runner.Server is installed but is not started automatically.
 
 ## Using default tool versions
 
