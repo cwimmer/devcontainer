@@ -113,9 +113,9 @@ RUN case "$TARGETARCH" in \
     && rm /tmp/runner-server.tar.gz \
     && test -x /opt/runner-server/Runner.Server \
     && jq -e --arg version "$RUNNER_SERVER_VERSION" --arg arch "$runtime_arch" \
-       '(.libraries | to_entries | map(select(.key | startswith("Runner.Server/")))) as $entries |
-        ($entries | length) == 1 and $entries[0].key == ("Runner.Server/" + $version) and
-        $entries[0].value.type == "project" and
+       '(.libraries | to_entries | map(select(.key | startswith("Runner.Server/")))) as $entries | \
+        ($entries | length) == 1 and $entries[0].key == ("Runner.Server/" + $version) and \
+        $entries[0].value.type == "project" and \
         (.runtimeTarget.name | startswith(".NETCoreApp,Version=") and endswith("/linux-" + $arch))' \
        /opt/runner-server/Runner.Server.deps.json > /dev/null \
     && ln -s /opt/runner-server/Runner.Server /usr/local/bin/Runner.Server

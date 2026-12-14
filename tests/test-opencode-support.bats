@@ -37,6 +37,13 @@ setup() {
     grep -F "endswith(\"/linux-\" + \$arch)" "$REPO_ROOT/Dockerfile"
 }
 
+@test "Runner.Server jq expression is a valid Dockerfile continuation" {
+    local line
+    for line in 116 117 118; do
+        sed -n "${line}p" "$REPO_ROOT/Dockerfile" | grep -Fq "\\"
+    done
+}
+
 @test "Runner.Server native prerequisites preserve existing image variants" {
     local dependency variant
     for dependency in ca-certificates libc6 libgcc-s1 libgssapi-krb5-2 libicu74 libssl3t64 libstdc++6 tzdata zlib1g; do
@@ -46,6 +53,17 @@ setup() {
     for variant in Dockerfile.OpenCode Dockerfile.OpenCode2; do
         grep -Fx 'FROM ghcr.io/cwimmer/devcontainer:latest' "$REPO_ROOT/$variant"
     done
+}
+
+@test "Updatecli runtime check preserves installed asdf data and normal defaults" {
+    grep -F 'ASDF_DATA_DIR=/root/.asdf' "$REPO_ROOT/tests/runtime/test-base-runtime.bats"
+    grep -F 'env -u ASDF_UPDATECLI_VERSION' "$REPO_ROOT/tests/runtime/test-base-runtime.bats"
+    grep -F 'updatecli version --disable-version-check' "$REPO_ROOT/tests/runtime/test-base-runtime.bats"
+}
+
+@test "Runner.Server runtime check compares the checkout pin and bounds startup" {
+    grep -F 'ARG RUNNER_SERVER_VERSION=' "$REPO_ROOT/tests/runtime/test-base-runtime.bats"
+    grep -F 'runner_server_runtime.py' "$REPO_ROOT/tests/runtime/test-base-runtime.bats"
 }
 
 @test "repository devcontainer selects v2 and isolated persistence" {
