@@ -1,16 +1,65 @@
 """Verify a Runner.Server release and its bounded loopback startup."""
 
+import http.client
+import io
 import json
 import os
 import re
+import select
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
+
+
+def read_connection_data(port: int, deadline: float) -> bool:
+    """Read only the loopback response, within the request's absolute deadline."""
+    if not 0 < port < 65536:
+        return False
+    deadline = min(deadline, time.monotonic() + 2)
+    try:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        with socket.create_connection(("127.0.0.1", port), timeout=remaining) as conn:
+            conn.settimeout(max(0.001, deadline - time.monotonic()))
+            conn.sendall(
+                b"GET /_apis/ConnectionData HTTP/1.1\r\n"
+                b"Host: 127.0.0.1\r\nConnection: close\r\n\r\n"
+            )
+            conn.setblocking(False)
+            content = bytearray()
+            while len(content) <= 1_048_576:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not select.select([conn], [], [], remaining)[0]:
+                    return False
+                chunk = conn.recv(min(65536, 1_048_577 - len(content)))
+                if not chunk:
+                    break
+                content.extend(chunk)
+            if len(content) > 1_048_576:
+                return False
+
+        class BufferSocket:
+            def makefile(self, *args, **kwargs):
+                return io.BytesIO(content)
+
+        response = http.client.HTTPResponse(BufferSocket())
+        response.begin()
+        if response.status != 200:
+            return False
+        data = json.loads(response.read())
+        return (
+            isinstance(data, dict)
+            and bool(data.get("instanceId"))
+            and isinstance(data.get("locationServiceData"), dict)
+            and isinstance(data["locationServiceData"].get("serviceDefinitions"), list)
+        )
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
 
 
 def verify_release(install_dir: Path, version: str, runtime_arch: str) -> None:
@@ -20,6 +69,9 @@ def verify_release(install_dir: Path, version: str, runtime_arch: str) -> None:
         "Runner.Server",
         "Runner.Server.dll",
         "Runner.Server.runtimeconfig.json",
+        "libcoreclr.so",
+        "libhostfxr.so",
+        "libhostpolicy.so",
     ):
         if not (install_dir / name).is_file():
             raise ValueError(f"missing {name}")
@@ -71,7 +123,6 @@ def smoke_server(executable: str) -> None:
                 raise RuntimeError(f"Runner.Server startup failed: {exc}") from exc
             try:
                 deadline = time.monotonic() + 30
-                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
                 while time.monotonic() < deadline:
                     if process.poll() is not None:
                         raise RuntimeError("Runner.Server exited during startup")
@@ -82,32 +133,11 @@ def smoke_server(executable: str) -> None:
                         log.read(),
                     )
                     if match:
-                        url = f"http://127.0.0.1:{match.group(1)}/_apis/ConnectionData"
                         remaining = deadline - time.monotonic()
                         if remaining <= 0:
                             break
-                        try:
-                            with opener.open(
-                                url, timeout=min(2, remaining)
-                            ) as response:
-                                data = json.load(response)
-                                if (
-                                    response.status == 200
-                                    and isinstance(data, dict)
-                                    and data.get("instanceId")
-                                    and isinstance(
-                                        data.get("locationServiceData"), dict
-                                    )
-                                    and isinstance(
-                                        data["locationServiceData"].get(
-                                            "serviceDefinitions"
-                                        ),
-                                        list,
-                                    )
-                                ):
-                                    break
-                        except (OSError, ValueError, urllib.error.URLError):
-                            pass
+                        if read_connection_data(int(match.group(1)), deadline):
+                            break
                     time.sleep(min(0.1, max(0, deadline - time.monotonic())))
                 else:
                     raise RuntimeError("Runner.Server readiness timed out")
@@ -122,6 +152,9 @@ def smoke_server(executable: str) -> None:
                     process.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     process.kill()
+                    error = RuntimeError(
+                        f"Runner.Server ignored termination; forced kill (previous error: {error})"
+                    )
                     try:
                         process.wait(timeout=5)
                     except subprocess.TimeoutExpired:

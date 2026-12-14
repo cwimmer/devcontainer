@@ -12,14 +12,14 @@ setup() {
 }
 
 @test "Updatecli installation and generated defaults share the ARG pin" {
-    grep -Fx 'ARG UPDATECLI_VERSION=0.126.0' "$REPO_ROOT/Dockerfile"
+    grep -Ex 'ARG UPDATECLI_VERSION=(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)' "$REPO_ROOT/Dockerfile"
     grep -F 'asdf plugin add updatecli https://github.com/updatecli/asdf-updatecli.git' "$REPO_ROOT/Dockerfile"
     grep -F "asdf install updatecli \$UPDATECLI_VERSION" "$REPO_ROOT/Dockerfile"
     grep -F "\"updatecli \$UPDATECLI_VERSION\"" "$REPO_ROOT/Dockerfile"
 }
 
 @test "Runner.Server keeps a target-architecture self-contained release" {
-    grep -Fx 'ARG RUNNER_SERVER_VERSION=3.14.0' "$REPO_ROOT/Dockerfile"
+    grep -Ex 'ARG RUNNER_SERVER_VERSION=(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)' "$REPO_ROOT/Dockerfile"
     grep -Fx 'ARG TARGETARCH' "$REPO_ROOT/Dockerfile"
     grep -F 'amd64) runtime_arch=x64' "$REPO_ROOT/Dockerfile"
     grep -F 'arm64) runtime_arch=arm64' "$REPO_ROOT/Dockerfile"
@@ -37,11 +37,46 @@ setup() {
     grep -F "endswith(\"/linux-\" + \$arch)" "$REPO_ROOT/Dockerfile"
 }
 
-@test "Runner.Server jq expression is a valid Dockerfile continuation" {
-    local line
-    for line in 116 117 118; do
-        sed -n "${line}p" "$REPO_ROOT/Dockerfile" | grep -Fq "\\"
+@test "Runner.Server build verifies essential self-contained files" {
+    local file
+    for file in Runner.Server.dll Runner.Server.runtimeconfig.json libcoreclr.so libhostfxr.so libhostpolicy.so; do
+        grep -F "$file" "$REPO_ROOT/Dockerfile"
     done
+}
+
+@test "new release tags reject a trailing newline without touching files" {
+    local tool mode
+    for tool in updatecli runner-server; do
+        printf '%s\n' '{"tag_name":"v1.2.3\n","draft":false,"prerelease":false}' > "$UPDATER_RESPONSES/$tool"
+        for mode in normal check-only; do
+            rm -rf "$BATS_TEST_TMPDIR/before"
+            snapshot_updater
+            if [[ "$mode" == normal ]]; then
+                run bash "$UPDATER_REPO/scripts/update-versions.sh" --tool "$tool"
+            else
+                run bash "$UPDATER_REPO/scripts/update-versions.sh" --tool "$tool" --check-only
+            fi
+            assert_failure
+            assert_updater_unchanged
+        done
+    done
+}
+
+@test "new release discovery rejects multiple JSON values" {
+    local tool
+    for tool in updatecli runner-server; do
+        printf '%s\n' 'null' '{"tag_name":"v1.2.3","draft":false,"prerelease":false}' > "$UPDATER_RESPONSES/$tool"
+        snapshot_updater
+        run bash "$UPDATER_REPO/scripts/update-versions.sh" --tool "$tool"
+        assert_failure
+        assert_updater_unchanged
+    done
+}
+
+@test "Runner.Server jq expression is a valid Dockerfile continuation" {
+    awk '/as \$entries \|/ || /\(\$entries \| length\)/ || /\$entries\[0\]\.value\.type/ {
+        count++; if ($0 !~ /\\[[:space:]]*$/) exit 1
+    } END { if (count != 3) exit 1 }' "$REPO_ROOT/Dockerfile"
 }
 
 @test "Runner.Server native prerequisites preserve existing image variants" {
@@ -341,21 +376,30 @@ setup() {
 }
 
 @test "aggregate new-tool discovery failure preserves the failed pin" {
-    local tool arg before
+    local tool arg before file
+    : > "$UPDATER_REQUESTS"
+    run bash "$UPDATER_REPO/scripts/update-versions.sh" --all --no-backup
+    assert_success
+    for file in Dockerfile Dockerfile.OpenCode Dockerfile.OpenCode2; do
+        cp "$UPDATER_REPO/$file" "$BATS_TEST_TMPDIR/aggregate-$file"
+    done
+    LC_ALL=C sort "$UPDATER_REQUESTS" > "$BATS_TEST_TMPDIR/aggregate-requests"
     for tool in updatecli runner-server; do
         cp "$REPO_ROOT"/Dockerfile{,.OpenCode,.OpenCode2} "$UPDATER_REPO/"
         case "$tool" in updatecli) arg=UPDATECLI_VERSION ;; runner-server) arg=RUNNER_SERVER_VERSION ;; esac
         before="$(grep "^ARG $arg=" "$UPDATER_REPO/Dockerfile")"
+        sed "s/^ARG ${arg}=.*/${before}/" "$BATS_TEST_TMPDIR/aggregate-Dockerfile" > "$BATS_TEST_TMPDIR/expected-base"
+        : > "$UPDATER_REQUESTS"
         touch "$UPDATER_RESPONSES/$tool.fail"
         run bash "$UPDATER_REPO/scripts/update-versions.sh" --all --no-backup
         assert_failure
         assert_output --partial "$tool"
-        grep -Fx "$before" "$UPDATER_REPO/Dockerfile"
-        if [[ "$tool" == updatecli ]]; then
-            grep -Fx 'ARG RUNNER_SERVER_VERSION=9.9.9' "$UPDATER_REPO/Dockerfile"
-        else
-            grep -Fx 'ARG UPDATECLI_VERSION=9.9.9' "$UPDATER_REPO/Dockerfile"
-        fi
+        cmp "$BATS_TEST_TMPDIR/expected-base" "$UPDATER_REPO/Dockerfile"
+        for file in Dockerfile.OpenCode Dockerfile.OpenCode2; do
+            cmp "$BATS_TEST_TMPDIR/aggregate-$file" "$UPDATER_REPO/$file"
+        done
+        LC_ALL=C sort "$UPDATER_REQUESTS" > "$BATS_TEST_TMPDIR/actual-requests"
+        cmp "$BATS_TEST_TMPDIR/aggregate-requests" "$BATS_TEST_TMPDIR/actual-requests"
         rm "$UPDATER_RESPONSES/$tool.fail"
     done
 }
@@ -391,6 +435,62 @@ setup() {
         assert_success
         cmp "$BATS_TEST_TMPDIR/before/Dockerfile.backup" "$UPDATER_REPO/Dockerfile.backup"
         grep -Fx "ARG ${arg}=8.7.6" "$UPDATER_REPO/Dockerfile"
+    done
+}
+
+@test "new tools preserve both backup states across failures and check-only modes" {
+    local tool backup mode payload current arg
+    local -a flags
+    for tool in updatecli runner-server; do
+        case "$tool" in updatecli) arg=UPDATECLI_VERSION ;; runner-server) arg=RUNNER_SERVER_VERSION ;; esac
+        current="$(sed -n "s/^ARG ${arg}=//p" "$UPDATER_REPO/Dockerfile")"
+        for backup in absent present; do
+            rm -f "$UPDATER_REPO"/*.backup
+            if [[ "$backup" == present ]]; then
+                for file in Dockerfile Dockerfile.OpenCode Dockerfile.OpenCode2; do
+                    printf 'sentinel %s\n' "$file" > "$UPDATER_REPO/$file.backup"
+                done
+            fi
+            rm -rf "$BATS_TEST_TMPDIR/before"
+            snapshot_updater
+            for mode in normal check-only; do
+                flags=()
+                [[ "$mode" == check-only ]] && flags=(--check-only)
+                for payload in '' 'bad' 'null' '[]' '{}' '{"tag_name":null,"draft":false,"prerelease":false}' '{"tag_name":7,"draft":false,"prerelease":false}' '{"tag_name":[],"draft":false,"prerelease":false}' '{"tag_name":{},"draft":false,"prerelease":false}' '{"tag_name":"v1.2.3","draft":true,"prerelease":false}' '{"tag_name":"v1.2.3","draft":false,"prerelease":true}' '{"tag_name":"v1.2.3"}' '{"tag_name":"v1.2.3","draft":"false","prerelease":false}' '{"tag_name":"v1.2","draft":false,"prerelease":false}' '{"tag_name":"v01.2.3","draft":false,"prerelease":false}' '{"tag_name":"v1.2.3-rc.1","draft":false,"prerelease":false}' '{"tag_name":"v1.2.3+build","draft":false,"prerelease":false}'; do
+                    printf '%s\n' "$payload" > "$UPDATER_RESPONSES/$tool"
+                    run bash "$UPDATER_REPO/scripts/update-versions.sh" --tool "$tool" "${flags[@]}"
+                    assert_failure
+                    assert_output --partial "$tool"
+                    assert_updater_unchanged
+                done
+                touch "$UPDATER_RESPONSES/$tool.fail"
+                run bash "$UPDATER_REPO/scripts/update-versions.sh" --tool "$tool" "${flags[@]}"
+                assert_failure
+                assert_output --partial "$tool"
+                assert_updater_unchanged
+                rm "$UPDATER_RESPONSES/$tool.fail"
+            done
+            printf '%s\n' '{"tag_name":"v9.9.9","draft":false,"prerelease":false}' > "$UPDATER_RESPONSES/$tool"
+            run bash "$UPDATER_REPO/scripts/update-versions.sh" --tool "$tool" --check-only
+            assert_success
+            assert_updater_unchanged
+            run bash "$UPDATER_REPO/scripts/update-versions.sh" --tool "$tool" --version 8.7.6 --check-only
+            assert_success
+            assert_updater_unchanged
+            run bash "$UPDATER_REPO/scripts/update-versions.sh" --tool "$tool" --version "$current"
+            assert_success
+            assert_updater_unchanged
+            run bash "$UPDATER_REPO/scripts/update-versions.sh" --tool "$tool" --version 8.7.6 --no-backup
+            assert_success
+            for file in Dockerfile Dockerfile.OpenCode Dockerfile.OpenCode2; do
+                if [[ "$backup" == present ]]; then
+                    cmp "$BATS_TEST_TMPDIR/before/$file.backup" "$UPDATER_REPO/$file.backup"
+                else
+                    test ! -e "$UPDATER_REPO/$file.backup"
+                fi
+            done
+            cp "$BATS_TEST_TMPDIR/before/Dockerfile" "$UPDATER_REPO/Dockerfile"
+        done
     done
 }
 

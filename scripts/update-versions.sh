@@ -333,10 +333,11 @@ get_latest_stable_github_version() {
         print_error "Failed to fetch $tool release" >&2
         return 1
     fi
-    if ! version=$(jq -er '
+    if ! version=$(jq -esr '
+        if length != 1 then error("expected exactly one release") else .[0] end |
         if type == "object" and .draft == false and .prerelease == false
            and (.tag_name | type == "string")
-           and (.tag_name | test("^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"))
+           and (.tag_name | test("^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\z"))
         then .tag_name[1:]
         else error("invalid stable release") end' <<< "$metadata"); then
         print_error "Invalid $tool stable release metadata" >&2

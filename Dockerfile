@@ -112,6 +112,9 @@ RUN case "$TARGETARCH" in \
     && tar -xzf /tmp/runner-server.tar.gz -C /opt/runner-server \
     && rm /tmp/runner-server.tar.gz \
     && test -x /opt/runner-server/Runner.Server \
+    && for file in Runner.Server.dll Runner.Server.runtimeconfig.json libcoreclr.so libhostfxr.so libhostpolicy.so; do \
+        test -f "/opt/runner-server/$file" || exit 1; \
+    done \
     && jq -e --arg version "$RUNNER_SERVER_VERSION" --arg arch "$runtime_arch" \
        '(.libraries | to_entries | map(select(.key | startswith("Runner.Server/")))) as $entries | \
         ($entries | length) == 1 and $entries[0].key == ("Runner.Server/" + $version) and \

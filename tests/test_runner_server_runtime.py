@@ -2,9 +2,12 @@
 
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -22,6 +25,9 @@ class ReleaseTests(unittest.TestCase):
             "Runner.Server",
             "Runner.Server.dll",
             "Runner.Server.runtimeconfig.json",
+            "libcoreclr.so",
+            "libhostfxr.so",
+            "libhostpolicy.so",
         ):
             (self.root / name).write_text("{}")
         (self.root / "Runner.Server").chmod(0o755)
@@ -58,6 +64,12 @@ class ReleaseTests(unittest.TestCase):
     def test_manifest_rejects_missing_apphost(self):
         (self.root / "Runner.Server").unlink()
         with self.assertRaises(ValueError):
+            verify_release(self.root, "3.14.0", "x64")
+
+    def test_manifest_rejects_missing_self_contained_runtime(self):
+        self.manifest()
+        (self.root / "libhostpolicy.so").unlink()
+        with self.assertRaisesRegex(ValueError, "libhostpolicy"):
             verify_release(self.root, "3.14.0", "x64")
 
     def test_manifest_rejects_duplicate_nonproject_and_nonexecutable(self):
@@ -142,27 +154,75 @@ class StartupTests(unittest.TestCase):
             kwargs["stdout"].flush()
             return process
 
-        response = MagicMock()
-        response.status = 200
-        response.__enter__.return_value = response
-        response.read.return_value = b'{"instanceId":"x"}'
-        opener = MagicMock()
-        opener.open.return_value = response
         with (
             patch("runner_server_runtime.subprocess.Popen", side_effect=start),
             patch(
-                "runner_server_runtime.urllib.request.build_opener", return_value=opener
-            ),
+                "runner_server_runtime.read_connection_data", return_value=False
+            ) as probe,
             patch(
                 "runner_server_runtime.time.monotonic", side_effect=[0, 1, 2, 31, 31]
             ),
             patch("runner_server_runtime.time.sleep"),
-            self.assertRaisesRegex(RuntimeError, "timed out"),
+            self.assertRaisesRegex(RuntimeError, "(?s)timed out.*Now listening on:"),
         ):
             smoke_server("server")
-        self.assertEqual(
-            opener.open.call_args.args[0],
-            "http://127.0.0.1:54321/_apis/ConnectionData",
-        )
-        self.assertLessEqual(opener.open.call_args.kwargs["timeout"], 2)
+        self.assertEqual(probe.call_args.args[0], 54321)
         process.terminate.assert_called_once()
+
+    def test_ready_server_ignoring_termination_is_failure_with_logs(self):
+        process = MagicMock()
+        process.poll.return_value = None
+        process.wait.side_effect = [subprocess.TimeoutExpired("server", 5), 0]
+
+        def start(*args, **kwargs):
+            kwargs["stdout"].write("Now listening on: http://127.0.0.1:54321\n")
+            kwargs["stdout"].flush()
+            return process
+
+        with (
+            patch("runner_server_runtime.subprocess.Popen", side_effect=start),
+            patch("runner_server_runtime.read_connection_data", return_value=True),
+            self.assertRaisesRegex(RuntimeError, "Now listening on:"),
+        ):
+            smoke_server("server")
+        process.kill.assert_called_once()
+
+    def test_http_probe_has_absolute_deadline_and_rejects_redirects(self):
+        import runner_server_runtime as helper
+
+        def serve(payload, trickle=False):
+            listener = socket.socket()
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            port = listener.getsockname()[1]
+
+            def worker():
+                try:
+                    with listener, listener.accept()[0] as connection:
+                        connection.recv(4096)
+                        for byte in payload:
+                            connection.sendall(bytes([byte]))
+                            if trickle:
+                                time.sleep(0.02)
+                except OSError:
+                    pass
+
+            thread = threading.Thread(target=worker, daemon=True)
+            thread.start()
+            return port, thread
+
+        port, thread = serve(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n" + b"x" * 1000, True
+        )
+        started = time.monotonic()
+        self.assertFalse(helper.read_connection_data(port, started + 0.25))
+        self.assertLess(time.monotonic() - started, 1.0)
+        thread.join(1)
+        port, thread = serve(
+            b"HTTP/1.1 302 Found\r\nLocation: http://example.com/\r\nContent-Length: 0\r\n\r\n"
+        )
+        self.assertFalse(helper.read_connection_data(port, time.monotonic() + 2))
+        thread.join(1)
+        port, thread = serve(b"not an HTTP status line\r\n\r\n")
+        self.assertFalse(helper.read_connection_data(port, time.monotonic() + 2))
+        thread.join(1)
