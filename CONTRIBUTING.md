@@ -125,6 +125,13 @@ mean tests passed. Run the [source gate](#source-testing) before committing, or
 use the [remote driver](#image-builds-and-full-validation) for complete
 update-and-validation.
 
+Ruff upgrades require coordination: pre-commit autoupdate changes only the Ruff
+hook revision in `.pre-commit-config.yaml`, while source tests use the Ruff pin
+in `tests/requirements.txt`. Update both to the same release, then run
+`make setup_tests`. Fix any Python lint and formatting issues, and verify with
+`make test_source` and `pre-commit run --all-files`. If the drift contract fails,
+coordinate the pins rather than skipping the source-tests hook.
+
 For OpenCode, discovery selects the highest canonical stable 1.x version for
 `opencode` and 2.x version for `opencode2`. Explicit OpenCode versions must
 also be canonical stable versions, and the two updates are independent. Other
