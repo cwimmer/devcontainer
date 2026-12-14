@@ -387,9 +387,9 @@ class EnvironmentTests(unittest.TestCase):
                     patch.object(
                         self.module.shutil,
                         "which",
-                        side_effect=lambda name: None
-                        if name == command
-                        else "/fixture",
+                        side_effect=lambda name: (
+                            None if name == command else "/fixture"
+                        ),
                     ),
                     self.assertRaisesRegex(ValueError, command),
                 ):
