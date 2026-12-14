@@ -11,6 +11,43 @@ setup() {
     setup_data_copy
 }
 
+@test "Updatecli installation and generated defaults share the ARG pin" {
+    grep -Fx 'ARG UPDATECLI_VERSION=0.126.0' "$REPO_ROOT/Dockerfile"
+    grep -F 'asdf plugin add updatecli https://github.com/updatecli/asdf-updatecli.git' "$REPO_ROOT/Dockerfile"
+    grep -F "asdf install updatecli \$UPDATECLI_VERSION" "$REPO_ROOT/Dockerfile"
+    grep -F "\"updatecli \$UPDATECLI_VERSION\"" "$REPO_ROOT/Dockerfile"
+}
+
+@test "Runner.Server keeps a target-architecture self-contained release" {
+    grep -Fx 'ARG RUNNER_SERVER_VERSION=3.14.0' "$REPO_ROOT/Dockerfile"
+    grep -Fx 'ARG TARGETARCH' "$REPO_ROOT/Dockerfile"
+    grep -F 'amd64) runtime_arch=x64' "$REPO_ROOT/Dockerfile"
+    grep -F 'arm64) runtime_arch=arm64' "$REPO_ROOT/Dockerfile"
+    grep -F 'Unsupported architecture' "$REPO_ROOT/Dockerfile"
+    grep -F "runner.server-linux-\${runtime_arch}.tar.gz" "$REPO_ROOT/Dockerfile"
+    grep -F 'tar -xzf /tmp/runner-server.tar.gz -C /opt/runner-server' "$REPO_ROOT/Dockerfile"
+    grep -F 'ln -s /opt/runner-server/Runner.Server /usr/local/bin/Runner.Server' "$REPO_ROOT/Dockerfile"
+    grep -F 'rm /tmp/runner-server.tar.gz' "$REPO_ROOT/Dockerfile"
+}
+
+@test "Runner.Server installation validates upstream release identity" {
+    grep -F 'Runner.Server.deps.json' "$REPO_ROOT/Dockerfile"
+    grep -F "\"Runner.Server/\" + \$version" "$REPO_ROOT/Dockerfile"
+    grep -F '".NETCoreApp,Version=")' "$REPO_ROOT/Dockerfile"
+    grep -F "endswith(\"/linux-\" + \$arch)" "$REPO_ROOT/Dockerfile"
+}
+
+@test "Runner.Server native prerequisites preserve existing image variants" {
+    local dependency variant
+    for dependency in ca-certificates libc6 libgcc-s1 libgssapi-krb5-2 libicu74 libssl3t64 libstdc++6 tzdata zlib1g; do
+        awk -v name="$dependency" '$1 == name { found = 1 } END { exit !found }' "$REPO_ROOT/Dockerfile"
+    done
+    grep -F 'DEBIAN_FRONTEND=noninteractive apt-get install' "$REPO_ROOT/Dockerfile"
+    for variant in Dockerfile.OpenCode Dockerfile.OpenCode2; do
+        grep -Fx 'FROM ghcr.io/cwimmer/devcontainer:latest' "$REPO_ROOT/$variant"
+    done
+}
+
 @test "repository devcontainer selects v2 and isolated persistence" {
     run python3 "$REPO_ROOT/tests/test_helper/data_copy_assertions.py" config "$REPO_ROOT"
     assert_success

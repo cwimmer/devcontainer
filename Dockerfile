@@ -11,12 +11,24 @@ ARG HELM_VERSION=4.3.3
 ARG KIND_VERSION=0.33.0
 ARG KUBECTX_VERSION=0.11.0
 ARG KUBECTL_VERSION=1.37.4
+ARG RUNNER_SERVER_VERSION=3.14.0
 ARG TERRAFORM_DOCS_VERSION=0.25.1
 ARG TERRAFORM_VERSION=1.17.3
 ARG TFLINT_VERSION=0.66.0
 ARG TRIVY_VERSION=0.77.0
+ARG UPDATECLI_VERSION=0.126.0
+ARG TARGETARCH
 
-RUN apt-get update && apt-get install -y \
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y \
+    ca-certificates \
+    libc6 \
+    libgcc-s1 \
+    libgssapi-krb5-2 \
+    libicu74 \
+    libssl3t64 \
+    libstdc++6 \
+    tzdata \
+    zlib1g \
     unzip \
     curl \
     git \
@@ -87,6 +99,26 @@ RUN asdf plugin add kind
 RUN asdf install kind $KIND_VERSION
 RUN asdf plugin add kubectx https://github.com/virtualstaticvoid/asdf-kubectx.git
 RUN asdf install kubectx $KUBECTX_VERSION
+RUN asdf plugin add updatecli https://github.com/updatecli/asdf-updatecli.git
+RUN asdf install updatecli $UPDATECLI_VERSION
+
+RUN case "$TARGETARCH" in \
+        amd64) runtime_arch=x64 ;; \
+        arm64) runtime_arch=arm64 ;; \
+        *) echo "Unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL "https://github.com/ChristopherHX/runner.server/releases/download/v${RUNNER_SERVER_VERSION}/runner.server-linux-${runtime_arch}.tar.gz" -o /tmp/runner-server.tar.gz \
+    && mkdir -p /opt/runner-server \
+    && tar -xzf /tmp/runner-server.tar.gz -C /opt/runner-server \
+    && rm /tmp/runner-server.tar.gz \
+    && test -x /opt/runner-server/Runner.Server \
+    && jq -e --arg version "$RUNNER_SERVER_VERSION" --arg arch "$runtime_arch" \
+       '(.libraries | to_entries | map(select(.key | startswith("Runner.Server/")))) as $entries |
+        ($entries | length) == 1 and $entries[0].key == ("Runner.Server/" + $version) and
+        $entries[0].value.type == "project" and
+        (.runtimeTarget.name | startswith(".NETCoreApp,Version=") and endswith("/linux-" + $arch))' \
+       /opt/runner-server/Runner.Server.deps.json > /dev/null \
+    && ln -s /opt/runner-server/Runner.Server /usr/local/bin/Runner.Server
 
 # BATS helper libraries (loaded from /usr/local/share/bats-{support,assert} by .bats tests)
 RUN git clone --depth 1 --branch v$BATS_SUPPORT_VERSION \
@@ -117,6 +149,7 @@ RUN printf '%s\n' \
     "terraform-docs $TERRAFORM_DOCS_VERSION" \
     "tflint $TFLINT_VERSION" \
     "trivy $TRIVY_VERSION" \
+    "updatecli $UPDATECLI_VERSION" \
     > /usr/local/share/asdf-tool-versions
 
 # Record build timestamp in an OS-release style file.
