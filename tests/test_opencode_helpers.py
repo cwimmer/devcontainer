@@ -25,6 +25,64 @@ IMAGE_DOCKER = ROOT / "test_helper" / "image-docker.py"
 
 
 class ValidationTypeTests(unittest.TestCase):
+    def test_source_gate_cli_reports_non_string_run_without_traceback(self):
+        import yaml
+
+        original = load_workflow(ROOT.parent / ".github/workflows/image-build.yaml")
+        for step_id in ("setup_source_tests", "test_source"):
+            with (
+                self.subTest(step_id=step_id),
+                tempfile.TemporaryDirectory() as temporary,
+            ):
+                workflow = copy.deepcopy(original)
+                step = next(
+                    step
+                    for step in workflow["jobs"]["build"]["steps"]
+                    if step.get("id") == step_id
+                )
+                step["run"] = []
+                path = Path(temporary) / "workflow.yaml"
+                path.write_text(yaml.safe_dump(workflow), encoding="utf-8")
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        str(ROOT / "test_helper/workflow_assertions.py"),
+                        str(path),
+                        "source",
+                    ],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("Traceback", result.stderr)
+                self.assertIn(f"{step_id}.run", result.stderr)
+
+    def test_cli_reports_non_string_step_id_with_index_without_traceback(self):
+        import yaml
+
+        workflow = load_workflow(ROOT.parent / ".github/workflows/image-build.yaml")
+        workflow["jobs"]["build"]["steps"][0]["id"] = []
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "workflow.yaml"
+            path.write_text(yaml.safe_dump(workflow), encoding="utf-8")
+            for contract in ("v2", "existing", "source"):
+                with self.subTest(contract=contract):
+                    result = subprocess.run(
+                        [
+                            sys.executable,
+                            str(ROOT / "test_helper/workflow_assertions.py"),
+                            str(path),
+                            contract,
+                        ],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertIn("jobs.build.steps[0].id", result.stderr)
+
     def test_type_validators_reject_wrong_types(self):
         import data_copy_assertions
         import workflow_assertions

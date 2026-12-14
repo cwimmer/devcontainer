@@ -193,6 +193,8 @@ def _steps(workflow: dict) -> tuple[dict, list, dict[str, dict]]:
     for index, raw_step in enumerate(steps):
         step = _mapping(raw_step, f"jobs.build.steps[{index}]")
         step_id = step.get("id")
+        if "id" in step and not isinstance(step_id, str):
+            raise TypeError(f"jobs.build.steps[{index}].id: expected a string")
         if step_id in {
             "build_opencode2_native",
             "verify_opencode2",
@@ -442,7 +444,10 @@ def check_source_gate(workflow: dict) -> None:
         if len(matches) != 1:
             raise ValueError(f"{step_id}: expected exactly one source gate step")
         index, step = matches[0]
-        if step.get("run", "").strip() != command:
+        run = step.get("run", "")
+        if not isinstance(run, str):
+            raise TypeError(f"{step_id}.run: expected a string")
+        if run.strip() != command:
             raise ValueError(f"{step_id}.run: expected {command!r}")
         positions.append(index)
     checkouts = [
