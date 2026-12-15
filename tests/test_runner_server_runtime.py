@@ -25,6 +25,7 @@ class ReleaseTests(unittest.TestCase):
             "Runner.Server",
             "Runner.Server.dll",
             "Runner.Server.runtimeconfig.json",
+            "System.Private.CoreLib.dll",
             "libcoreclr.so",
             "libhostfxr.so",
             "libhostpolicy.so",
@@ -187,6 +188,22 @@ class StartupTests(unittest.TestCase):
             smoke_server("server")
         process.kill.assert_called_once()
 
+    def test_server_exiting_after_readiness_is_failure_with_logs(self):
+        process = MagicMock()
+        process.poll.side_effect = [None, 1, 1]
+
+        def start(*args, **kwargs):
+            kwargs["stdout"].write("Now listening on: http://127.0.0.1:54321\n")
+            kwargs["stdout"].flush()
+            return process
+
+        with (
+            patch("runner_server_runtime.subprocess.Popen", side_effect=start),
+            patch("runner_server_runtime.read_connection_data", return_value=True),
+            self.assertRaisesRegex(RuntimeError, "(?s)exited.*Now listening on:"),
+        ):
+            smoke_server("server")
+
     def test_http_probe_has_absolute_deadline_and_rejects_redirects(self):
         import runner_server_runtime as helper
 
@@ -224,5 +241,11 @@ class StartupTests(unittest.TestCase):
         self.assertFalse(helper.read_connection_data(port, time.monotonic() + 2))
         thread.join(1)
         port, thread = serve(b"not an HTTP status line\r\n\r\n")
+        self.assertFalse(helper.read_connection_data(port, time.monotonic() + 2))
+        thread.join(1)
+        body = b'{"instanceId":"x","locationServiceData":{"serviceDefinitions":[]}}'
+        port, thread = serve(
+            b"HTTP/1.1 200 OK\r\nContent-Length: garbage\r\n\r\n" + body
+        )
         self.assertFalse(helper.read_connection_data(port, time.monotonic() + 2))
         thread.join(1)

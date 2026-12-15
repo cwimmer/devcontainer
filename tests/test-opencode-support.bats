@@ -39,8 +39,22 @@ setup() {
 
 @test "Runner.Server build verifies essential self-contained files" {
     local file
-    for file in Runner.Server.dll Runner.Server.runtimeconfig.json libcoreclr.so libhostfxr.so libhostpolicy.so; do
-        grep -F "$file" "$REPO_ROOT/Dockerfile"
+    for file in Runner.Server.dll Runner.Server.runtimeconfig.json System.Private.CoreLib.dll libcoreclr.so libhostfxr.so libhostpolicy.so; do
+        grep -E '^[[:space:]]*&& for file in .*; do \\$' "$REPO_ROOT/Dockerfile" | grep -Fw "$file"
+    done
+    grep -F "test -f \"/opt/runner-server/\$file\" || exit 1" "$REPO_ROOT/Dockerfile"
+    grep -F '(.runtime // {}) + (.native // {})' "$REPO_ROOT/Dockerfile"
+    grep -F "test -f \"/opt/runner-server/\${asset##*/}\"" "$REPO_ROOT/Dockerfile"
+}
+
+@test "new release discovery rejects NUL bytes in transport response" {
+    local tool
+    for tool in updatecli runner-server; do
+        printf '{"tag_\000name":"v1.2.3","draft":false,"prerelease":false}' > "$UPDATER_RESPONSES/$tool"
+        snapshot_updater
+        run bash "$UPDATER_REPO/scripts/update-versions.sh" --tool "$tool"
+        assert_failure
+        assert_updater_unchanged
     done
 }
 
@@ -91,9 +105,12 @@ setup() {
 }
 
 @test "Updatecli runtime check preserves installed asdf data and normal defaults" {
-    grep -F 'ASDF_DATA_DIR=/root/.asdf' "$REPO_ROOT/tests/runtime/test-base-runtime.bats"
-    grep -F 'env -u ASDF_UPDATECLI_VERSION' "$REPO_ROOT/tests/runtime/test-base-runtime.bats"
-    grep -F 'updatecli version --disable-version-check' "$REPO_ROOT/tests/runtime/test-base-runtime.bats"
+    local runtime="$REPO_ROOT/tests/runtime/test-base-runtime.bats"
+    grep -F "temp=\"\$(mktemp -d)\"" "$runtime"
+    grep -F "ln -s /usr/local/share/asdf-tool-versions \"\$temp/.tool-versions\"" "$runtime"
+    grep -F "cd \"\$temp\"" "$runtime"
+    grep -F "run env -u ASDF_UPDATECLI_VERSION HOME=\"\$temp\" ASDF_DATA_DIR=/root/.asdf updatecli version --disable-version-check" "$runtime"
+    grep -F "test \"\$actual\" = \"\$expected\"" "$runtime"
 }
 
 @test "Runner.Server runtime check compares the checkout pin and bounds startup" {

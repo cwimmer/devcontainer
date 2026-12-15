@@ -112,7 +112,7 @@ RUN case "$TARGETARCH" in \
     && tar -xzf /tmp/runner-server.tar.gz -C /opt/runner-server \
     && rm /tmp/runner-server.tar.gz \
     && test -x /opt/runner-server/Runner.Server \
-    && for file in Runner.Server.dll Runner.Server.runtimeconfig.json libcoreclr.so libhostfxr.so libhostpolicy.so; do \
+    && for file in Runner.Server.dll Runner.Server.runtimeconfig.json System.Private.CoreLib.dll libcoreclr.so libhostfxr.so libhostpolicy.so; do \
         test -f "/opt/runner-server/$file" || exit 1; \
     done \
     && jq -e --arg version "$RUNNER_SERVER_VERSION" --arg arch "$runtime_arch" \
@@ -121,6 +121,13 @@ RUN case "$TARGETARCH" in \
         $entries[0].value.type == "project" and \
         (.runtimeTarget.name | startswith(".NETCoreApp,Version=") and endswith("/linux-" + $arch))' \
        /opt/runner-server/Runner.Server.deps.json > /dev/null \
+    && jq -r '.runtimeTarget.name as $target | .targets[$target] | .[] | ((.runtime // {}) + (.native // {})) | keys[]' \
+       /opt/runner-server/Runner.Server.deps.json > /tmp/runner-server-assets \
+    && while IFS= read -r asset; do \
+        case "$asset" in */|*/_._|_._) continue ;; esac; \
+        test -f "/opt/runner-server/${asset##*/}" || { echo "Missing Runner.Server asset: $asset" >&2; exit 1; }; \
+    done < /tmp/runner-server-assets \
+    && rm /tmp/runner-server-assets \
     && ln -s /opt/runner-server/Runner.Server /usr/local/bin/Runner.Server
 
 # BATS helper libraries (loaded from /usr/local/share/bats-{support,assert} by .bats tests)

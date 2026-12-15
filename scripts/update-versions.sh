@@ -328,19 +328,15 @@ get_latest_asdf_version() {
 }
 
 get_latest_stable_github_version() {
-    local tool="$1" repository="$2" metadata version
-    if ! metadata=$(curl -fsSL "https://api.github.com/repos/$repository/releases/latest"); then
-        print_error "Failed to fetch $tool release" >&2
-        return 1
-    fi
-    if ! version=$(jq -esr '
+    local tool="$1" repository="$2" version
+    if ! version=$(curl -fsSL "https://api.github.com/repos/$repository/releases/latest" | jq -esr '
         if length != 1 then error("expected exactly one release") else .[0] end |
         if type == "object" and .draft == false and .prerelease == false
            and (.tag_name | type == "string")
            and (.tag_name | test("^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\z"))
         then .tag_name[1:]
-        else error("invalid stable release") end' <<< "$metadata"); then
-        print_error "Invalid $tool stable release metadata" >&2
+        else error("invalid stable release") end'); then
+        print_error "Failed to fetch or validate $tool stable release metadata" >&2
         return 1
     fi
     printf '%s\n' "$version"

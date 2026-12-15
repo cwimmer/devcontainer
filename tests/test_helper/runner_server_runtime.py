@@ -51,6 +51,14 @@ def read_connection_data(port: int, deadline: float) -> bool:
         response.begin()
         if response.status != 200:
             return False
+        lengths = response.headers.get_all("Content-Length", [])
+        if lengths and (len(lengths) != 1 or not re.fullmatch(r"[0-9]+", lengths[0])):
+            return False
+        encodings = response.headers.get_all("Transfer-Encoding", [])
+        if encodings and (len(encodings) != 1 or encodings[0].lower() != "chunked"):
+            return False
+        if lengths and encodings:
+            return False
         data = json.loads(response.read())
         return (
             isinstance(data, dict)
@@ -69,6 +77,7 @@ def verify_release(install_dir: Path, version: str, runtime_arch: str) -> None:
         "Runner.Server",
         "Runner.Server.dll",
         "Runner.Server.runtimeconfig.json",
+        "System.Private.CoreLib.dll",
         "libcoreclr.so",
         "libhostfxr.so",
         "libhostpolicy.so",
@@ -137,6 +146,10 @@ def smoke_server(executable: str) -> None:
                         if remaining <= 0:
                             break
                         if read_connection_data(int(match.group(1)), deadline):
+                            if process.poll() is not None:
+                                raise RuntimeError(
+                                    "Runner.Server exited after readiness"
+                                )
                             break
                     time.sleep(min(0.1, max(0, deadline - time.monotonic())))
                 else:
@@ -148,6 +161,8 @@ def smoke_server(executable: str) -> None:
             finally:
                 if process.poll() is None:
                     process.terminate()
+                elif error is None:
+                    error = RuntimeError("Runner.Server exited after readiness")
                 try:
                     process.wait(timeout=5)
                 except subprocess.TimeoutExpired:
