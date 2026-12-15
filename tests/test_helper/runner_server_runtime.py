@@ -47,7 +47,12 @@ def read_connection_data(port: int, deadline: float) -> bool:
         header, separator, _ = bytes(content).partition(b"\r\n\r\n")
         if not separator:
             return False
-        for line in header.split(b"\r\n")[1:]:
+        lines = header.split(b"\r\n")
+        if not re.fullmatch(
+            rb"HTTP/1\.[01] 200(?: [\t\x20-\x7e\x80-\xff]*)?", lines[0]
+        ):
+            return False
+        for line in lines[1:]:
             if not re.fullmatch(
                 rb"[!#$%&'*+\-.^_`|~0-9A-Za-z]+:[\t\x20-\x7e\x80-\xff]*", line
             ):

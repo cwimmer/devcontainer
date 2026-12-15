@@ -261,6 +261,12 @@ class StartupTests(unittest.TestCase):
         port, thread = serve(b"HTTP/1.1 200 OK\r\nContent-Length : 71\r\n\r\n" + body)
         self.assertFalse(helper.read_connection_data(port, time.monotonic() + 2))
         thread.join(1)
+        port, thread = serve(
+            b"HTTP/1.1 100 Continue\r\n\r\n"
+            b"HTTP/1.1 200 OK\r\nContent-Length : 71\r\n\r\n" + body
+        )
+        self.assertFalse(helper.read_connection_data(port, time.monotonic() + 2))
+        thread.join(1)
         port, thread = serve(b"not an HTTP status line\r\n\r\n")
         self.assertFalse(helper.read_connection_data(port, time.monotonic() + 2))
         thread.join(1)

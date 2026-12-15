@@ -48,6 +48,8 @@ setup() {
     grep -F 'System.Private.CoreLib.dll' "$REPO_ROOT/Dockerfile"
     grep -F 'appsettings.json' "$REPO_ROOT/Dockerfile"
     grep -F 'wwwroot' "$REPO_ROOT/Dockerfile"
+    grep -F 'asset-manifest.json' "$REPO_ROOT/Dockerfile"
+    grep -F 'wwwroot/index.html' "$REPO_ROOT/Dockerfile"
     grep -F '.resources' "$REPO_ROOT/Dockerfile"
     grep -F 'Runner.Server.dll")' "$REPO_ROOT/Dockerfile"
 }

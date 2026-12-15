@@ -117,6 +117,13 @@ RUN case "$TARGETARCH" in \
     done \
     && test -f /opt/runner-server/appsettings.json \
     && test -d /opt/runner-server/wwwroot \
+    && test -f /opt/runner-server/wwwroot/index.html \
+    && jq -er '.files | if type == "object" and length > 0 and all(.[]; type == "string" and startswith("/") and (split("/") | index("..") | not) and (test("[[:cntrl:]]") | not)) then .[] else error("invalid web asset manifest") end' \
+       /opt/runner-server/wwwroot/asset-manifest.json > /tmp/runner-server-web-assets \
+    && while IFS= read -r asset; do \
+        test -f "/opt/runner-server/wwwroot$asset" || { echo "Missing Runner.Server web asset: $asset" >&2; exit 1; }; \
+    done < /tmp/runner-server-web-assets \
+    && rm /tmp/runner-server-web-assets \
     && jq -e --arg version "$RUNNER_SERVER_VERSION" --arg arch "$runtime_arch" \
        '(.libraries | to_entries | map(select(.key | startswith("Runner.Server/")))) as $entries | \
         ($entries | length) == 1 and $entries[0].key == ("Runner.Server/" + $version) and \
