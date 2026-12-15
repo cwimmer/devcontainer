@@ -146,7 +146,8 @@ RUN case "$TARGETARCH" in \
         test -f "/opt/runner-server/$culture/$file" || { echo "Missing Runner.Server resource: $asset" >&2; exit 1; }; \
     done < /tmp/runner-server-resources \
     && rm /tmp/runner-server-resources \
-    && ln -s /opt/runner-server/Runner.Server /usr/local/bin/Runner.Server
+    && ln -s /opt/runner-server/Runner.Server /usr/local/bin/Runner.Server \
+    && ln -s /opt/runner-server/Runner.Client /usr/local/bin/Runner.Client
 
 # BATS helper libraries (loaded from /usr/local/share/bats-{support,assert} by .bats tests)
 RUN git clone --depth 1 --branch v$BATS_SUPPORT_VERSION \
