@@ -115,19 +115,30 @@ RUN case "$TARGETARCH" in \
     && for file in Runner.Server.dll Runner.Server.runtimeconfig.json System.Private.CoreLib.dll libcoreclr.so libhostfxr.so libhostpolicy.so; do \
         test -f "/opt/runner-server/$file" || exit 1; \
     done \
+    && test -f /opt/runner-server/appsettings.json \
+    && test -d /opt/runner-server/wwwroot \
     && jq -e --arg version "$RUNNER_SERVER_VERSION" --arg arch "$runtime_arch" \
        '(.libraries | to_entries | map(select(.key | startswith("Runner.Server/")))) as $entries | \
         ($entries | length) == 1 and $entries[0].key == ("Runner.Server/" + $version) and \
         $entries[0].value.type == "project" and \
-        (.runtimeTarget.name | startswith(".NETCoreApp,Version=") and endswith("/linux-" + $arch))' \
+        (.runtimeTarget.name | startswith(".NETCoreApp,Version=") and endswith("/linux-" + $arch)) and \
+        (.runtimeTarget.name as $target | .targets[$target][("Runner.Server/" + $version)].runtime | has("Runner.Server.dll"))' \
        /opt/runner-server/Runner.Server.deps.json > /dev/null \
     && jq -r '.runtimeTarget.name as $target | .targets[$target] | .[] | ((.runtime // {}) + (.native // {})) | keys[]' \
        /opt/runner-server/Runner.Server.deps.json > /tmp/runner-server-assets \
+    && test -s /tmp/runner-server-assets \
     && while IFS= read -r asset; do \
         case "$asset" in */|*/_._|_._) continue ;; esac; \
         test -f "/opt/runner-server/${asset##*/}" || { echo "Missing Runner.Server asset: $asset" >&2; exit 1; }; \
     done < /tmp/runner-server-assets \
     && rm /tmp/runner-server-assets \
+    && jq -r '.runtimeTarget.name as $target | .targets[$target] | .[] | (.resources // {}) | keys[]' \
+       /opt/runner-server/Runner.Server.deps.json > /tmp/runner-server-resources \
+    && while IFS= read -r asset; do \
+        file="${asset##*/}"; directory="${asset%/*}"; culture="${directory##*/}"; \
+        test -f "/opt/runner-server/$culture/$file" || { echo "Missing Runner.Server resource: $asset" >&2; exit 1; }; \
+    done < /tmp/runner-server-resources \
+    && rm /tmp/runner-server-resources \
     && ln -s /opt/runner-server/Runner.Server /usr/local/bin/Runner.Server
 
 # BATS helper libraries (loaded from /usr/local/share/bats-{support,assert} by .bats tests)

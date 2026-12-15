@@ -7,6 +7,7 @@ import os
 import re
 import select
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -41,6 +42,15 @@ def read_connection_data(port: int, deadline: float) -> bool:
                     break
                 content.extend(chunk)
             if len(content) > 1_048_576:
+                return False
+
+        header, separator, _ = bytes(content).partition(b"\r\n\r\n")
+        if not separator:
+            return False
+        for line in header.split(b"\r\n")[1:]:
+            if not re.fullmatch(
+                rb"[!#$%&'*+\-.^_`|~0-9A-Za-z]+:[\t\x20-\x7e\x80-\xff]*", line
+            ):
                 return False
 
         class BufferSocket:
@@ -164,7 +174,11 @@ def smoke_server(executable: str) -> None:
                 elif error is None:
                     error = RuntimeError("Runner.Server exited after readiness")
                 try:
-                    process.wait(timeout=5)
+                    returncode = process.wait(timeout=5)
+                    if error is None and returncode not in (0, -signal.SIGTERM):
+                        error = RuntimeError(
+                            f"Runner.Server exited with status {returncode}"
+                        )
                 except subprocess.TimeoutExpired:
                     process.kill()
                     error = RuntimeError(

@@ -45,6 +45,11 @@ setup() {
     grep -F "test -f \"/opt/runner-server/\$file\" || exit 1" "$REPO_ROOT/Dockerfile"
     grep -F '(.runtime // {}) + (.native // {})' "$REPO_ROOT/Dockerfile"
     grep -F "test -f \"/opt/runner-server/\${asset##*/}\"" "$REPO_ROOT/Dockerfile"
+    grep -F 'System.Private.CoreLib.dll' "$REPO_ROOT/Dockerfile"
+    grep -F 'appsettings.json' "$REPO_ROOT/Dockerfile"
+    grep -F 'wwwroot' "$REPO_ROOT/Dockerfile"
+    grep -F '.resources' "$REPO_ROOT/Dockerfile"
+    grep -F 'Runner.Server.dll")' "$REPO_ROOT/Dockerfile"
 }
 
 @test "new release discovery rejects NUL bytes in transport response" {
