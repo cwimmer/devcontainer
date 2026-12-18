@@ -116,7 +116,7 @@ or registry publication.
 make upgrade                  # base tools plus stable OpenCode 1.x and 2.x
 make upgrade-terraform        # Terraform only, directly through Updatecli
 make upgrade-opencode         # OpenCode v1 only, directly through Updatecli
-make upgrade-opencode2        # OpenCode v2 only
+make upgrade-opencode2        # OpenCode v2 only, directly through Updatecli
 make upgrade-updatecli        # Updatecli only
 make upgrade-runner-server    # Runner.Server only
 bash scripts/update-versions.sh --all --check-only
@@ -149,9 +149,24 @@ updatecli pipeline diff --config updatecli.d/opencode.yaml \
     --disable-changelog --disable-version-check
 ```
 
-Only the individual Terraform and OpenCode v1 targets use Updatecli directly;
-neither creates or modifies `.backup` files. `make upgrade`, OpenCode v2,
-Node.js, and all other individual targets still use the existing Bash updater.
+`make upgrade-opencode2` uses `updatecli.d/opencode2.yaml` to read GitHub's
+public latest release for `anomalyco/opencode`, without requiring a GitHub token.
+It accepts only canonical stable 2.x tags, strips an optional `v`, and updates only
+`ARG OPENCODE_VERSION` in `Dockerfile.OpenCode2`, without staging, committing, or
+pushing. A latest tag outside stable 2.x fails without changes; it does not search
+older releases. Installation is unchanged: the v2 installer still downloads the
+pinned binaries from npm. Preview without changing files:
+
+```sh
+updatecli pipeline diff --config updatecli.d/opencode2.yaml \
+    --disable-changelog --disable-version-check
+```
+
+Only the individual Terraform, OpenCode v1, and OpenCode v2 targets use Updatecli
+directly; none creates or modifies `.backup` files. `make upgrade`, Node.js, and
+all other individual targets still use the existing Bash updater. In particular,
+aggregate OpenCode v2 discovery still selects the highest stable 2.x version from
+npm, rather than GitHub's latest designation, until separately migrated.
 
 Ruff upgrades require coordination: pre-commit autoupdate changes only the Ruff
 hook revision in `.pre-commit-config.yaml`, while source tests use the Ruff pin
@@ -160,10 +175,10 @@ in `tests/requirements.txt`. Update both to the same release, then run
 `make test_source` and `pre-commit run --all-files`. If the drift contract fails,
 coordinate the pins rather than skipping the source-tests hook.
 
-For OpenCode, discovery selects the highest canonical stable 1.x version for
-`opencode` and 2.x version for `opencode2`. Explicit OpenCode versions must
-also be canonical stable versions, and the two updates are independent. Other
-tools retain their existing source behavior. Node.js continues to target only
+In the Bash updater, OpenCode discovery selects the highest canonical stable
+1.x version for `opencode` and 2.x version for `opencode2`. Explicit OpenCode
+versions must also be canonical stable versions, and the two updates are
+independent. Other tools retain their existing source behavior. Node.js targets only
 `Dockerfile.OpenCode` (v1).
 
 Updatecli and Runner.Server discover stable GitHub releases from

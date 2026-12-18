@@ -518,7 +518,6 @@ sys.exit(int(os.environ.get("SOURCE_STATUS","0")))
             "upgrade-runner-server",
             "upgrade-asdf",
             "upgrade-nodejs",
-            "upgrade-opencode2",
         )
         for target in targets:
             with self.subTest(target=target):

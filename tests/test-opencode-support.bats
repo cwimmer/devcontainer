@@ -6,6 +6,7 @@ load 'test_helper/image-build'
 load 'test_helper/data-copy.bash'
 load 'test_helper/terraform-updatecli'
 load 'test_helper/opencode-updatecli'
+load 'test_helper/opencode2-updatecli'
 load_bats_helpers
 
 setup() {
@@ -47,7 +48,7 @@ ARGS
 
 @test "aggregate and unmigrated application Make targets keep the Bash updater" {
     local tool target
-    for tool in all golang kubectl tflint trivy terraform-docs doctl gh bats helm kind kubectx updatecli runner-server asdf nodejs opencode2; do
+    for tool in all golang kubectl tflint trivy terraform-docs doctl gh bats helm kind kubectx updatecli runner-server asdf nodejs; do
         if [[ "$tool" == all ]]; then
             target=upgrade
         else
@@ -62,6 +63,126 @@ ARGS
         fi
         refute_output --partial 'updatecli pipeline'
     done
+}
+
+@test "OpenCode v2 Make invokes Updatecli directly" {
+    setup_opencode2_make
+    stub_opencode2_updatecli
+    run make --no-print-directory -s -C "$OPENCODE2_REPO" upgrade-opencode2
+    assert_success
+    test -f "$OPENCODE2_UPDATECLI_ARGS"
+    cat > "$BATS_TEST_TMPDIR/expected-arguments" <<'ARGS'
+pipeline
+apply
+--config
+updatecli.d/opencode2.yaml
+--commit=false
+--push=false
+--disable-changelog
+--disable-version-check
+ARGS
+    cmp "$BATS_TEST_TMPDIR/expected-arguments" "$OPENCODE2_UPDATECLI_ARGS"
+}
+
+@test "OpenCode v2 Make propagates CLI failure" {
+    setup_opencode2_make
+    stub_opencode2_updatecli
+    OPENCODE2_UPDATECLI_STATUS=29 run make --no-print-directory -s -C "$OPENCODE2_REPO" upgrade-opencode2
+    assert_failure
+    assert_output --partial 'Error 29'
+    test -f "$OPENCODE2_UPDATECLI_ARGS"
+}
+
+@test "native OpenCode v2 preview works without GitHub credentials and changes nothing" {
+    setup_native_opencode2
+    snapshot_opencode2_fixture
+    run updatecli pipeline diff --config updatecli.d/opencode2.yaml --disable-changelog --disable-version-check
+    assert_success
+    assert_output --partial '2.6.4'
+    assert_opencode2_fixture_unchanged
+}
+
+@test "native OpenCode v2 apply changes only its ARG and repeats unchanged without credentials" {
+    setup_native_opencode2
+    snapshot_opencode2_fixture
+    local expected="$BATS_TEST_TMPDIR/opencode2-expected"
+    cp -a "$OPENCODE2_BEFORE" "$expected"
+    sed -i 's/^ARG OPENCODE_VERSION=2.0.0$/ARG OPENCODE_VERSION=2.6.4/' "$expected/Dockerfile.OpenCode2"
+    run make --no-print-directory -s upgrade-opencode2
+    assert_success
+    diff -r "$expected" "$OPENCODE2_REPO"
+    run make --no-print-directory -s upgrade-opencode2
+    assert_success
+    diff -r "$expected" "$OPENCODE2_REPO"
+}
+
+@test "native OpenCode v2 apply creates no backups when none exist" {
+    setup_native_opencode2
+    rm "$OPENCODE2_REPO"/*.backup
+    snapshot_opencode2_fixture
+    local expected="$BATS_TEST_TMPDIR/opencode2-expected"
+    cp -a "$OPENCODE2_BEFORE" "$expected"
+    sed -i 's/^ARG OPENCODE_VERSION=2.0.0$/ARG OPENCODE_VERSION=2.6.4/' "$expected/Dockerfile.OpenCode2"
+    run make --no-print-directory -s upgrade-opencode2
+    assert_success
+    diff -r "$expected" "$OPENCODE2_REPO"
+}
+
+@test "native OpenCode v2 accepts an unprefixed stable tag" {
+    setup_native_opencode2
+    printf '%s\n' '{"tag_name":"2.6.4"}' > "$OPENCODE2_RESPONSE"
+    snapshot_opencode2_fixture
+    local expected="$BATS_TEST_TMPDIR/opencode2-expected"
+    cp -a "$OPENCODE2_BEFORE" "$expected"
+    sed -i 's/^ARG OPENCODE_VERSION=2.0.0$/ARG OPENCODE_VERSION=2.6.4/' "$expected/Dockerfile.OpenCode2"
+    run make --no-print-directory -s upgrade-opencode2
+    assert_success
+    diff -r "$expected" "$OPENCODE2_REPO"
+}
+
+@test "native OpenCode v2 rejects other majors prereleases builds and partial matches without writes" {
+    setup_native_opencode2
+    local tag
+    for tag in v1.99.0 v3.0.0 v2.99.0-beta.1 v2.99.0+build v2.06.4 prefix-v2.6.4; do
+        printf '{"tag_name":"%s"}\n' "$tag" > "$OPENCODE2_RESPONSE"
+        assert_native_opencode2_failure
+    done
+}
+
+@test "native OpenCode v2 rejects malformed source JSON" {
+    setup_native_opencode2
+    printf '%s\n' '{broken' > "$OPENCODE2_RESPONSE"
+    assert_native_opencode2_failure
+}
+
+@test "native OpenCode v2 rejects a missing source field" {
+    setup_native_opencode2
+    printf '%s\n' '{}' > "$OPENCODE2_RESPONSE"
+    assert_native_opencode2_failure
+}
+
+@test "native OpenCode v2 rejects a missing source file" {
+    setup_native_opencode2
+    rm "$OPENCODE2_RESPONSE"
+    assert_native_opencode2_failure
+}
+
+@test "native OpenCode v2 rejects a loopback transport failure" {
+    setup_native_opencode2
+    sed -i "s|file://$OPENCODE2_RESPONSE|http://127.0.0.1:0/opencode2-latest.json|" "$OPENCODE2_MANIFEST"
+    assert_native_opencode2_failure
+}
+
+@test "native OpenCode v2 rejects a missing target ARG" {
+    setup_native_opencode2
+    sed -i '/^ARG OPENCODE_VERSION=/d' Dockerfile.OpenCode2
+    assert_native_opencode2_failure
+}
+
+@test "native OpenCode v2 rejects a missing Dockerfile" {
+    setup_native_opencode2
+    rm Dockerfile.OpenCode2
+    assert_native_opencode2_failure
 }
 
 @test "OpenCode v1 Make target invokes Updatecli directly with approved arguments" {
@@ -540,7 +661,7 @@ ARGS
 @test "Make upgrade targets route to the intended OpenCode lane and all tools" {
     run make -s -n -C "$REPO_ROOT" upgrade-opencode2
     assert_success
-    assert_output --partial 'scripts/update-versions.sh --tool opencode2'
+    assert_output --partial 'updatecli pipeline apply --config updatecli.d/opencode2.yaml'
 
     run make -s -n -C "$REPO_ROOT" upgrade-opencode
     assert_success
