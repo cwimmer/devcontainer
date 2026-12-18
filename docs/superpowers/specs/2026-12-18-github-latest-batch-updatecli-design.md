@@ -1,7 +1,7 @@
 # Nine GitHub Latest targets: direct Updatecli migration
 
-**Status:** Proposed design. The owner selected the nine-target batch; this
-document awaits approval before implementation.
+**Status:** Approved by the owner on 2026-12-18. Implementation awaits review of
+the [implementation plan](../plans/2026-12-18-github-latest-batch-updatecli.md).
 
 ## Intent and scope
 
@@ -168,9 +168,9 @@ success, remote CI, or publication.
 
 ## Approval and execution boundary
 
-TODO: After owner approval of this design, write the implementation plan for this
-batch. Do not implement from scope selection alone. Use an isolated implementation
-worktree and inline execution; do not reopen the execution-method choice.
+Follow the [implementation plan](../plans/2026-12-18-github-latest-batch-updatecli.md)
+after its review. Use an isolated implementation worktree and inline execution;
+do not reopen the execution-method choice.
 
 Merging, pushing, live upgrades, image builds, and migrations beyond these nine
 targets require separate authorization.
