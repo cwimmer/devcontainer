@@ -195,7 +195,9 @@ upgrade-nodejs:
 .PHONY: upgrade-opencode
 upgrade-opencode:
 	@echo "Updating OpenCode v1 version in Dockerfile.OpenCode..."
-	@bash scripts/update-versions.sh --tool opencode
+	updatecli pipeline apply --config updatecli.d/opencode.yaml \
+		--commit=false --push=false \
+		--disable-changelog --disable-version-check
 
 .PHONY: upgrade-opencode2
 upgrade-opencode2:

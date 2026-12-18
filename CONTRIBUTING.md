@@ -115,7 +115,7 @@ or registry publication.
 ```sh
 make upgrade                  # base tools plus stable OpenCode 1.x and 2.x
 make upgrade-terraform        # Terraform only, directly through Updatecli
-make upgrade-opencode         # OpenCode v1 only
+make upgrade-opencode         # OpenCode v1 only, directly through Updatecli
 make upgrade-opencode2        # OpenCode v2 only
 make upgrade-updatecli        # Updatecli only
 make upgrade-runner-server    # Runner.Server only
@@ -138,9 +138,20 @@ updatecli pipeline diff --config updatecli.d/terraform.yaml \
     --disable-changelog --disable-version-check
 ```
 
-This first migration step changes only the individual Terraform target.
-`make upgrade` and all other individual targets still use the existing Bash
-updater. The Terraform target does not create or modify `.backup` files.
+`make upgrade-opencode` uses `updatecli.d/opencode.yaml` to select the highest
+canonical stable 1.x version of `opencode-ai` from npm, independent of the
+`latest` tag. Deprecated releases remain eligible, matching the Bash updater.
+It updates only `ARG OPENCODE_VERSION` in `Dockerfile.OpenCode`, without staging,
+committing, or pushing. Preview without changing files:
+
+```sh
+updatecli pipeline diff --config updatecli.d/opencode.yaml \
+    --disable-changelog --disable-version-check
+```
+
+Only the individual Terraform and OpenCode v1 targets use Updatecli directly;
+neither creates or modifies `.backup` files. `make upgrade`, OpenCode v2,
+Node.js, and all other individual targets still use the existing Bash updater.
 
 Ruff upgrades require coordination: pre-commit autoupdate changes only the Ruff
 hook revision in `.pre-commit-config.yaml`, while source tests use the Ruff pin

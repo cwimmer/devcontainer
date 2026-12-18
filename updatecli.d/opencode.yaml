@@ -1,0 +1,24 @@
+---
+name: Upgrade OpenCode v1
+
+sources:
+  version:
+    kind: npm
+    spec:
+      name: opencode-ai
+      url: https://registry.npmjs.org/
+      allowdeprecatedversion: true
+      versionfilter:
+        kind: regex/semver
+        regex: '^([0-9]+\.[0-9]+\.[0-9]+)$'
+        pattern: '>=1.0.0 <2.0.0'
+        strict: true
+
+targets:
+  opencode:
+    kind: file
+    sourceid: version
+    spec:
+      file: Dockerfile.OpenCode
+      matchpattern: '(?m)^ARG OPENCODE_VERSION=.*$'
+      replacepattern: 'ARG OPENCODE_VERSION={{ source "version" }}'

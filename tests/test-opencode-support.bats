@@ -5,11 +5,16 @@ load 'test_helper/updater'
 load 'test_helper/image-build'
 load 'test_helper/data-copy.bash'
 load 'test_helper/terraform-updatecli'
+load 'test_helper/opencode-updatecli'
 load_bats_helpers
 
 setup() {
     setup_updater
     setup_data_copy
+}
+
+teardown() {
+    stop_npm_fixture
 }
 
 @test "Terraform Make target invokes Updatecli directly with approved arguments" {
@@ -42,7 +47,7 @@ ARGS
 
 @test "aggregate and unmigrated application Make targets keep the Bash updater" {
     local tool target
-    for tool in all golang kubectl tflint trivy terraform-docs doctl gh bats helm kind kubectx updatecli runner-server asdf nodejs opencode opencode2; do
+    for tool in all golang kubectl tflint trivy terraform-docs doctl gh bats helm kind kubectx updatecli runner-server asdf nodejs opencode2; do
         if [[ "$tool" == all ]]; then
             target=upgrade
         else
@@ -57,6 +62,123 @@ ARGS
         fi
         refute_output --partial 'updatecli pipeline'
     done
+}
+
+@test "OpenCode v1 Make target invokes Updatecli directly with approved arguments" {
+    setup_opencode_make
+    stub_opencode_updatecli
+    run make --no-print-directory -s -C "$OPENCODE_REPO" upgrade-opencode
+    assert_success
+    test -f "$OPENCODE_UPDATECLI_ARGS"
+    cat > "$BATS_TEST_TMPDIR/expected-arguments" <<'ARGS'
+pipeline
+apply
+--config
+updatecli.d/opencode.yaml
+--commit=false
+--push=false
+--disable-changelog
+--disable-version-check
+ARGS
+    cmp "$BATS_TEST_TMPDIR/expected-arguments" "$OPENCODE_UPDATECLI_ARGS"
+}
+
+@test "OpenCode v1 Make target propagates an Updatecli command failure" {
+    setup_opencode_make
+    stub_opencode_updatecli
+    OPENCODE_UPDATECLI_STATUS=29 run make --no-print-directory -s -C "$OPENCODE_REPO" upgrade-opencode
+    assert_failure
+    assert_output --partial 'Error 29'
+    test -f "$OPENCODE_UPDATECLI_ARGS"
+}
+
+@test "native OpenCode v1 preview is unchanged" {
+    setup_native_opencode
+    snapshot_opencode_fixture
+    run updatecli pipeline diff --config updatecli.d/opencode.yaml --disable-changelog --disable-version-check
+    assert_success
+    assert_output --partial '1.20.10'
+    assert_npm_requested
+    assert_opencode_fixture_unchanged
+}
+
+@test "native v1 apply changes only its ARG and repeat is unchanged" {
+    setup_native_opencode
+    snapshot_opencode_fixture
+    local expected="$BATS_TEST_TMPDIR/opencode-expected"
+    cp -a "$OPENCODE_BEFORE" "$expected"
+    sed -i 's/^ARG OPENCODE_VERSION=1.2.3$/ARG OPENCODE_VERSION=1.20.10/' "$expected/Dockerfile.OpenCode"
+    run make --no-print-directory -s upgrade-opencode
+    assert_success
+    assert_npm_requested
+    diff -r "$expected" "$OPENCODE_REPO"
+    run make --no-print-directory -s upgrade-opencode
+    assert_success
+    diff -r "$expected" "$OPENCODE_REPO"
+}
+
+@test "native v1 apply creates no backups when none exist" {
+    setup_native_opencode
+    rm "$OPENCODE_REPO"/*.backup
+    snapshot_opencode_fixture
+    local expected="$BATS_TEST_TMPDIR/opencode-expected"
+    cp -a "$OPENCODE_BEFORE" "$expected"
+    sed -i 's/^ARG OPENCODE_VERSION=1.2.3$/ARG OPENCODE_VERSION=1.20.10/' "$expected/Dockerfile.OpenCode"
+    run make --no-print-directory -s upgrade-opencode
+    assert_success
+    assert_npm_requested
+    diff -r "$expected" "$OPENCODE_REPO"
+}
+
+@test "native v1 no eligible release fails" {
+    setup_native_opencode
+    jq 'del(.versions["1.9.9"], .versions["1.20.9"], .versions["1.20.10"])' \
+        "$NPM_RESPONSE" > "$BATS_TEST_TMPDIR/no-eligible.json"
+    cp "$BATS_TEST_TMPDIR/no-eligible.json" "$NPM_RESPONSE"
+    assert_native_opencode_failure
+    assert_npm_requested
+}
+
+@test "native v1 registry 404 fails" {
+    setup_native_opencode
+    printf '404\n' > "$NPM_STATUS"
+    assert_native_opencode_failure
+    assert_npm_requested
+}
+
+@test "native v1 connection failure fails" {
+    setup_native_opencode
+    stop_npm_fixture
+    sed -i "s|$NPM_URL|http://127.0.0.1:0/|" "$OPENCODE_MANIFEST"
+    assert_native_opencode_failure
+    test ! -s "$NPM_REQUESTS"
+}
+
+@test "native v1 missing target ARG fails" {
+    setup_native_opencode
+    sed -i '/^ARG OPENCODE_VERSION=/d' Dockerfile.OpenCode
+    assert_native_opencode_failure
+    assert_npm_requested
+}
+
+@test "native v1 missing Dockerfile fails" {
+    setup_native_opencode
+    rm Dockerfile.OpenCode
+    assert_native_opencode_failure
+}
+
+@test "native v1 fixture listener is reaped after a failing child operation" {
+    setup_native_opencode
+    local pid="$NPM_PID" endpoint="${NPM_URL#http://}"
+    printf '404\n' > "$NPM_STATUS"
+    assert_native_opencode_failure
+    assert_npm_requested
+    stop_npm_fixture
+    run kill -0 "$pid"
+    assert_failure
+    # setup_updater stubs curl; use socat to check the real loopback socket.
+    run socat -u /dev/null "TCP4:${endpoint%/},connect-timeout=2"
+    assert_failure
 }
 
 @test "native Terraform preview leaves all fixture files unchanged" {
@@ -422,7 +544,7 @@ ARGS
 
     run make -s -n -C "$REPO_ROOT" upgrade-opencode
     assert_success
-    assert_output --partial 'scripts/update-versions.sh --tool opencode'
+    assert_output --partial 'updatecli pipeline apply --config updatecli.d/opencode.yaml'
     refute_output --partial '--tool opencode2'
 
     run make -s -n -C "$REPO_ROOT" upgrade
