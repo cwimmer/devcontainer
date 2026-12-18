@@ -114,6 +114,7 @@ or registry publication.
 
 ```sh
 make upgrade                  # base tools plus stable OpenCode 1.x and 2.x
+make upgrade-terraform        # Terraform only, directly through Updatecli
 make upgrade-opencode         # OpenCode v1 only
 make upgrade-opencode2        # OpenCode v2 only
 make upgrade-updatecli        # Updatecli only
@@ -126,6 +127,20 @@ bash scripts/update-versions.sh --tool opencode2 --version 2.0.29
 mean tests passed. Run the [source gate](#source-testing) before committing, or
 use the [remote driver](#image-builds-and-full-validation) for complete
 update-and-validation.
+
+`make upgrade-terraform` uses the installed Updatecli with
+`updatecli.d/terraform.yaml`. It reads GitHub's latest Terraform release and
+updates only `ARG TERRAFORM_VERSION` in `Dockerfile`, without staging, committing,
+or pushing. Preview that update without changing files:
+
+```sh
+updatecli pipeline diff --config updatecli.d/terraform.yaml \
+    --disable-changelog --disable-version-check
+```
+
+This first migration step changes only the individual Terraform target.
+`make upgrade` and all other individual targets still use the existing Bash
+updater. The Terraform target does not create or modify `.backup` files.
 
 Ruff upgrades require coordination: pre-commit autoupdate changes only the Ruff
 hook revision in `.pre-commit-config.yaml`, while source tests use the Ruff pin

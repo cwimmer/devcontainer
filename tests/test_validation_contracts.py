@@ -503,7 +503,6 @@ sys.exit(int(os.environ.get("SOURCE_STATUS","0")))
     def test_upgrade_targets_remain_pin_only(self):
         targets = (
             "upgrade",
-            "upgrade-terraform",
             "upgrade-golang",
             "upgrade-kubectl",
             "upgrade-tflint",

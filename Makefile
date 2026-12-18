@@ -113,7 +113,9 @@ test_all:
 .PHONY: upgrade-terraform
 upgrade-terraform:
 	@echo "Updating Terraform version in Dockerfile..."
-	@bash scripts/update-versions.sh --tool terraform
+	updatecli pipeline apply --config updatecli.d/terraform.yaml \
+		--commit=false --push=false \
+		--disable-changelog --disable-version-check
 
 .PHONY: upgrade-golang
 upgrade-golang:

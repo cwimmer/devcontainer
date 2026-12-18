@@ -1,0 +1,21 @@
+---
+name: Upgrade Terraform
+
+sources:
+  version:
+    kind: json
+    spec:
+      file: https://api.github.com/repos/hashicorp/terraform/releases/latest
+      key: tag_name
+      engine: dasel/v3
+    transformers:
+      - trimprefix: v
+
+targets:
+  terraform:
+    kind: file
+    sourceid: version
+    spec:
+      file: Dockerfile
+      matchpattern: '(?m)^ARG TERRAFORM_VERSION=.*$'
+      replacepattern: 'ARG TERRAFORM_VERSION={{ source "version" }}'

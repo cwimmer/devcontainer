@@ -4,11 +4,117 @@ load 'test_helper/common'
 load 'test_helper/updater'
 load 'test_helper/image-build'
 load 'test_helper/data-copy.bash'
+load 'test_helper/terraform-updatecli'
 load_bats_helpers
 
 setup() {
     setup_updater
     setup_data_copy
+}
+
+@test "Terraform Make target invokes Updatecli directly with approved arguments" {
+    setup_terraform_make
+    stub_terraform_updatecli
+    run make --no-print-directory -s -C "$TERRAFORM_REPO" upgrade-terraform
+    assert_success
+    test -f "$TERRAFORM_UPDATECLI_ARGS"
+    cat > "$BATS_TEST_TMPDIR/expected-arguments" <<'ARGS'
+pipeline
+apply
+--config
+updatecli.d/terraform.yaml
+--commit=false
+--push=false
+--disable-changelog
+--disable-version-check
+ARGS
+    cmp "$BATS_TEST_TMPDIR/expected-arguments" "$TERRAFORM_UPDATECLI_ARGS"
+}
+
+@test "Terraform Make target propagates an Updatecli command failure" {
+    setup_terraform_make
+    stub_terraform_updatecli
+    TERRAFORM_UPDATECLI_STATUS=29 run make --no-print-directory -s -C "$TERRAFORM_REPO" upgrade-terraform
+    assert_failure
+    assert_output --partial 'Error 29'
+    test -f "$TERRAFORM_UPDATECLI_ARGS"
+}
+
+@test "aggregate and unmigrated application Make targets keep the Bash updater" {
+    local tool target
+    for tool in all golang kubectl tflint trivy terraform-docs doctl gh bats helm kind kubectx updatecli runner-server asdf nodejs opencode opencode2; do
+        if [[ "$tool" == all ]]; then
+            target=upgrade
+        else
+            target="upgrade-$tool"
+        fi
+        run make -sn -C "$REPO_ROOT" "$target"
+        assert_success
+        if [[ "$tool" == all ]]; then
+            assert_output --partial 'bash scripts/update-versions.sh --all'
+        else
+            assert_output --partial "bash scripts/update-versions.sh --tool $tool"
+        fi
+        refute_output --partial 'updatecli pipeline'
+    done
+}
+
+@test "native Terraform preview leaves all fixture files unchanged" {
+    setup_native_terraform
+    snapshot_terraform_fixture
+    run updatecli pipeline diff --config updatecli.d/terraform.yaml --disable-changelog --disable-version-check
+    assert_success
+    assert_terraform_fixture_unchanged
+}
+
+@test "native Terraform Make apply changes only its ARG and repeats unchanged" {
+    setup_native_terraform
+    snapshot_terraform_fixture
+    local expected="$BATS_TEST_TMPDIR/terraform-expected"
+    cp -a "$TERRAFORM_BEFORE" "$expected"
+    sed -i 's/^ARG TERRAFORM_VERSION=1.2.3$/ARG TERRAFORM_VERSION=9.8.7/' "$expected/Dockerfile"
+    run make --no-print-directory -s upgrade-terraform
+    assert_success
+    diff -r "$expected" "$TERRAFORM_REPO"
+    run make --no-print-directory -s upgrade-terraform
+    assert_success
+    diff -r "$expected" "$TERRAFORM_REPO"
+}
+
+@test "native Terraform rejects malformed source JSON" {
+    setup_native_terraform
+    printf '%s\n' '{broken' > "$TERRAFORM_RESPONSE"
+    assert_native_terraform_failure
+}
+
+@test "native Terraform rejects a missing source file" {
+    setup_native_terraform
+    rm "$TERRAFORM_RESPONSE"
+    assert_native_terraform_failure
+}
+
+@test "native Terraform rejects a missing source field" {
+    setup_native_terraform
+    printf '%s\n' '{}' > "$TERRAFORM_RESPONSE"
+    assert_native_terraform_failure
+}
+
+@test "native Terraform rejects a loopback transport failure" {
+    setup_native_terraform
+    sed -i "s|file://$TERRAFORM_RESPONSE|http://127.0.0.1:0/terraform-latest.json|" "$TERRAFORM_MANIFEST"
+    assert_native_terraform_failure
+}
+
+@test "native Terraform rejects a missing target ARG" {
+    setup_native_terraform
+    sed -i '/^ARG TERRAFORM_VERSION=/d' Dockerfile
+    assert_native_terraform_failure
+}
+
+@test "native Terraform rejects a missing Dockerfile" {
+    setup_native_terraform
+    rm Dockerfile
+    assert_native_terraform_failure
 }
 
 @test "Updatecli installation and generated defaults share the ARG pin" {
