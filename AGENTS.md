@@ -12,3 +12,15 @@
   duplicate task lists.
 - All commit messages you suggest or author must comply with
   [Conventional Commits v1.0.0](https://www.conventionalcommits.org/en/v1.0.0/).
+
+## Testing philosophy
+
+- Start with the failure a test protects against. Test observable behavior,
+  consolidate duplicate coverage, and retire tests when the need disappears.
+- Use BATS as the repository's test framework. Prefer existing command-line
+  tools for assertions and Bash helpers for reusable orchestration.
+- When a check would be difficult to express clearly and reliably in Bash,
+  have BATS invoke a focused Go program or Go test.
+- Do not add repository-authored Python, including inline scripts and test
+  fixtures. Keep the Python runtime and Python-based tools provided to
+  downstream image users.

@@ -12,5 +12,6 @@ code; each page's **Source map** links back to it.
 - [testing](testing.md) — source-only commit tests and full remote image validation
 - [operations](operations.md) — build, upgrade, startup setup, and publication
 - [open-questions](open-questions.md) — verification boundaries, source drift, and unresolved status
+- [roadmap](roadmap.md) — planned changes and owner decisions
 
-_Updated: 2026-12-13_
+_Updated: 2026-12-18_

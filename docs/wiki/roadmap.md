@@ -1,0 +1,350 @@
+---
+title: Roadmap
+type: operations
+updated: 2026-12-18
+confidence: high
+---
+
+# Roadmap
+
+## BATS-first refactoring program
+
+**Start with [RM-002](#rm-002), then [RM-003](#rm-003).** These two small
+changes finish the OpenCode cleanup without waiting for Go or new tooling.
+RM-001 tracks the outcome; it is not a change request to implement in one go.
+
+| Workstream | Projects in suggested order | Can start |
+| --- | --- | --- |
+| Retire migration | [Storage](#rm-002) → [Remove copy command](#rm-003) | Now |
+| Developer workflow | [Hooks](#rm-004), [Startup](#rm-005), [Remote updates](#rm-006) | Independently |
+| Image builds | [Build ordering](#rm-007) → [Docker stub](#rm-008) → [Full validation](#rm-009) | Now |
+| Image runtime | [Package identity](#rm-010) → [Server readiness](#rm-011) | Now |
+| CI policy | [Source gate](#rm-012) → [Publication](#rm-013) | Now |
+| Setup | [BATS setup](#rm-014), [Runner behavior](#rm-015) | Independently |
+| Cutover | [Switch runner](#rm-016) → [Remove image seed](#rm-017) → [Remove Ruff](#rm-018) | After replacement checks pass |
+
+**Working agreement:** one project per reviewable change. Plan just that
+project when selected. Each must leave the checkout usable without the next
+one. Register new suites in the explicit source runner and adjust its selection
+tests in the same change. Demonstrate a relevant failure, run the focused suite
+and `make test_source`, and update affected guides and wiki references. Verify
+runtime changes in the built image. Keep remaining Python checks active until
+their replacements work or their purpose disappears. Do not add Python glue.
+
+The [test review](../superpowers/specs/2026-12-18-bats-first-design.md) is a
+baseline inventory, not a second backlog. Project boundaries and technical
+choices below are proposed sequencing for the owner's 2026-12-18 decisions.
+
+## Entries
+
+### RM-001
+
+**Title:** Simplify testing around BATS and retire the completed OpenCode migration
+
+**Kind:** feature
+
+**Status:** planned
+
+**Intent:** Retire the one-time copy utility and its fixtures, keep current
+storage checks, and remove repository-authored Python while retaining the
+image's Python runtime and downstream tooling. Use Go through BATS only where
+shell checks are impractical.
+
+**Basis:** Owner decisions in conversation on 2026-12-18. See the
+[testing philosophy](../../AGENTS.md#testing-philosophy) and
+[test review](../superpowers/specs/2026-12-18-bats-first-design.md).
+
+**Finish:** All child outcomes verified, no first-party Python code or parallel
+test runner, downstream Python tools working, and full image validation observed.
+
+### RM-002
+
+**Title:** Separate live devcontainer checks from migration code
+
+**Kind:** feature
+
+**Status:** planned
+
+**Intent:** TODO: Move the current v2 configuration contract to BATS and jq.
+Remove only its Python branches and callers, including mixed type-error cases.
+
+**Basis:** [RM-001](#rm-001), owner decision 2026-12-18. One helper currently serves two purposes.
+
+**Finish:** Real config passes; wrong image, mounts, lifecycle, feature options,
+lock digest or extensions fail. The copy suite still runs independently.
+
+### RM-003
+
+**Title:** Retire the one-time OpenCode volume copy command
+
+**Kind:** fix
+
+**Status:** planned
+
+**Intent:** TODO: After [RM-002](#rm-002), remove `scripts/prepare-opencode2-data.sh`,
+its two Python helpers, Bash fixture, suite setup and 11 copy scenarios.
+
+**Basis:** Owner confirmed on 2026-12-18 that the script was missed during
+migration cleanup. Its presence conflicts with the intended retirement.
+
+**Finish:** No live callers or current documentation describe the command as
+available. Storage checks pass. No operations on actual Docker volumes.
+
+### RM-004
+
+**Title:** Exercise commit protection through Git
+
+**Kind:** feature
+
+**Status:** planned
+
+**Intent:** TODO: Replace the hook suite with disposable Git repositories in BATS.
+
+**Basis:** [RM-001](#rm-001), 2026-12-18. The observable result is a commit or rejection.
+
+**Finish:** The real local hook runs once without filenames on config and deletion
+commits. A bad index survives an unstaged repair and failed commit intact;
+missing tools block the commit. No write reaches the developer's repository.
+
+### RM-005
+
+**Title:** Test container startup from the shell
+
+**Kind:** feature
+
+**Status:** planned
+
+**Intent:** TODO: Replace startup subprocess tests with BATS fixtures for the
+post-start command. Check installed prerequisites in the image.
+
+**Basis:** [RM-001](#rm-001), 2026-12-18. Protect workspace and hook ownership.
+
+**Finish:** Repeated startup preserves existing hooks, stops on failure and
+cannot install into parent or inherited repositories.
+
+### RM-006
+
+**Title:** Protect the remote update sequence
+
+**Kind:** feature
+
+**Status:** planned
+
+**Intent:** TODO: Exercise the remote driver with logged command stubs in BATS.
+Fold pin-only expectations into the existing Make routing tests.
+
+**Basis:** [RM-001](#rm-001), 2026-12-18. Editing pins and validating them are separate operations.
+
+**Finish:** Direct upgrades only edit pins; the remote driver refreshes hooks,
+stages the intended files and validates unchanged pins. Failures stop later work.
+
+### RM-007
+
+**Title:** Simplify image command assertions
+
+**Kind:** feature
+
+**Status:** planned
+
+**Intent:** TODO: Keep the existing Docker stub and replace its Python log analyzer
+with BATS and jq checks on recorded argument arrays. Fold duplicate Make greps into behavior checks.
+
+**Basis:** [RM-001](#rm-001), 2026-12-18. Protect image identity and order, not parser internals.
+
+**Finish:** Wrong platform, tag, premature verification and forbidden calls after
+failure are detected. Builder fallback and cleanup still work; spaced arguments survive.
+
+### RM-008
+
+**Title:** Replace the image Docker stub
+
+**Kind:** feature
+
+**Status:** planned
+
+**Intent:** TODO: After [RM-007](#rm-007), use a recording Bash executable for
+image scenarios. Keep the old stub only for any remaining full-validation caller.
+
+**Basis:** [RM-001](#rm-001), 2026-12-18. A simulated Docker command must never run real Docker.
+
+**Finish:** Only recognized argument vectors succeed, injected failures propagate,
+and a failed runtime suite prevents subsequent image work.
+
+### RM-009
+
+**Title:** Verify the full Make build graph in BATS
+
+**Kind:** feature
+
+**Status:** planned
+
+**Intent:** TODO: Reuse [RM-008](#rm-008) in isolated Make fixtures; retire the
+last Python Docker stub consumer and the stub.
+
+**Basis:** [RM-001](#rm-001), 2026-12-18. Source failure must prevent expensive builds.
+
+**Finish:** Parallel Make builds the shared base once, runs both variants,
+ignores inherited overrides and starts zero builds after failed source checks.
+
+### RM-010
+
+**Title:** Check Runner.Server package identity with jq
+
+**Kind:** feature
+
+**Status:** planned
+
+**Intent:** TODO: Move release and installed-file checks to one BATS helper shared
+by fixture and image suites. Leave startup verification working during the transition.
+
+**Basis:** [RM-001](#rm-001), 2026-12-18. The package can be inspected without starting a server.
+
+**Finish:** x64 and arm64 fixtures pass; wrong version, duplicate project,
+wrong executable and missing runtime files fail before startup.
+
+### RM-011
+
+**Title:** Bound Runner.Server startup and shutdown in Go
+
+**Kind:** feature
+
+**Status:** planned
+
+**Intent:** TODO: After [RM-010](#rm-010), replace the process probe with a
+standard-library Go helper invoked by BATS. Build offline for the executing platform.
+
+**Basis:** [RM-001](#rm-001), 2026-12-18. Readiness, timeouts and child cleanup are coupled.
+
+**Finish:** Real connection data passes. Malformed or redirected responses,
+timeouts and abnormal exits fail with logs and no leaked process. BATS runs the
+focused Go regressions; no Python runtime verifier remains.
+
+### RM-012
+
+**Title:** Verify CI source checks precede builds
+
+**Kind:** feature
+
+**Status:** planned
+
+**Intent:** TODO: Parse workflow YAML once with a focused Go checker called by
+BATS. Provision pinned dependencies during setup, including CI. Move only the source gate first.
+
+**Basis:** [RM-001](#rm-001), 2026-12-18. Generic linting cannot enforce repository step ordering.
+
+**Finish:** Missing, bypassed or reordered checkout, setup or source checks fail.
+Formatting changes pass. Warm validation requires no network or toolchain downloads.
+
+### RM-013
+
+**Title:** Verify publication policy for all three images
+
+**Kind:** feature
+
+**Status:** planned
+
+**Intent:** TODO: Extend [RM-012](#rm-012) to cover image tags, platforms,
+verification and publication. Remove the Python workflow checker and redundant parser tests.
+
+**Basis:** [RM-001](#rm-001), 2026-12-18. Protect publication decisions independently of YAML spelling.
+
+**Finish:** Mutations allowing non-main pushes, skipping required verification,
+using the wrong image or omitting an architecture fail. Valid additional triggers pass.
+
+### RM-014
+
+**Title:** Provision pinned BATS dependencies independently
+
+**Kind:** feature
+
+**Status:** planned
+
+**Intent:** TODO: Introduce a small shell setup/check command for BATS and its
+two libraries. Exercise it in isolation before switching startup to it.
+
+**Basis:** [RM-001](#rm-001), 2026-12-18. Reproducible setup does not require a Python virtual environment.
+
+**Finish:** Matching image tools are reused. Changed pins, incomplete setup,
+spaced paths, unsafe links and concurrent setup have safe outcomes; warm checks never install.
+
+### RM-015
+
+**Title:** Exercise source runner boundaries from BATS
+
+**Kind:** feature
+
+**Status:** planned
+
+**Intent:** TODO: Replace the Python wrapper and runner fixtures with shell stubs
+in a disposable checkout. Keep the real runner and prevent recursive test execution.
+
+**Basis:** [RM-001](#rm-001), 2026-12-18. Guard the offline boundary before switching runners.
+
+**Finish:** Focused selection preserves arguments and status, rejects runtime suites,
+isolates Make overrides and detects unmocked Docker, curl or wget even when errors are swallowed.
+
+### RM-016
+
+**Title:** Switch the source runner and startup to shell setup
+
+**Kind:** feature
+
+**Status:** planned
+
+**Intent:** TODO: After RM-002–RM-015, switch Make, post-start and the source
+runner to the tested shell setup. Retire unittest discovery, the Ruff pin tests
+and the remaining Python environment tests. Leave the existing image seed intact.
+
+**Basis:** [RM-001](#rm-001), 2026-12-18. CI and development share Make entry points.
+
+**Finish:** Fresh and warm setup work against the previous published base and
+on CI hosts. All source scenarios run through BATS, without a Python test venv.
+
+### RM-017
+
+**Title:** Remove the image's obsolete test environment seed
+
+**Kind:** feature
+
+**Status:** planned
+
+**Intent:** TODO: After [RM-016](#rm-016), remove the image's Python test cache
+build, setup helper and test requirements. Change runtime verification to check
+the installed tools directly without inline Python.
+
+**Basis:** [RM-001](#rm-001), 2026-12-18. The checkout must work before the new image is published.
+
+**Finish:** A newly built image supplies pinned BATS and helpers, Python, venv,
+pip, pipx, pre-commit and Commitizen. Offline runtime checks pass without the seed.
+
+### RM-018
+
+**Title:** Remove Ruff hooks and verify the program outcome
+
+**Kind:** feature
+
+**Status:** planned
+
+**Intent:** TODO: After [RM-017](#rm-017), remove the unused Ruff hooks,
+check the contributor instructions and reconcile the final inventory.
+
+**Basis:** [RM-001](#rm-001), 2026-12-18. The boundary is first-party code, not downstream tools.
+
+**Finish:** No first-party Python in tracked files, generated fixtures or inline scripts.
+Record `make test_all` evidence separately from actual CI and publication.
+
+## Source map
+
+- `AGENTS.md` — testing policy
+- `docs/superpowers/specs/2026-12-18-bats-first-design.md` — scope and test decisions
+- `tests/run-source-tests.sh` — current source selection and guards
+- `tests/test_helper/data_copy_assertions.py` — mixed migration and active configuration responsibilities
+- `scripts/prepare-opencode2-data.sh` — retained command slated for retirement
+- `Dockerfile` — existing tools and image setup
+- `.devcontainer/post-start.sh` — startup sequence
+- `.github/workflows/image-build.yaml` — validation and publication order
+
+## Confidence / gaps
+
+- Solid: the owner selected this direction on 2026-12-18.
+- Uncertain: implementation and image verification are pending.
