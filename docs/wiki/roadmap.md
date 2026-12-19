@@ -9,9 +9,10 @@ confidence: high
 
 ## BATS-first refactoring program
 
-**Next eligible project: [RM-005 — Test container startup from the shell](#rm-005).**
+**Next eligible project: [RM-006 — Protect the remote update sequence](#rm-006).**
 It is planned and has no delivery prerequisite. [RM-004](#rm-004) delivered
-commit protection scenarios. The migration workstream is complete:
+commit protection scenarios and [RM-005](#rm-005) delivered startup coverage.
+The migration workstream is complete:
 [RM-002](#rm-002) separated the devcontainer checks, and [RM-003](#rm-003)
 retired the copy command and its fixtures.
 RM-001 tracks the outcome; it is not a change request to implement in one go.
@@ -19,7 +20,7 @@ RM-001 tracks the outcome; it is not a change request to implement in one go.
 | Workstream | Projects in suggested order | Readiness |
 | --- | --- | --- |
 | Retire migration | [Storage](#rm-002) → [Remove copy command](#rm-003) | Both delivered |
-| Developer workflow | [Hooks](#rm-004), [Startup](#rm-005), [Remote updates](#rm-006) | Hooks delivered; startup and remote updates independently eligible |
+| Developer workflow | [Hooks](#rm-004), [Startup](#rm-005), [Remote updates](#rm-006) | Hooks and startup delivered; remote updates eligible |
 | Image builds | [Build ordering](#rm-007) → [Docker stub](#rm-008) → [Full validation](#rm-009) | Now |
 | Image runtime | [Package identity](#rm-010) → [Server readiness](#rm-011) | Now |
 | CI policy | [Source gate](#rm-012) → [Publication](#rm-013) | Now |
@@ -179,15 +180,42 @@ publication was verified for this change.
 
 **Kind:** feature
 
-**Status:** planned
+**Status:** delivered
 
-**Intent:** TODO: Replace startup subprocess tests with BATS fixtures for the
+**Intent:** Replace startup subprocess tests with BATS fixtures for the
 post-start command. Check installed prerequisites in the image.
 
 **Basis:** [RM-001](#rm-001), 2026-12-18. Protect workspace and hook ownership.
 
 **Finish:** Repeated startup preserves existing hooks, stops on failure and
 cannot install into parent or inherited repositories.
+
+**Delivery:** Verified on local `main` on 2026-12-19 at merge commit `b3d6828`
+(implementation commits `ca0c9a2`, `91dc70b`, and `2457219`). The
+[startup BATS suite](../../tests/test-container-startup-support.bats) replaced
+`tests/test_container_setup.py`. The [source runner](../../tests/run-source-tests.sh)
+and [selection test](../../tests/test_validation_contracts.py) register it. The
+[base runtime suite](../../tests/runtime/test-base-runtime.bats) now runs the
+existing startup prerequisites command. See the [contributor guide](../../CONTRIBUTING.md#source-testing),
+[design](../superpowers/specs/2026-12-19-rm-005-container-startup-design.md), and
+[plan](../superpowers/plans/2026-12-19-rm-005-container-startup.md).
+
+Before removing overlap, all seven startup cases passed. In a disposable copy,
+bypassing the checkout-root guard made only the nested-workspace case fail and
+showed that dependency setup and hook installation ran. Removing a baked setup
+input in a disposable container failed the runtime prerequisite case. The
+review fix anchored the fixture's `env` lookup: the probe with `env` and
+pre-commit available only on a relative `PATH` entry went from 0/7 to 7/7.
+
+On the integrated commit, `bash tests/run-bats.sh tests/test-container-startup-support.bats`
+passed 7/7, `make test_source` passed Ruff, 84 Python tests and 124 BATS cases,
+and all seven base runtime cases passed with networking disabled. The fresh
+ARM64 build (image `sha256:f076262ad447d9fb58edc3c9cc1daed7e17b793176df98bb2a9666cda82d02d6`)
+used the official `gh` 2.107.0 `.deb` directly in a temporary build recipe
+because the apt index no longer listed that version. The package pin was
+unchanged, and the baked Dockerfile, requirements, and setup helper matched the
+checkout byte for byte. The stock apt build remains blocked by that index; CI
+and publication were not verified.
 
 ### RM-006
 
@@ -409,6 +437,8 @@ Record `make test_all` evidence separately from actual CI and publication.
 - `docs/superpowers/plans/2026-12-19-rm-003-retire-opencode-copy.md` — cleanup and verification steps
 - `docs/superpowers/specs/2026-12-19-rm-004-commit-protection-design.md` — approved commit protection scope and test dispositions
 - `docs/superpowers/plans/2026-12-19-rm-004-commit-protection.md` — commit scenarios and verification steps
+- `docs/superpowers/specs/2026-12-19-rm-005-container-startup-design.md` — approved startup coverage and dispositions
+- `docs/superpowers/plans/2026-12-19-rm-005-container-startup.md` — startup scenarios, image checks, and delivery gate
 - `CONTRIBUTING.md` — focused validation command
 - `tests/run-source-tests.sh` — current source selection and guards
 - `tests/test-devcontainer-support.bats` — live configuration and lock scenarios
@@ -426,5 +456,5 @@ Record `make test_all` evidence separately from actual CI and publication.
 ## Confidence / gaps
 
 - Solid: the owner selected this direction on 2026-12-18.
-- Verified: RM-002, RM-003, and RM-004 are delivered on local `main`; see their Delivery records.
+- Verified: RM-002 through RM-005 are delivered on local `main`; see their Delivery records.
 - Uncertain: remaining program implementation and image verification are pending.
