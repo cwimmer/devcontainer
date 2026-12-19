@@ -15,12 +15,36 @@ teardown() {
     stop_final_release_fixture
 }
 
+install_upgrade_guards() {
+    local checkout=$1 tool
+    export UPGRADE_FORBIDDEN_LOG="$checkout.forbidden"
+    : > "$UPGRADE_FORBIDDEN_LOG" || return
+    mkdir -p -- "$checkout/tests" || return
+    cat > "$checkout/bin/upgrade-guard" <<'SH' || return
+#!/bin/bash
+{
+    printf '%s' "${0##*/}"
+    if (( $# )); then
+        printf ' %s' "$@"
+    fi
+    printf '\n'
+} >> "$UPGRADE_FORBIDDEN_LOG"
+exit 97
+SH
+    chmod +x -- "$checkout/bin/upgrade-guard" || return
+    for tool in pre-commit git python3 docker; do
+        ln -s -- upgrade-guard "$checkout/bin/$tool" || return
+    done
+    ln -s -- ../bin/upgrade-guard "$checkout/tests/run-source-tests.sh"
+}
+
 @test "GitHub Latest batch Make uses exact direct CLI arguments" {
     local tool repository arg
     while IFS='|' read -r tool repository arg; do
         echo "# direct route: $tool" >&3
         setup_github_latest_make "$tool"
         stub_github_latest_updatecli
+        install_upgrade_guards "$GITHUB_LATEST_REPO"
         run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" "upgrade-$tool"
         assert_success
         printf '%s\n' pipeline apply --config "updatecli.d/$tool.yaml" \
@@ -28,9 +52,7 @@ teardown() {
             > "$BATS_TEST_TMPDIR/expected-arguments"
         cmp "$BATS_TEST_TMPDIR/expected-arguments" "$GITHUB_LATEST_ARGS"
         test ! -e "$GITHUB_LATEST_FALLBACK"
-        run make -sn -C "$GITHUB_LATEST_REPO" "upgrade-$tool"
-        assert_success
-        refute_output --regexp 'test_source|test_all|setup_tests|pre-commit|docker '
+        test ! -s "$UPGRADE_FORBIDDEN_LOG"
     done < <(github_latest_make_cases)
 }
 
@@ -40,6 +62,7 @@ teardown() {
         echo "# failed CLI: $tool" >&3
         setup_github_latest_make "$tool"
         stub_github_latest_updatecli
+        install_upgrade_guards "$GITHUB_LATEST_REPO"
         GITHUB_LATEST_UPDATECLI_STATUS=29 run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" "upgrade-$tool"
         assert_failure
         assert_output --partial 'Error 29'
@@ -48,6 +71,7 @@ teardown() {
             > "$BATS_TEST_TMPDIR/expected-arguments"
         cmp "$BATS_TEST_TMPDIR/expected-arguments" "$GITHUB_LATEST_ARGS"
         test ! -e "$GITHUB_LATEST_FALLBACK"
+        test ! -s "$UPGRADE_FORBIDDEN_LOG"
     done < <(github_latest_make_cases)
 }
 
@@ -282,6 +306,7 @@ teardown() {
 @test "Terraform Make target invokes Updatecli directly with approved arguments" {
     setup_terraform_make
     stub_terraform_updatecli
+    install_upgrade_guards "$TERRAFORM_REPO"
     run make --no-print-directory -s -C "$TERRAFORM_REPO" upgrade-terraform
     assert_success
     test -f "$TERRAFORM_UPDATECLI_ARGS"
@@ -296,15 +321,18 @@ updatecli.d/terraform.yaml
 --disable-version-check
 ARGS
     cmp "$BATS_TEST_TMPDIR/expected-arguments" "$TERRAFORM_UPDATECLI_ARGS"
+    test ! -s "$UPGRADE_FORBIDDEN_LOG"
 }
 
 @test "Terraform Make target propagates an Updatecli command failure" {
     setup_terraform_make
     stub_terraform_updatecli
+    install_upgrade_guards "$TERRAFORM_REPO"
     TERRAFORM_UPDATECLI_STATUS=29 run make --no-print-directory -s -C "$TERRAFORM_REPO" upgrade-terraform
     assert_failure
     assert_output --partial 'Error 29'
     test -f "$TERRAFORM_UPDATECLI_ARGS"
+    test ! -s "$UPGRADE_FORBIDDEN_LOG"
 }
 
 @test "final individual Make uses exact direct CLI arguments" {
@@ -313,6 +341,7 @@ ARGS
         echo "# final direct route: $tool" >&3
         setup_github_latest_make "$tool"
         stub_github_latest_updatecli
+        install_upgrade_guards "$GITHUB_LATEST_REPO"
         run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" "upgrade-$tool"
         assert_success
         printf '%s\n' pipeline apply --config "updatecli.d/$tool.yaml" \
@@ -320,9 +349,7 @@ ARGS
             > "$BATS_TEST_TMPDIR/expected-arguments"
         cmp "$BATS_TEST_TMPDIR/expected-arguments" "$GITHUB_LATEST_ARGS"
         test ! -e "$GITHUB_LATEST_FALLBACK"
-        run make -sn -C "$GITHUB_LATEST_REPO" "upgrade-$tool"
-        assert_success
-        refute_output --regexp 'test_source|test_all|setup_tests|pre-commit|docker '
+        test ! -s "$UPGRADE_FORBIDDEN_LOG"
     done < <(final_individual_cases)
 }
 
@@ -332,10 +359,12 @@ ARGS
         echo "# final failed CLI: $tool" >&3
         setup_github_latest_make "$tool"
         stub_github_latest_updatecli
+        install_upgrade_guards "$GITHUB_LATEST_REPO"
         GITHUB_LATEST_UPDATECLI_STATUS=29 run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" "upgrade-$tool"
         assert_failure
         assert_output --partial 'Error 29'
         test ! -e "$GITHUB_LATEST_FALLBACK"
+        test ! -s "$UPGRADE_FORBIDDEN_LOG"
     done < <(final_individual_cases)
 }
 
@@ -365,9 +394,12 @@ ARGS
         for backups in present absent; do
             echo "# aggregate success: jobs=$jobs backups=$backups" >&3
             setup_aggregate_upgrade "$backups"
+            install_upgrade_guards "$GITHUB_LATEST_REPO"
+            snapshot_github_latest_fixture
             run make --no-print-directory -s -j"$jobs" -C "$GITHUB_LATEST_REPO" upgrade
             assert_success
             assert_aggregate_upgrade_result
+            test ! -s "$UPGRADE_FORBIDDEN_LOG"
         done
     done
 }
@@ -378,11 +410,14 @@ ARGS
         for backups in present absent; do
             echo "# aggregate failure: tool=$failed_tool backups=$backups" >&3
             setup_aggregate_upgrade "$backups"
+            install_upgrade_guards "$GITHUB_LATEST_REPO"
+            snapshot_github_latest_fixture
             export AGGREGATE_FAIL_TOOL="$failed_tool"
             run make --no-print-directory -s -j8 -C "$GITHUB_LATEST_REPO" upgrade
             assert_failure
             assert_output --partial 'Error 29'
             assert_aggregate_upgrade_result "$failed_tool"
+            test ! -s "$UPGRADE_FORBIDDEN_LOG"
         done
     done
 }
@@ -537,6 +572,7 @@ CASES
 @test "OpenCode v2 Make invokes Updatecli directly" {
     setup_opencode2_make
     stub_opencode2_updatecli
+    install_upgrade_guards "$OPENCODE2_REPO"
     run make --no-print-directory -s -C "$OPENCODE2_REPO" upgrade-opencode2
     assert_success
     test -f "$OPENCODE2_UPDATECLI_ARGS"
@@ -551,15 +587,18 @@ updatecli.d/opencode2.yaml
 --disable-version-check
 ARGS
     cmp "$BATS_TEST_TMPDIR/expected-arguments" "$OPENCODE2_UPDATECLI_ARGS"
+    test ! -s "$UPGRADE_FORBIDDEN_LOG"
 }
 
 @test "OpenCode v2 Make propagates CLI failure" {
     setup_opencode2_make
     stub_opencode2_updatecli
+    install_upgrade_guards "$OPENCODE2_REPO"
     OPENCODE2_UPDATECLI_STATUS=29 run make --no-print-directory -s -C "$OPENCODE2_REPO" upgrade-opencode2
     assert_failure
     assert_output --partial 'Error 29'
     test -f "$OPENCODE2_UPDATECLI_ARGS"
+    test ! -s "$UPGRADE_FORBIDDEN_LOG"
 }
 
 @test "native OpenCode v2 preview works without GitHub credentials and changes nothing" {
@@ -657,6 +696,7 @@ ARGS
 @test "OpenCode v1 Make target invokes Updatecli directly with approved arguments" {
     setup_opencode_make
     stub_opencode_updatecli
+    install_upgrade_guards "$OPENCODE_REPO"
     run make --no-print-directory -s -C "$OPENCODE_REPO" upgrade-opencode
     assert_success
     test -f "$OPENCODE_UPDATECLI_ARGS"
@@ -671,15 +711,18 @@ updatecli.d/opencode.yaml
 --disable-version-check
 ARGS
     cmp "$BATS_TEST_TMPDIR/expected-arguments" "$OPENCODE_UPDATECLI_ARGS"
+    test ! -s "$UPGRADE_FORBIDDEN_LOG"
 }
 
 @test "OpenCode v1 Make target propagates an Updatecli command failure" {
     setup_opencode_make
     stub_opencode_updatecli
+    install_upgrade_guards "$OPENCODE_REPO"
     OPENCODE_UPDATECLI_STATUS=29 run make --no-print-directory -s -C "$OPENCODE_REPO" upgrade-opencode
     assert_failure
     assert_output --partial 'Error 29'
     test -f "$OPENCODE_UPDATECLI_ARGS"
+    test ! -s "$UPGRADE_FORBIDDEN_LOG"
 }
 
 @test "native OpenCode v1 preview is unchanged" {
