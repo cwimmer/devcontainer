@@ -9,16 +9,17 @@ confidence: high
 
 ## BATS-first refactoring program
 
-**Next eligible project: [RM-004 — Exercise commit protection through Git](#rm-004).**
-It is planned and has no delivery prerequisite. The migration workstream is
-complete: [RM-002](#rm-002) separated the devcontainer checks, and
-[RM-003](#rm-003) retired the copy command and its fixtures.
+**Next eligible project: [RM-005 — Test container startup from the shell](#rm-005).**
+It is planned and has no delivery prerequisite. [RM-004](#rm-004) delivered
+commit protection scenarios. The migration workstream is complete:
+[RM-002](#rm-002) separated the devcontainer checks, and [RM-003](#rm-003)
+retired the copy command and its fixtures.
 RM-001 tracks the outcome; it is not a change request to implement in one go.
 
 | Workstream | Projects in suggested order | Readiness |
 | --- | --- | --- |
 | Retire migration | [Storage](#rm-002) → [Remove copy command](#rm-003) | Both delivered |
-| Developer workflow | [Hooks](#rm-004), [Startup](#rm-005), [Remote updates](#rm-006) | Independently |
+| Developer workflow | [Hooks](#rm-004), [Startup](#rm-005), [Remote updates](#rm-006) | Hooks delivered; startup and remote updates independently eligible |
 | Image builds | [Build ordering](#rm-007) → [Docker stub](#rm-008) → [Full validation](#rm-009) | Now |
 | Image runtime | [Package identity](#rm-010) → [Server readiness](#rm-011) | Now |
 | CI policy | [Source gate](#rm-012) → [Publication](#rm-013) | Now |
@@ -143,15 +144,34 @@ were not part of delivery.
 
 **Kind:** feature
 
-**Status:** planned
+**Status:** delivered
 
-**Intent:** TODO: Replace the hook suite with disposable Git repositories in BATS.
+**Intent:** Replace the hook suite with disposable Git repositories in BATS.
 
 **Basis:** [RM-001](#rm-001), 2026-12-18. The observable result is a commit or rejection.
 
 **Finish:** The real local hook runs once without filenames on config and deletion
 commits. A bad index survives an unstaged repair and failed commit intact;
 missing tools block the commit. No write reaches the developer's repository.
+
+**Delivery:** Verified on local `main` on 2026-12-19 at `45c7995`, including
+implementation commit `1c68ef4`. The [BATS suite](../../tests/test-validation-hooks-support.bats)
+replaces `tests/test_validation_hooks.py`. The [source runner](../../tests/run-source-tests.sh)
+and [selection tests](../../tests/test_validation_contracts.py) include the new
+suite. See the [contributor guide](../../CONTRIBUTING.md#source-testing),
+[testing](testing.md), [repo map](repo-map.md), and [architecture](architecture.md).
+
+Before removing the Python suite, all four replacement scenarios passed with the
+real hook, and a disposable `pass_filenames: true` change made the configuration
+commit case fail on Make's extra `config.json` argument. A disposable
+`always_run: false` change also failed the deletion case when the hook skipped
+it. The inherited Git, Make, and pre-commit probe left its sentinels unchanged.
+Review found a relative `PATH` entry could break tool discovery; all four cases
+passed after the fix, including a run with `pre-commit` and Make on a relative
+path. On `main`, `bash tests/run-bats.sh tests/test-validation-hooks-support.bats`
+passed all four cases, and `make test_source` passed Ruff, 91 Python tests, and
+142 BATS cases. This is local source verification; no CI run or image
+publication was verified for this change.
 
 ### RM-005
 
@@ -404,5 +424,5 @@ Record `make test_all` evidence separately from actual CI and publication.
 ## Confidence / gaps
 
 - Solid: the owner selected this direction on 2026-12-18.
-- Verified: RM-002 and RM-003 are delivered on local `main`; see their Delivery records.
+- Verified: RM-002, RM-003, and RM-004 are delivered on local `main`; see their Delivery records.
 - Uncertain: remaining program implementation and image verification are pending.
