@@ -29,11 +29,15 @@ the checkout's environment and installs Git hooks.
 
 ## Version flow
 
-Version pins live in Dockerfile `ARG` values. `make upgrade` uses
-`scripts/update-versions.sh` for aggregate discovery. The script also accepts
-explicit versions and updates only the mapped Dockerfile. Individual Make
-targets use the Bash updater or a direct manifest under `updatecli.d/`, as
-listed in the [contributor guide](../../CONTRIBUTING.md#tool-version-maintenance).
+Version pins live in Dockerfile `ARG` values. `make upgrade` iterates the explicit
+list of eighteen individual targets sequentially, including under parallel Make,
+and stops at the first failure without rolling back earlier edits. Each individual
+target invokes its manifest under `updatecli.d/`, as listed in the
+[contributor guide](../../CONTRIBUTING.md#tool-version-maintenance); aggregate
+discovery uses those same selection policies. No Make upgrade route creates or
+modifies backups. The standalone `scripts/update-versions.sh` remains available,
+including explicit-version and check-only interfaces; Make upgrades no longer
+invoke it.
 OpenCode v1 and v2 have separate update routes. The base image's asdf version
 file is generated from the same build arguments.
 
@@ -76,6 +80,7 @@ Each multi-platform stage pushes only on `main`.
 - `tests/requirements.txt` — Python test dependency pins
 - `.github/workflows/image-build.yaml` — CI build, test, verify, and conditional push stages
 - `tests/test-opencode-support.bats` — updater and image-build checks
+- `tests/test_helper/aggregate-updatecli.bash` — offline aggregate upgrade fixtures
 - `tests/test-devcontainer-support.bats` — devcontainer configuration, storage mount, and feature lock checks
 - `tests/run-source-tests.sh` — source-only gate
 - `tests/run-image-tests.sh` — built-image BATS gate

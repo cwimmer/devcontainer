@@ -21,9 +21,13 @@ image. Full validation clears inherited pre-commit skips and never publishes.
 The [contributor maintenance guide](../../CONTRIBUTING.md#tool-version-maintenance)
 owns version update and check-only commands. Upgrade targets remain pin-only:
 their success is not evidence of passing validation.
-Fifteen individual targets use Updatecli manifests. `make upgrade` and the
-individual Go, kubectl, and Node.js targets use the Bash updater. Aggregate
-upgrades retain the existing non-transactional and shared-backup behavior.
+All eighteen individual targets use Updatecli manifests. `make upgrade` iterates
+the explicit individual-target list sequentially, even under `make -j`, and
+inherits their selection policies, including GitHub Latest stable 2.x for
+OpenCode v2. It stops with an error at the first failed target without attempting
+later targets or rolling back earlier edits. No Make upgrade route creates or
+modifies backups. The standalone Bash updater remains available with its existing
+interfaces and behavior.
 
 The [contributor setup guide](../../CONTRIBUTING.md#development-setup-and-git-hooks)
 explains automatic post-start dependency and hook setup. Normal commits enforce
@@ -52,6 +56,8 @@ manifest for that evidence.
 - `Dockerfile.OpenCode2` — v2 version pin used for runtime verification
 - `scripts/update-versions.sh` — version discovery and pin updates
 - `updatecli.d/` — direct tool pin upgrade manifests
+- `tests/test-opencode-support.bats` — aggregate routing and failure contracts
+- `tests/test_helper/aggregate-updatecli.bash` — offline aggregate fixtures
 - `scripts/update-devcontainer.sh` — remote update and mandatory full validation
 - `tests/run-source-tests.sh` — shared source gate
 - `.pre-commit-config.yaml` — normal commit validation gate

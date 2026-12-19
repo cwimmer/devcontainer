@@ -432,28 +432,6 @@ sys.exit(int(os.environ.get("SOURCE_STATUS","0")))
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(any("Dockerfile.OpenCode2" in call for call in calls))
 
-    def test_upgrade_targets_remain_pin_only(self):
-        targets = ("upgrade",)
-        for target in targets:
-            with self.subTest(target=target):
-                result = subprocess.run(
-                    ["make", "-sn", target],
-                    check=False,
-                    cwd=ROOT,
-                    capture_output=True,
-                    text=True,
-                )
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn("scripts/update-versions.sh", result.stdout)
-                for forbidden in (
-                    "test_source",
-                    "test_all",
-                    "setup_tests",
-                    "pre-commit",
-                    "docker build",
-                ):
-                    self.assertNotIn(forbidden, result.stdout)
-
 
 class RemoteUpdateTests(unittest.TestCase):
     def test_unchanged_checkout_still_validates_and_failures_stop_the_flow(self):

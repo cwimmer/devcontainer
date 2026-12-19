@@ -92,10 +92,19 @@ pre-commit:
 	pre-commit autoupdate
 	pre-commit run --all-files
 
+UPGRADE_TARGETS := \
+	upgrade-terraform upgrade-golang upgrade-kubectl \
+	upgrade-tflint upgrade-trivy upgrade-terraform-docs \
+	upgrade-doctl upgrade-gh upgrade-bats upgrade-helm \
+	upgrade-kind upgrade-kubectx upgrade-updatecli \
+	upgrade-runner-server upgrade-asdf upgrade-nodejs \
+	upgrade-opencode upgrade-opencode2
+
 .PHONY: upgrade
 upgrade:
-	@echo "Updating Dockerfile, Dockerfile.OpenCode, and Dockerfile.OpenCode2 to latest tool versions..."
-	@bash scripts/update-versions.sh --all
+	@for target in $(UPGRADE_TARGETS); do \
+		$(MAKE) "$$target" || exit $$?; \
+	done
 
 .PHONY: setup_tests
 setup_tests:
