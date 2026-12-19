@@ -55,7 +55,7 @@ The image and version-management relationships are summarized in
 - `tests/test_container_setup.py` — startup and image setup regressions
 - `tests/test_validation_contracts.py` — source runner, full validation, and remote driver contracts
 - `tests/test_validation_environment.py` — dependency setup/cache regressions
-- `tests/test_validation_hooks.py` — staged-change/commit-gate regressions
+- `tests/test-validation-hooks-support.bats` — staged-change and commit-gate scenarios using real Git and pre-commit
 - `scripts/update-devcontainer.sh` — deterministic remote update-and-test driver
 - `tests/test-bats-support.bats` — BATS wiring checks
 - `tests/test-gh-support.bats` — GitHub CLI installation checks

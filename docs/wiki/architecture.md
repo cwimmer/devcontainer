@@ -52,9 +52,11 @@ for normal container startup and automatic development setup.
 ## Verification and publication
 
 The BATS suites check tooling, version-update behavior, image build orchestration,
-and devcontainer configuration. The dedicated devcontainer suite checks the v2
-storage mount and feature lock with jq. Docker operations
-and network responses are mocked for source-level scenarios. `make test_source`
+devcontainer configuration, and commit protection. The devcontainer suite checks
+the v2 storage mount and feature lock with jq. The commit suite exercises the
+local pre-commit hook in disposable Git repositories with a small Make target
+that prevents recursive source runs. Docker operations and network responses
+are mocked for source-level scenarios. `make test_source`
 runs these source contracts and Python regressions without real image operations
 or live discovery. Actual runtime BATS checks are separated under `tests/runtime`.
 Pre-commit and an early CI step share the source gate; `make upgrade` remains a
@@ -82,6 +84,7 @@ Each multi-platform stage pushes only on `main`.
 - `tests/test-opencode-support.bats` — updater and image-build checks
 - `tests/test_helper/aggregate-updatecli.bash` — offline aggregate upgrade fixtures
 - `tests/test-devcontainer-support.bats` — devcontainer configuration, storage mount, and feature lock checks
+- `tests/test-validation-hooks-support.bats` — local source hook and staged content checks
 - `tests/run-source-tests.sh` — source-only gate
 - `tests/run-image-tests.sh` — built-image BATS gate
 - `tests/test_helper/runner_server_runtime.py` — release identity and bounded HTTP startup verification

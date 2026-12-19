@@ -387,11 +387,14 @@ Record `make test_all` evidence separately from actual CI and publication.
 - `docs/superpowers/plans/2026-12-19-rm-002-devcontainer-contract.md` — approved RM-002 implementation and verification steps
 - `docs/superpowers/specs/2026-12-19-rm-003-retire-opencode-copy-design.md` — approved retirement scope and test dispositions
 - `docs/superpowers/plans/2026-12-19-rm-003-retire-opencode-copy.md` — cleanup and verification steps
+- `docs/superpowers/specs/2026-12-19-rm-004-commit-protection-design.md` — approved commit protection scope and test dispositions
+- `docs/superpowers/plans/2026-12-19-rm-004-commit-protection.md` — commit scenarios and verification steps
 - `CONTRIBUTING.md` — focused validation command
 - `tests/run-source-tests.sh` — current source selection and guards
 - `tests/test-devcontainer-support.bats` — live configuration and lock scenarios
 - `tests/test_helper/devcontainer-contract.jq` — live configuration and lock expectations
 - `tests/test_validation_contracts.py` — source-suite selection
+- `tests/test-validation-hooks-support.bats` — disposable-repository commit protection
 - `tests/test-opencode-support.bats` — surviving updater, Make, and verifier contracts
 - `tests/test_opencode_helpers.py` — remaining workflow type checks
 - `Dockerfile` — existing tools and image setup

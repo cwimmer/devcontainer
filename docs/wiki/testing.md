@@ -16,7 +16,7 @@ Post-start setup automatically verifies or repairs the cache and installs the
 configured Git hooks and their environments.
 
 `make test_source` runs Ruff, all `tests/test_*.py` regressions, and the explicit
-five source BATS suites. The dedicated devcontainer suite checks the config,
+six source BATS suites. The dedicated devcontainer suite checks the config,
 including the OpenCode v2 storage mount, and the feature lock with jq. Other
 checks include workflow contracts, fixture-based
 updater discovery, and mocked Docker orchestration. They do not build/run/pull
@@ -33,8 +33,11 @@ missing/stale caches. The cache parent defaults to
 The pre-commit `source-tests` hook runs the complete source suite once on every
 normal commit, without changed filenames, including config-only/deletion-only
 changes. Existing yamllint, ShellCheck, actionlint, and Ruff hooks remain.
-Pre-commit supplies normal staged/unstaged isolation; integration tests verify
-that unstaged repairs cannot hide staged regressions.
+Pre-commit supplies staged/unstaged isolation. The BATS hook suite uses real
+Git, pre-commit, and Make in offline, disposable repositories. It checks Make's
+argument list, rejects deletion of required config and missing tools, and
+verifies that an unstaged repair cannot hide a staged regression or be lost
+when the commit is rejected.
 
 The focused wrapper accepts only explicit source BATS filenames. The
 [contributor source-testing guide](../../CONTRIBUTING.md#source-testing)
@@ -96,7 +99,7 @@ not establish CI/publication.
 - `tests/test_opencode_helpers.py` — semantic helper regressions
 - `tests/test_validation_contracts.py` — source runner, full validation, and remote driver behavior
 - `tests/test_validation_environment.py` — cache, setup, and helper regressions
-- `tests/test_validation_hooks.py` — disposable-repository commit isolation
+- `tests/test-validation-hooks-support.bats` — disposable-repository commit isolation and Make arguments
 - `tests/test_helper/workflow_assertions.py` — source gate and publication semantics
 - `scripts/update-devcontainer.sh` — remote update-and-validation driver
 - `scripts/verify-opencode2.sh` — actual v2 pin/runtime verification

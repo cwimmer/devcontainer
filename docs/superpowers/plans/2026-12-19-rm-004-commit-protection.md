@@ -35,12 +35,14 @@
 | `tests/test_validation_hooks.py` | Remove once replacement coverage is proven. |
 | `CONTRIBUTING.md`, `docs/wiki/testing.md`, `docs/wiki/repo-map.md`, `docs/wiki/architecture.md`, `docs/wiki/roadmap.md` | Update affected current guides, descriptions, and source maps. |
 
-## Prerequisites — controller, before Task 1
+## Phase: Controller workflow
+
+### Prerequisites — before Task 1
 
 - [ ] After plan approval, commit the approved design and plan by explicit path as `docs: plan Git commit protection scenarios`. Preserve unrelated checkout changes.
 - [ ] Start the owner's chosen Superpowers execution method. Use its normal worktree setup to create or verify one isolated worktree on a feature branch containing the documentation commit. Confirm both approved documents are available there before Task 1; reuse that worktree for implementation.
 
-## Review, integration, and delivery — controller only
+### Review, integration, and delivery — controller only
 
 These are workflow responsibilities outside the implementation task. Begin after the feature branch is complete and verified.
 

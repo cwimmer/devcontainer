@@ -10,6 +10,7 @@ files=(
     "$repo/tests/test-opencode-support.bats"
     "$repo/tests/test-file-support.bats"
     "$repo/tests/test-devcontainer-support.bats"
+    "$repo/tests/test-validation-hooks-support.bats"
 )
 focused=false
 if (( $# )); then

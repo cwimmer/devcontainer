@@ -50,12 +50,15 @@ Run a focused source BATS suite if needed:
 ```sh
 bash tests/run-bats.sh tests/test-opencode-support.bats
 bash tests/run-bats.sh tests/test-devcontainer-support.bats
+bash tests/run-bats.sh tests/test-validation-hooks-support.bats
 ```
 
 `run-bats.sh` accepts explicit source-suite filenames, not runtime files or
 arbitrary BATS options. BATS remains the integration runner: keep command
 orchestration and readable scenarios in BATS, and use jq for JSON checks such
-as the repository devcontainer config and feature lock. Follow the
+as the repository devcontainer config and feature lock. The hook suite uses
+real Git, pre-commit, and Make in offline, disposable repositories to check
+staged content and preservation of rejected changes. Follow the
 [testing philosophy](AGENTS.md#testing-philosophy) for new checks. Existing
 Python command-log checks live in
 `tests/test_helper/image_assertions.py`, semantic workflow checks in
