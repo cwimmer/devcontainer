@@ -47,9 +47,9 @@ for normal container startup and automatic development setup.
 
 ## Verification and publication
 
-The BATS suite checks tooling, version-update behavior, image build orchestration,
-devcontainer configuration, and safe data-copy behavior. The dedicated
-devcontainer suite checks the config and feature lock with jq. Docker operations
+The BATS suites check tooling, version-update behavior, image build orchestration,
+and devcontainer configuration. The dedicated devcontainer suite checks the v2
+storage mount and feature lock with jq. Docker operations
 and network responses are mocked for source-level scenarios. `make test_source`
 runs these source contracts and Python regressions without real image operations
 or live discovery. Actual runtime BATS checks are separated under `tests/runtime`.
@@ -68,15 +68,14 @@ the v2 image's runtime version before its multi-platform publication step.
 - `Makefile` — image targets and routing for aggregate and individual upgrades
 - `scripts/update-versions.sh` — mapping and update logic for pinned versions
 - `updatecli.d/` — direct individual upgrade manifests
-- `scripts/prepare-opencode2-data.sh` — copy-only volume preparation and verification
 - `scripts/verify-opencode2.sh` — local v2 metadata and runtime-version check
 - `.devcontainer/devcontainer.json` — v2 recipe and persistent volume selection
 - `.devcontainer/post-start.sh` — automatic dependency and hook setup
 - `tests/test_helper/test_environment.py` — shared seeded and checkout cache provisioning
 - `tests/requirements.txt` — Python test dependency pins
 - `.github/workflows/image-build.yaml` — CI build, test, verify, and conditional push stages
-- `tests/test-opencode-support.bats` — updater, data-copy, and image-build checks
-- `tests/test-devcontainer-support.bats` — devcontainer and lock checks independent of volume copy
+- `tests/test-opencode-support.bats` — updater and image-build checks
+- `tests/test-devcontainer-support.bats` — devcontainer configuration, storage mount, and feature lock checks
 - `tests/run-source-tests.sh` — source-only gate
 - `tests/run-image-tests.sh` — built-image BATS gate
 - `tests/test_helper/runner_server_runtime.py` — release identity and bounded HTTP startup verification

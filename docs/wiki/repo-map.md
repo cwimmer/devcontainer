@@ -18,7 +18,7 @@ confidence: high
 | `.devcontainer/` | Devcontainer build, automatic startup setup, extensions, mounts, and feature lock |
 | `.github/workflows/` | GitHub Actions image build, verification, and publication workflow |
 | `.opencode/` | OpenCode command configuration |
-| `scripts/` | Version updater, v2 volume-copy preparation, and v2 image verifier |
+| `scripts/` | Version updates, remote update-and-test driver, and v2 image verification |
 | `tests/` | BATS integration tests and Python/Bash test helpers |
 | `docs/` | Design records, requests, plans, and the repository wiki |
 | `superpowers` | Git submodule pointing to `obra/superpowers`; its files are maintained in that separate repository |
@@ -44,7 +44,6 @@ The image and version-management relationships are summarized in
 - `.github/workflows/image-build.yaml` — automated image build and publication workflow
 - `.opencode/commands/update-devcontainer.md` — OpenCode version-update workflow instructions
 - `scripts/update-versions.sh` — tool-version discovery and pin updates
-- `scripts/prepare-opencode2-data.sh` — standalone volume-copy preparation
 - `scripts/verify-opencode2.sh` — local v2 image verification
 - `tests/run-bats.sh` — focused source-test wrapper
 - `tests/run-source-tests.sh` — offline host source/unit/mock gate
@@ -61,7 +60,7 @@ The image and version-management relationships are summarized in
 - `tests/test-bats-support.bats` — BATS wiring checks
 - `tests/test-gh-support.bats` — GitHub CLI installation checks
 - `tests/test-file-support.bats` — file-command README contract
-- `tests/test-opencode-support.bats` — updater, image, and volume-copy integration checks
+- `tests/test-opencode-support.bats` — updater, image, and verifier integration checks
 - `tests/test-devcontainer-support.bats` — dedicated devcontainer configuration and lock suite
 - `tests/test_helper/devcontainer-contract.jq` — v2 configuration and lock contract
 - `tests/test_opencode_helpers.py` — Python helper regressions
@@ -72,9 +71,6 @@ The image and version-management relationships are summarized in
 - `tests/test_helper/image-docker.py` — image-check Docker mock
 - `tests/test_helper/image_assertions.py` — image-check semantic assertions
 - `tests/test_helper/workflow_assertions.py` — CI workflow semantic assertions
-- `tests/test_helper/data-copy.bash` — volume-copy fixture setup
-- `tests/test_helper/data-copy-docker.py` — volume-copy Docker mock
-- `tests/test_helper/data_copy_assertions.py` — mocked volume-copy command assertions
 - `docs/requests/additional-tools.md` — example project request record
 - `docs/superpowers/specs/2026-10-15-opencode-v2-devcontainer-design.md` — v2 devcontainer design record
 - `docs/superpowers/plans/2026-10-15-opencode-v2-devcontainer.md` — corresponding implementation plan

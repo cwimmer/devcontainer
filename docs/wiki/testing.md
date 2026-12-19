@@ -16,8 +16,9 @@ Post-start setup automatically verifies or repairs the cache and installs the
 configured Git hooks and their environments.
 
 `make test_source` runs Ruff, all `tests/test_*.py` regressions, and the explicit
-five source BATS suites. The dedicated devcontainer suite checks the config and
-feature lock with jq. Other checks include workflow contracts, fixture-based
+five source BATS suites. The dedicated devcontainer suite checks the config,
+including the OpenCode v2 storage mount, and the feature lock with jq. Other
+checks include workflow contracts, fixture-based
 updater discovery, and mocked Docker orchestration. They do not build/run/pull
 images or access real version APIs.
 Unmocked Docker/curl/wget calls are denied and logged; even swallowed failures
@@ -89,7 +90,7 @@ not establish CI/publication.
 - `tests/test-bats-support.bats` — source/asdf contracts and mocked bats updater
 - `tests/test-gh-support.bats` — source contracts and mocked gh updater
 - `tests/test-file-support.bats` — README contract only
-- `tests/test-opencode-support.bats` — source/update/copy/Make/verifier contracts
+- `tests/test-opencode-support.bats` — source, updater, Make, and verifier contracts
 - `tests/test-devcontainer-support.bats` — standalone configuration and lock scenarios
 - `tests/test_helper/devcontainer-contract.jq` — configuration and lock expectations
 - `tests/test_opencode_helpers.py` — semantic helper regressions

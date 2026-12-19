@@ -84,9 +84,10 @@ The [source runner](../../tests/run-source-tests.sh) and its
 [selection tests](../../tests/test_validation_contracts.py) include the suite.
 Config-only checks were removed from the [OpenCode suite](../../tests/test-opencode-support.bats),
 [Python contracts](../../tests/test_validation_contracts.py), and
-[mixed helper tests](../../tests/test_opencode_helpers.py). The
-[copy helper](../../tests/test_helper/data_copy_assertions.py) now checks only
-copy calls. See the [contributor guide](../../CONTRIBUTING.md#source-testing),
+[mixed helper tests](../../tests/test_opencode_helpers.py). At `8e6b7e1`,
+`tests/test_helper/data_copy_assertions.py` checked only copy calls (see the
+[historical implementation step](../superpowers/plans/2026-12-19-rm-002-devcontainer-contract.md#task-2-remove-the-overlap-and-verify-the-source-boundary)).
+See the [contributor guide](../../CONTRIBUTING.md#source-testing),
 [implementation plan](../superpowers/plans/2026-12-19-rm-002-devcontainer-contract.md),
 and the updated [testing](testing.md), [architecture](architecture.md), and
 [repo map](repo-map.md) pages.
@@ -367,11 +368,9 @@ Record `make test_all` evidence separately from actual CI and publication.
 - `tests/run-source-tests.sh` — current source selection and guards
 - `tests/test-devcontainer-support.bats` — live configuration and lock scenarios
 - `tests/test_helper/devcontainer-contract.jq` — live configuration and lock expectations
-- `tests/test_helper/data_copy_assertions.py` — mocked volume-copy command assertions
 - `tests/test_validation_contracts.py` — source-suite selection
-- `tests/test-opencode-support.bats` — independent mocked copy scenarios
+- `tests/test-opencode-support.bats` — surviving updater, Make, and verifier contracts
 - `tests/test_opencode_helpers.py` — remaining workflow type checks
-- `scripts/prepare-opencode2-data.sh` — retained command slated for retirement
 - `Dockerfile` — existing tools and image setup
 - `.devcontainer/post-start.sh` — startup sequence
 - `.github/workflows/image-build.yaml` — validation and publication order
