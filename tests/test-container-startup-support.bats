@@ -49,7 +49,7 @@ in_fixture() {
     shift
     (
         cd -- "$directory" || exit
-        env -i PATH="$fixture/bin" HOME="$fixture/home" TMPDIR="$fixture/tmp" \
+        "$fixture/bin/env" -i PATH="$fixture/bin" HOME="$fixture/home" TMPDIR="$fixture/tmp" \
             PRE_COMMIT_HOME="$fixture/pre-commit" GIT_CONFIG_GLOBAL=/dev/null \
             GIT_CONFIG_NOSYSTEM=1 GIT_ALLOW_PROTOCOL= \
             STAGE_LOG="$fixture/stages" HOOK_LOG="$fixture/hooks" "$@"
