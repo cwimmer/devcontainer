@@ -15,7 +15,8 @@ jq and existing command-line assertions/source gates.
 
 **Spec:** `docs/superpowers/specs/2026-12-19-github-final-three-updatecli-design.md`
 
-**Execution status:** Implemented and verified; independent final review pending.
+**Execution status:** Implemented, verified and independently reviewed. Awaiting
+owner integration choice; not merged or pushed.
 
 ## Global Constraints
 
@@ -247,7 +248,7 @@ them or change the existing nine-tool table:
   checksum. Inspect complete staged/unstaged diffs; only approved paths may differ.
   Do not change lint configuration to bypass findings.
 
-- [ ] **Step 8: Commit the verified batch.**
+- [x] **Step 8: Commit the verified batch.**
   Stage only the approved paths that actually changed, never `git add .`.
   Run `git diff --cached --check`; inspect staged diff, then commit with normal
   hooks and Conventional Commit:
@@ -257,15 +258,30 @@ them or change the existing nine-tool table:
 
 ## Independent review and handoff
 
-- [ ] Obtain the one independent final whole-branch review against spec, plan,
+- [x] Obtain the one independent final whole-branch review against spec, plan,
   complete branch diff and Review Focus. Address material findings inline with
   RED-to-GREEN evidence and rerun affected/full gates; no per-task review agents.
-- [ ] Record actual verification, protected identities, review findings and limits
+- [x] Record actual verification, protected identities, review findings and limits
   in this plan's ignored execution ledger; update its completed checkboxes.
-- [ ] Hand the owner the branch/commit, measured results and absolute-path
+- Hand the owner the branch/commit, measured results and absolute-path
   `code ...` commands using the actual worktree paths. Await separate integration
   authorization; preserve worktree/evidence and stop before merge, push, live
   upgrade, image build or another migration.
+
+### Verification and review outcome
+
+Implementation commit: `a879d57ec865064562813171c1330b3607d20354`.
+Focused suite: 117 BATS scenarios passed. Full suite: 99 Python tests and
+129 BATS scenarios passed; all configured hooks passed. The independent final
+reviewer found no Critical, Important or Minor issues and independently passed
+the full source suite plus additional both-backup-state failures and
+large-component strict-version checks.
+
+Protected pins, backups, prior manifests, defaults, Bash updater, provisioning,
+Git configuration and installed Updatecli checksum match baseline. Broader API
+schema validation, separate BATS-first cleanup and live discovery/image runtime
+verification remain outside this change; their limits are recorded in the
+execution ledger. No merge, push, live upgrade or image build was performed.
 
 ## Self-review
 
