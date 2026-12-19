@@ -21,6 +21,9 @@ load_bats_helpers
 }
 
 @test "image provides required GNU tools, Python venv, and pinned pre-commit" {
+    run python3 /repo/tests/test_helper/test_environment.py prerequisites
+    assert_success
+
     run bash -c 'set -e
         test "${BASH_VERSINFO[0]}" -ge 4
         make --version | grep -q "GNU Make"
