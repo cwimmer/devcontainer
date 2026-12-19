@@ -128,8 +128,6 @@ make upgrade-asdf             # asdf only, directly through Updatecli
 make upgrade-golang           # Go only, directly through Updatecli
 make upgrade-kubectl          # kubectl only, directly through Updatecli
 make upgrade-nodejs           # Node.js major only, directly through Updatecli
-bash scripts/update-versions.sh --all --check-only
-bash scripts/update-versions.sh --tool opencode2 --version 2.0.29
 ```
 
 `make upgrade` iterates the eighteen individual targets in the explicit
@@ -156,7 +154,7 @@ updatecli pipeline diff --config updatecli.d/terraform.yaml \
 
 `make upgrade-opencode` uses `updatecli.d/opencode.yaml` to select the highest
 canonical stable 1.x version of `opencode-ai` from npm, independent of the
-`latest` tag. Deprecated releases remain eligible, matching the Bash updater.
+`latest` tag. Deprecated releases remain eligible.
 It updates only `ARG OPENCODE_VERSION` in `Dockerfile.OpenCode`, without staging,
 committing, or pushing. Preview without changing files:
 
@@ -197,8 +195,8 @@ updatecli pipeline diff --config updatecli.d/tflint.yaml \
 It preserves a leading `v` and adds no semver or release-flag filter.
 
 `make upgrade-updatecli` and `make upgrade-runner-server` use their matching
-`updatecli.d/<tool>.yaml` manifests and the same GitHub Latest repositories as
-the Bash updater: `updatecli/updatecli` and `ChristopherHX/runner.server`. They
+`updatecli.d/<tool>.yaml` manifests and the GitHub Latest repositories
+`updatecli/updatecli` and `ChristopherHX/runner.server`. They
 retain the stricter existing policy: both `draft` and `prerelease` must be false,
 and `tag_name` must be canonical `vMAJOR.MINOR.PATCH`. They strip `v` and update
 only `ARG UPDATECLI_VERSION` or `ARG RUNNER_SERVER_VERSION` in `Dockerfile`.
@@ -239,38 +237,12 @@ All eighteen individual upgrade targets invoke Updatecli directly. Aggregate
 and individual targets do not stage, commit, push, create backups, or modify
 existing `.backup` files. They only edit pins; success does not run validation.
 
-No Make upgrade route invokes the Bash updater, but the standalone script has not
-been retired. Its `--all`, check-only, explicit-version, backup and failure behavior
-is unchanged. In particular, standalone Bash OpenCode v2 discovery still selects
-the highest stable 2.x version from npm rather than GitHub's latest designation.
-
 Ruff upgrades require coordination: pre-commit autoupdate changes only the Ruff
 hook revision in `.pre-commit-config.yaml`, while source tests use the Ruff pin
 in `tests/requirements.txt`. Update both to the same release, then run
 `make setup_tests`. Fix any Python lint and formatting issues, and verify with
 `make test_source` and `pre-commit run --all-files`. If the drift contract fails,
 coordinate the pins rather than skipping the source-tests hook.
-
-In the Bash updater, OpenCode discovery selects the highest canonical stable
-1.x version for `opencode` and 2.x version for `opencode2`. Explicit OpenCode
-versions must also be canonical stable versions, and the two updates are
-independent. Other tools retain their existing source behavior. Node.js targets only
-`Dockerfile.OpenCode` (v1).
-
-Updatecli and Runner.Server discover stable GitHub releases from
-`updatecli/updatecli` and `ChristopherHX/runner.server`. Explicit versions for
-these tools use `MAJOR.MINOR.PATCH` without a `v` prefix. For example:
-
-```sh
-bash scripts/update-versions.sh --tool updatecli --version 0.126.0 --check-only
-bash scripts/update-versions.sh --tool runner-server --no-backup
-```
-
-Discovery and input-validation failures before mutation leave an individual
-tool's files and backups unchanged, as do check-only and unchanged-version
-operations. Backups use the existing shared Dockerfile backup; aggregate upgrades
-are not transactional and successful tools may replace that backup even if a
-different tool fails.
 
 Runtime image tests select the generated asdf defaults and compare Updatecli's
 reported version with its Dockerfile pin. Runner.Server's upstream dependency
@@ -280,4 +252,6 @@ loopback HTTP startup check. The self-contained 3.14.0 release bundles .NET
 
 When adding a new asdf-managed tool to this repository, update these together:
 `Dockerfile`, the `/usr/local/share/asdf-tool-versions` block in `Dockerfile`,
-`scripts/update-versions.sh`, `Makefile`, `README.md`, and any related smoke tests.
+the matching `updatecli.d/<tool>.yaml` manifest, the individual `upgrade-<tool>`
+Make target, `UPGRADE_TARGETS` in `Makefile`, `README.md`, the maintenance
+instructions here, and related source and smoke tests.

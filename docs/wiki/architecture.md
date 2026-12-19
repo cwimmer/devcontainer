@@ -35,9 +35,8 @@ and stops at the first failure without rolling back earlier edits. Each individu
 target invokes its manifest under `updatecli.d/`, as listed in the
 [contributor guide](../../CONTRIBUTING.md#tool-version-maintenance); aggregate
 discovery uses those same selection policies. No Make upgrade route creates or
-modifies backups. The standalone `scripts/update-versions.sh` remains available,
-including explicit-version and check-only interfaces; Make upgrades no longer
-invoke it.
+modifies backups. Make targets and their native manifests own version upgrades;
+there is no separate Bash updater interface.
 OpenCode v1 and v2 have separate update routes. The base image's asdf version
 file is generated from the same build arguments.
 
@@ -73,7 +72,6 @@ Each multi-platform stage pushes only on `main`.
 - `Dockerfile.OpenCode` — v1-derived image
 - `Dockerfile.OpenCode2` — v2-derived image
 - `Makefile` — image targets and routing for aggregate and individual upgrades
-- `scripts/update-versions.sh` — mapping and update logic for pinned versions
 - `updatecli.d/` — direct individual upgrade manifests
 - `scripts/verify-opencode2.sh` — local v2 metadata and runtime-version check
 - `.devcontainer/devcontainer.json` — v2 recipe and persistent volume selection

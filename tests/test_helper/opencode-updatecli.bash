@@ -1,10 +1,9 @@
 setup_opencode_make() {
     export OPENCODE_REPO="$BATS_TEST_TMPDIR/opencode checkout"
     export OPENCODE_UPDATECLI_ARGS="$BATS_TEST_TMPDIR/opencode-updatecli-arguments"
-    mkdir -p "$OPENCODE_REPO/scripts" "$OPENCODE_REPO/bin"
+    mkdir -p "$OPENCODE_REPO/bin"
     cp "$REPO_ROOT/Makefile" "$OPENCODE_REPO/"
     cp "$REPO_ROOT"/Dockerfile{,.OpenCode,.OpenCode2} "$OPENCODE_REPO/"
-    cp "$REPO_ROOT/scripts/update-versions.sh" "$OPENCODE_REPO/scripts/"
     export PATH="$OPENCODE_REPO/bin:$PATH"
 }
 

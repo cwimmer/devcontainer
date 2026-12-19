@@ -18,9 +18,9 @@ configured Git hooks and their environments.
 `make test_source` runs Ruff, all `tests/test_*.py` regressions, and the explicit
 six source BATS suites. The dedicated devcontainer suite checks the config,
 including the OpenCode v2 storage mount, and the feature lock with jq. Other
-checks include workflow contracts, fixture-based
-updater discovery, and mocked Docker orchestration. They do not build/run/pull
-images or access real version APIs.
+checks include workflow contracts, native Updatecli manifests with local release
+fixtures, sequential aggregate upgrades, and mocked Docker orchestration. They do
+not build/run/pull images or access real version APIs.
 Unmocked Docker/curl/wget calls are denied and logged; even swallowed failures
 fail the outer runner.
 
@@ -90,10 +90,12 @@ not establish CI/publication.
 - `tests/test_container_setup.py` — startup and image recipe regressions
 - `tests/test_helper/common.bash` — portable helper resolution
 - `tests/test_helper/deny-external.sh` — fail-closed external command guard
-- `tests/test-bats-support.bats` — source/asdf contracts and mocked bats updater
-- `tests/test-gh-support.bats` — source contracts and mocked gh updater
+- `tests/test-bats-support.bats` — BATS installation, documentation and Make availability contracts
+- `tests/test-gh-support.bats` — gh installation, documentation and Make availability contracts
 - `tests/test-file-support.bats` — README contract only
-- `tests/test-opencode-support.bats` — source, updater, Make, and verifier contracts
+- `tests/test-opencode-support.bats` — native Updatecli, aggregate Make, source and verifier contracts
+- `tests/test_helper/github-latest-updatecli.bash` — local release fixtures and CLI/fallback sentinels
+- `tests/test_helper/aggregate-updatecli.bash` — sequential aggregate fixtures and retained-edit assertions
 - `tests/test-devcontainer-support.bats` — standalone configuration and lock scenarios
 - `tests/test_helper/devcontainer-contract.jq` — configuration and lock expectations
 - `tests/test_opencode_helpers.py` — semantic helper regressions
