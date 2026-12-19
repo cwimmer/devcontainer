@@ -16,8 +16,8 @@ then update current instructions and source maps in the same bounded change.
 explicitly approved by the owner in conversation on 2026-12-19. That approval
 supersedes the document's original draft label; it does not mean implementation.
 
-**Status:** Implemented; focused/full gates and all six hooks passed.
-Independent final review pending; not merged or pushed.
+**Status:** Implemented and independently reviewed with no findings.
+Focused/full gates and all six hooks passed; not merged or pushed.
 Execution remains inline with one independent final whole-branch review.
 
 ## Global Constraints
@@ -220,13 +220,27 @@ Removed cases (`tests/test-opencode-support.bats` except the first two):
 
 ## Final Review and Handoff
 
-- [ ] Obtain one independent whole-branch review against the approved spec, BASE,
+- [x] Obtain one independent whole-branch review against the approved spec, BASE,
   Review Focus and execution ledger. Review the retained coverage and classified
   references deliberately. No implementer subagents or per-task review rounds.
-- [ ] Fix any Critical/Important findings inline, reproducing each failure before
+- [x] Fix any Critical/Important findings inline, reproducing each failure before
   its fix and rerunning complete gates. Record Minor findings and any scope rulings;
   do not silently expand the cleanup or discard execution evidence.
-- [ ] Record final review/verification outcomes and commit intended documentation
+- [x] Record final review/verification outcomes and commit intended documentation
   updates with a Conventional Commit. Report branch, commits, checks, actual counts,
   verification limits and retained evidence. Wait for integration/cleanup authority;
   do not merge, push, archive or remove the worktree automatically.
+
+### Final review outcome
+
+- Independent review of `6767d0a` found no Critical, Important or Minor issues.
+  No fix pass was needed. The reviewer independently reran the offline source
+  gate: 96 Python tests and 113 BATS scenarios passed; whitespace checks passed.
+- Review limitations accepted under the approved scope: no compatibility check
+  for private standalone-script consumers (owner confirmed none need preservation);
+  no preservation of retired Bash-only policies; no live upstream, image or remote
+  execution; no unrelated RM-004 modernization. An undisclosed private caller or
+  legacy-policy dependency could break; live compatibility remains unverified;
+  RM-004 work is not delivered by this cleanup.
+- Implementation remains on `feat/retire-bash-updater`, not merged or pushed.
+  Execution evidence and caches remain in its worktree pending owner disposition.
