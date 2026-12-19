@@ -9,9 +9,10 @@ confidence: high
 
 ## BATS-first refactoring program
 
-**Next eligible project: [RM-006 — Protect the remote update sequence](#rm-006).**
-It is planned and has no delivery prerequisite. [RM-004](#rm-004) delivered
-commit protection scenarios and [RM-005](#rm-005) delivered startup coverage.
+**Next eligible project: [RM-007 — Simplify image command assertions](#rm-007).**
+It is planned and has no delivery prerequisite. It is the first image-build
+project and precedes [RM-008](#rm-008)'s Docker stub replacement.
+[RM-004](#rm-004)–[RM-006](#rm-006) delivered the developer workflow checks.
 The migration workstream is complete:
 [RM-002](#rm-002) separated the devcontainer checks, and [RM-003](#rm-003)
 retired the copy command and its fixtures.
@@ -20,8 +21,8 @@ RM-001 tracks the outcome; it is not a change request to implement in one go.
 | Workstream | Projects in suggested order | Readiness |
 | --- | --- | --- |
 | Retire migration | [Storage](#rm-002) → [Remove copy command](#rm-003) | Both delivered |
-| Developer workflow | [Hooks](#rm-004), [Startup](#rm-005), [Remote updates](#rm-006) | Hooks and startup delivered; remote updates eligible |
-| Image builds | [Build ordering](#rm-007) → [Docker stub](#rm-008) → [Full validation](#rm-009) | Now |
+| Developer workflow | [Hooks](#rm-004), [Startup](#rm-005), [Remote updates](#rm-006) | All delivered |
+| Image builds | [Command assertions](#rm-007) → [Docker stub](#rm-008) → [Full validation](#rm-009) | RM-007 eligible |
 | Image runtime | [Package identity](#rm-010) → [Server readiness](#rm-011) | Now |
 | CI policy | [Source gate](#rm-012) → [Publication](#rm-013) | Now |
 | Setup | [BATS setup](#rm-014), [Runner behavior](#rm-015) | Independently |
@@ -223,15 +224,42 @@ and publication were not verified.
 
 **Kind:** feature
 
-**Status:** planned
+**Status:** delivered
 
-**Intent:** TODO: Exercise the remote driver with logged command stubs in BATS.
+**Intent:** Exercise the remote driver with logged command stubs in BATS.
 Fold pin-only expectations into the existing Make routing tests.
 
 **Basis:** [RM-001](#rm-001), 2026-12-18. Editing pins and validating them are separate operations.
+The owner approved the [design](../superpowers/specs/2026-12-19-rm-006-remote-update-design.md)
+and [plan](../superpowers/plans/2026-12-19-rm-006-remote-update.md) on 2026-12-19.
 
 **Finish:** Direct upgrades only edit pins; the remote driver refreshes hooks,
 stages the intended files and validates unchanged pins. Failures stop later work.
+
+**Delivery:** Verified on local `main` on 2026-12-19 at `cc777e0`, including
+Make routing commit `42c4801`. The [OpenCode suite](../../tests/test-opencode-support.bats)
+guards aggregate and all eighteen individual upgrade routes on success and
+failure; native Updatecli checks still verify pin edits. The
+[remote-update BATS suite](../../tests/test-remote-update-support.bats) replaced
+`RemoteUpdateTests` in the [Python contracts](../../tests/test_validation_contracts.py).
+The new suite checks the unchanged path and all seven failure points, including
+the exact arguments, checkout root, and propagated exit status. Both the
+[source runner](../../tests/run-source-tests.sh) and the Python selection check
+include it. See the [contributor guide](../../CONTRIBUTING.md#source-testing),
+[testing](testing.md), [repo map](repo-map.md), [architecture](architecture.md),
+and [operations](operations.md) for the updated source coverage.
+
+Before removing overlap, disposable Makefile changes triggered the guards for
+staging after failed upgrades and for forbidden calls in both individual routing
+groups. The replacement rejected disposable drivers that skipped `test_all` on
+an empty diff, collapsed staging arguments, or ran from the wrong directory.
+The original driver passed with poisoned host Make/Git commands and an unchanged
+foreign index sentinel. Independent review reproduced the probes.
+
+From a clean archive of the integrated commit, both focused suites passed via
+`bash tests/run-bats.sh` (98 cases), and `make test_source` passed Ruff, 83 Python
+tests, and 126 BATS cases. The stubbed `test_all` proves invocation only. No live
+update, image build, remote CI run, or publication was verified for this change.
 
 ### RM-007
 
@@ -439,6 +467,8 @@ Record `make test_all` evidence separately from actual CI and publication.
 - `docs/superpowers/plans/2026-12-19-rm-004-commit-protection.md` — commit scenarios and verification steps
 - `docs/superpowers/specs/2026-12-19-rm-005-container-startup-design.md` — approved startup coverage and dispositions
 - `docs/superpowers/plans/2026-12-19-rm-005-container-startup.md` — startup scenarios, image checks, and delivery gate
+- `docs/superpowers/specs/2026-12-19-rm-006-remote-update-design.md` — approved remote update scope and test dispositions
+- `docs/superpowers/plans/2026-12-19-rm-006-remote-update.md` — offline probes, suite migration, and delivery gate
 - `CONTRIBUTING.md` — focused validation command
 - `tests/run-source-tests.sh` — current source selection and guards
 - `tests/test-devcontainer-support.bats` — live configuration and lock scenarios
@@ -448,6 +478,8 @@ Record `make test_all` evidence separately from actual CI and publication.
 - `tests/test-container-startup-support.bats` — startup stages and isolated checkout scenarios
 - `tests/runtime/test-base-runtime.bats` — built-base startup prerequisite and cache checks
 - `tests/test-opencode-support.bats` — surviving updater, Make, and verifier contracts
+- `tests/test-remote-update-support.bats` — exact remote sequence and failure propagation
+- `scripts/update-devcontainer.sh` — remote update orchestration under test
 - `tests/test_opencode_helpers.py` — remaining workflow type checks
 - `Dockerfile` — existing tools and image setup
 - `.devcontainer/post-start.sh` — startup sequence
@@ -456,5 +488,5 @@ Record `make test_all` evidence separately from actual CI and publication.
 ## Confidence / gaps
 
 - Solid: the owner selected this direction on 2026-12-18.
-- Verified: RM-002 through RM-005 are delivered on local `main`; see their Delivery records.
+- Verified: RM-002 through RM-006 are delivered on local `main`; see their Delivery records.
 - Uncertain: remaining program implementation and image verification are pending.
