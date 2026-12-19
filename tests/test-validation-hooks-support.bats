@@ -3,15 +3,28 @@
 load 'test_helper/common'
 load_bats_helpers
 
+fixture_tool_path() {
+    local executable
+    if ! executable=$(type -P "$1"); then
+        fail "$1 is required for the hook fixture"
+        return 1
+    fi
+    # Keep symlink paths intact, but anchor relative PATH entries before cd.
+    if [[ "$executable" != /* ]]; then
+        executable="$PWD/$executable"
+    fi
+    printf '%s\n' "$executable"
+}
+
 setup() {
     local tool executable
     fixture="$BATS_TEST_TMPDIR/hook fixture"
     mkdir -p -- "$fixture"/{bin,home,tmp,repo}
     for tool in bash dirname git jq pre-commit; do
-        executable=$(type -P "$tool") || fail "$tool is required for the hook fixture"
+        executable=$(fixture_tool_path "$tool")
         ln -s -- "$executable" "$fixture/bin/$tool"
     done
-    real_make=$(type -P make) || fail 'make is required for the hook fixture'
+    real_make=$(fixture_tool_path make)
     cd -- "$fixture/repo" || return
     copy_source_hook > .pre-commit-config.yaml
 
