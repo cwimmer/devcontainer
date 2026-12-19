@@ -1,7 +1,7 @@
 # asdf, Updatecli and Runner.Server: direct Updatecli migration
 
-**Status:** Proposed design. The owner approved this three-target scope;
-implementation awaits approval of this document and review of its plan.
+**Status:** Approved by the owner on 2026-12-19. Implementation awaits review of
+the [implementation plan](../plans/2026-12-19-github-final-three-updatecli.md).
 
 ## Intent and boundaries
 
@@ -181,10 +181,10 @@ per-task agent reviews. Do not run live upgrades against owner pins as tests.
 
 ## Approval boundary
 
-TODO: After design approval, write the implementation plan and wait for its review.
-Use an isolated implementation worktree and the already selected inline execution.
-This scope approval does not authorize implementation from an unapproved design,
-merging this new batch, pushing, image builds, or migrating the remaining sources.
+Follow the [implementation plan](../plans/2026-12-19-github-final-three-updatecli.md)
+after its review. Use an isolated implementation worktree and the already selected
+inline execution. Merging this new batch, pushing, image builds, or migrating the
+remaining sources require separate authorization.
 
 ## Wiki context used
 
