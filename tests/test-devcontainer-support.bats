@@ -11,7 +11,15 @@ setup() {
 }
 
 check_devcontainer() {
-    jq -ne --slurpfile config "$1" --slurpfile lock "$2" \
+    local file
+    # jq replaces invalid UTF-8 bytes when it reads a file as text.
+    for file in "$1" "$2"; do
+        if ! cmp -s -- "$file" <(jq -Rsj . "$file"); then
+            printf '%s: expected readable UTF-8 JSON\n' "$file" >&2
+            return 1
+        fi
+    done
+    jq -ne --rawfile config "$1" --rawfile lock "$2" \
         -f "$REPO_ROOT/tests/test_helper/devcontainer-contract.jq"
 }
 
@@ -36,7 +44,9 @@ reject_fixture() {
 }
 
 @test "devcontainer accepts unrelated keys" {
-    jq -e '.remoteUser = "root"' "$config" > "$fixture/devcontainer.json"
+    jq -e '.remoteUser = "root" | .unrelated = [true, false, null, "01, \"+1\" �"]' \
+        "$config" > "$fixture/devcontainer.json"
+    sed -i '$s/^}/,"rate":-0.5e+2}/' "$fixture/devcontainer.json"
     jq -e '.unrelated = true' "$lock" > "$fixture/devcontainer-lock.json"
     run check_devcontainer "$fixture/devcontainer.json" "$fixture/devcontainer-lock.json"
     assert_success
@@ -81,6 +91,7 @@ reject_fixture() {
 }
 
 @test "devcontainer rejects invalid input" {
+    local numeral
     reject_mutation "$config" '[]' devcontainer.json
     reject_mutation "$lock" '[]' devcontainer-lock.json
     reject_mutation "$config" '.build = []' build
@@ -93,4 +104,14 @@ reject_fixture() {
     cp "$config" "$fixture/"
     printf '%s\n' '{}' >> "$fixture/devcontainer.json"
     reject_fixture devcontainer.json
+    for numeral in 01 +1 1. .1; do
+        echo "# reject non-JSON numeral: $numeral" >&3
+        sed '$s/^}/,"unrelated":'"$numeral"'}/' "$config" > "$fixture/devcontainer.json"
+        reject_fixture devcontainer.json
+    done
+
+    sed '$d' "$lock" > "$fixture/devcontainer-lock.json"
+    printf ',"unrelated":"\377"}\n' >> "$fixture/devcontainer-lock.json"
+    cp "$config" "$fixture/"
+    reject_fixture devcontainer-lock.json
 }

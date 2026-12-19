@@ -4,9 +4,18 @@ def require(condition; $field; $expected):
 def object_at($field):
   require(type == "object"; $field; "an object");
 
+def json_scalars:
+  # jq accepts non-JSON numerals such as 01 and +1. Mask quoted strings
+  # before checking unquoted tokens; fromjson still validates the structure.
+  gsub("\"(?:[^\"\\\\]|\\\\.)*\""; "\"\"")
+  | all(scan("[^{}\\[\\]:, \t\r\n]+");
+        test("^(?:\"\"|true|false|null|-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)$"));
+
 def document($file):
-  require(length == 1; $file; "exactly one JSON document")
-  | .[0] | object_at($file);
+  . as $raw
+  | (try fromjson catch error("\($file): invalid JSON: \(.)"))
+  | object_at($file)
+  | require($raw | json_scalars; $file; "valid JSON literals and numbers");
 
 def expect(actual; $field; $expected):
   require(actual == $expected; $field; ($expected | tojson));
