@@ -1,7 +1,8 @@
 # Go, kubectl and Node.js: finish individual Updatecli routes
 
-**Status:** Draft for owner review. Specification only; implementation is not
-authorized by this document.
+**Status:** Approved by the owner on 2026-12-19. Specification only;
+implementation awaits review of the
+[implementation plan](../plans/2026-12-19-final-individual-updatecli.md).
 
 ## Intent and boundaries
 
