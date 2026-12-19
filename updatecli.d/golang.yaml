@@ -1,0 +1,20 @@
+---
+name: Upgrade golang
+
+sources:
+  version:
+    kind: file
+    spec:
+      file: https://go.dev/VERSION?m=text
+      line: 1
+    transformers:
+      - trimprefix: go
+
+targets:
+  golang:
+    kind: file
+    sourceid: version
+    spec:
+      file: Dockerfile
+      matchpattern: '(?m)^ARG GOLANG_VERSION=.*$'
+      replacepattern: 'ARG GOLANG_VERSION={{ source "version" }}'

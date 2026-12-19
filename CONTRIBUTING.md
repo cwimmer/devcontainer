@@ -122,6 +122,9 @@ make upgrade-opencode2        # OpenCode v2 only, directly through Updatecli
 make upgrade-updatecli        # Updatecli pin only, directly through Updatecli
 make upgrade-runner-server    # Runner.Server only, directly through Updatecli
 make upgrade-asdf             # asdf only, directly through Updatecli
+make upgrade-golang           # Go only, directly through Updatecli
+make upgrade-kubectl          # kubectl only, directly through Updatecli
+make upgrade-nodejs           # Node.js major only, directly through Updatecli
 bash scripts/update-versions.sh --all --check-only
 bash scripts/update-versions.sh --tool opencode2 --version 2.0.29
 ```
@@ -199,16 +202,37 @@ updatecli pipeline diff --config updatecli.d/updatecli.yaml \
 ```
 
 These three targets also use tokenless public REST, subject to GitHub rate limits,
-without history searching or fallback. Together with the nine tools above and
-Terraform, OpenCode v1 and OpenCode v2, they are the fifteen direct Updatecli
-routes. None stages, commits, pushes, creates backups, or modifies existing
-`.backup` files. These targets only edit pins; success does not run validation.
+without history searching or fallback.
 
-`make upgrade` and the individual `upgrade-golang`, `upgrade-kubectl`, and
-`upgrade-nodejs` targets still use the existing Bash updater. In particular,
-aggregate OpenCode v2 discovery still selects the highest stable 2.x version from
-npm, rather than GitHub's latest designation, until separately migrated. The Bash
-script's explicit-version interface is unchanged.
+The final three individual routes use these tokenless sources through their
+matching `updatecli.d/<tool>.yaml` manifests:
+
+| Target | Source policy | Pin |
+| --- | --- | --- |
+| `upgrade-golang` | First line of `https://go.dev/VERSION?m=text`, removing one initial `go`; ignore subsequent build-time metadata. | `GOLANG_VERSION` in `Dockerfile` |
+| `upgrade-kubectl` | `https://dl.k8s.io/release/stable.txt`, following redirects and removing a terminal newline and one initial `v`. | `KUBECTL_VERSION` in `Dockerfile` |
+| `upgrade-nodejs` | First entry's `version` at `https://nodejs.org/dist/index.json`; extract only its major digits. | `NODE_MAJOR` in `Dockerfile.OpenCode` |
+
+Go and kubectl accept unprefixed values and impose no new semver or major filter.
+Node.js follows the first index entry, not latest LTS or highest semver; it
+preserves major digits textually, including leading zeroes, and adds no
+stable-release filter. Malformed Node versions fail native extraction rather
+than passing through as an invalid pin. Source/transport failures fail the command
+without writes. Preview Node's major update without changing files:
+
+```sh
+updatecli pipeline diff --config updatecli.d/nodejs.yaml \
+    --disable-changelog --disable-version-check
+```
+
+All eighteen individual upgrade targets now invoke Updatecli directly. None
+stages, commits, pushes, creates backups, or modifies existing `.backup` files.
+They only edit pins; success does not run validation.
+
+Aggregate `make upgrade` is the only Bash-backed Make upgrade route; the Bash
+updater has not been retired. Aggregate OpenCode v2 discovery still selects the
+highest stable 2.x version from npm, rather than GitHub's latest designation.
+The Bash script's explicit-version interface is unchanged.
 
 Ruff upgrades require coordination: pre-commit autoupdate changes only the Ruff
 hook revision in `.pre-commit-config.yaml`, while source tests use the Ruff pin

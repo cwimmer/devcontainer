@@ -14,7 +14,7 @@ files. Extend the current BATS suite using small Bash/socat HTTP fixtures.
 
 **Spec:** `docs/superpowers/specs/2026-12-19-final-individual-updatecli-design.md`
 
-**Execution status:** TODO: Implement after owner review of this plan.
+**Execution status:** Implemented and verified; independent final review pending.
 
 ## Global Constraints
 
@@ -140,7 +140,7 @@ to the already registered OpenCode suite; no new suite/runner/provisioning chang
   failure and unchanged tree; run the fixture Make target, assert failure and
   unchanged tree again. Use the selected tool from `GITHUB_LATEST_TOOL`.
 
-- [ ] **Step 1: Establish isolation and baseline.**
+- [x] **Step 1: Establish isolation and baseline.**
   Use `using-git-worktrees` at execution time, branching from current reviewed
   main. Record HEAD/index/local Git config, owner pins/backups, all fifteen
   existing manifests, updater, `.tool-versions`, installer/provisioning and hook
@@ -150,7 +150,7 @@ to the already registered OpenCode suite; no new suite/runner/provisioning chang
   to repair shim resolution; new worktrees may materialize `.tool-versions`.
   Run `make test_source`, require exit 0 and record actual counts.
 
-- [ ] **Step 2: Write and observe RED Make contracts.**
+- [x] **Step 2: Write and observe RED Make contracts.**
   Add the literal cases helper and load it after the existing GitHub helper.
   Add three named tests iterating all three literal rows:
   `final individual Make uses exact direct CLI arguments` (exact argv from the
@@ -167,7 +167,7 @@ to the already registered OpenCode suite; no new suite/runner/provisioning chang
   Run `bash tests/run-bats.sh tests/test-opencode-support.bats`; record expected
   failures at the old three Bash routes before adding production changes.
 
-- [ ] **Step 3: Write and observe RED real-CLI profile tests.**
+- [x] **Step 3: Write and observe RED real-CLI profile tests.**
   Implement the native fixture/handler interfaces above and add
   `stop_final_release_fixture` to the suite teardown alongside `stop_npm_fixture`.
   Add these tests, printing tool/case/backup diagnostics:
@@ -206,13 +206,13 @@ to the already registered OpenCode suite; no new suite/runner/provisioning chang
   native cases must retain their existing coverage. Never mask a failed assertion
   with a later successful loop iteration.
 
-- [ ] **Step 4: Implement native sources, targets and direct recipes.**
+- [x] **Step 4: Implement native sources, targets and direct recipes.**
   Create the three manifests with `name: Upgrade <tool>`, source ID `version`:
   - Go `kind: file`, exact URL, `line: 1`, transformer `trimprefix: go`.
   - kubectl `kind: file`, exact URL, sequential transformers
     `trimsuffix: "\n"` then `trimprefix: v`. This removes a normal terminal LF
     without broad TrimSpace or a first-line selector that hides extra content.
-  - Node `kind: json`, exact URL, `engine: dasel/v3`, `key: '[0].version'`;
+  - Node `kind: json`, exact URL, `engine: dasel/v3`, `key: '$this[0].version'`;
     transformer `findsubmatch: {pattern: '^v([0-9]+)\.', captureindex: 1}`,
     then `trimprefix: v`. That last transformer is an intentional empty-result
     guard (no-op on major digits), following existing find/guard practice.
@@ -229,15 +229,21 @@ to the already registered OpenCode suite; no new suite/runner/provisioning chang
   record it, and rerun all profile cases. If the behavior itself is unsupported,
   stop and report; no wrapper or relaxed acceptance.
 
-- [ ] **Step 5: Prove tests catch policy and targeting mistakes.**
+- [x] **Step 5: Prove tests catch policy and targeting mistakes.**
   In disposable copies only, independently mutate Go to `line: 2`, Node's selector
-  to `[1].version` (the higher/LTS entry), remove Node's major transformer chain,
+  to `$this[1].version` (the higher/LTS entry), remove Node's major transformer chain,
   change Node's target file to `Dockerfile` containing its decoy, change a target
   match to its `_EXTRA` ARG, and remove kubectl's newline transformer. Each must
   fail the corresponding named profile/tree test. Restore each copy, retain
   failure logs, and rerun unmodified focused BATS GREEN. No owner pin changes.
 
-- [ ] **Step 6: Update contributor maintenance guidance.**
+  Measured adjustment: removing kubectl's suffix transformer is equivalent for
+  the endpoint-shaped fixtures because the native target rendering also omits
+  the terminal LF. The approved explicit transformer remains. Do not add an
+  internal-text assertion just to kill an equivalent mutation; full-tree
+  with/without-newline behavior is tested. Native debug evidence is retained.
+
+- [x] **Step 6: Update contributor maintenance guidance.**
   Explain eighteen direct individual routes and aggregate as the sole Bash Make
   upgrade route. Document the exact three discovery/output rules, Node current
   versus LTS and major-only behavior, Go metadata exclusion, tokenless sources,
@@ -246,7 +252,7 @@ to the already registered OpenCode suite; no new suite/runner/provisioning chang
   Preserve Bash explicit-version instructions and aggregate/individual OpenCode
   v2 policy difference. Do not describe Bash retirement as delivered.
 
-- [ ] **Step 7: Verify full gates and protected identities.**
+- [x] **Step 7: Verify full gates and protected identities.**
   Run `make test_source` and `env -u SKIP pre-commit run --all-files`; require exit
   0 and record measured counts/logs. Use 900000ms shell timeouts. Explicitly check
   new untracked files before staging with
@@ -257,7 +263,7 @@ to the already registered OpenCode suite; no new suite/runner/provisioning chang
   checking `.tool-versions` across differently materialized checkouts. Inspect
   complete staged/unstaged diffs; no owner edits or out-of-scope paths included.
 
-- [ ] **Step 8: Commit the verified batch.**
+- [x] **Step 8: Commit the verified batch.**
   Stage only authored approved paths, never `git add .`. Run
   `git diff --cached --check`, inspect the staged diff, and commit with normal
   hooks: `feat(maintenance): migrate final individual upgrades to Updatecli`.

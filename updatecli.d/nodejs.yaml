@@ -1,0 +1,25 @@
+---
+name: Upgrade nodejs
+
+sources:
+  version:
+    kind: json
+    spec:
+      file: https://nodejs.org/dist/index.json
+      engine: dasel/v3
+      key: '$this[0].version'
+    transformers:
+      - findsubmatch:
+          pattern: '^v([0-9]+)\.'
+          captureindex: 1
+      # Reject an empty extraction; this is a no-op on major digits.
+      - trimprefix: v
+
+targets:
+  nodejs:
+    kind: file
+    sourceid: version
+    spec:
+      file: Dockerfile.OpenCode
+      matchpattern: '(?m)^ARG NODE_MAJOR=.*$'
+      replacepattern: 'ARG NODE_MAJOR={{ source "version" }}'
