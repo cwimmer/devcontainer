@@ -49,11 +49,11 @@ The image and version-management relationships are summarized in
 - `tests/run-bats.sh` — focused source-test wrapper
 - `tests/run-source-tests.sh` — offline host source/unit/mock gate
 - `tests/run-image-tests.sh` — built-base-image runtime BATS entry point
-- `tests/runtime/test-base-runtime.bats` — actual file-command runtime checks
+- `tests/runtime/test-base-runtime.bats` — startup prerequisites, seeded dependencies, and installed-tool checks
 - `tests/test_helper/runner_server_runtime.py` — Runner.Server release identity and bounded startup checks
 - `tests/test_runner_server_runtime.py` — runtime-helper offline regressions
 - `tests/test_helper/test_environment.py` — pinned test setup and reusable cache
-- `tests/test_container_setup.py` — startup and image setup regressions
+- `tests/test-container-startup-support.bats` — disposable-checkout startup scenarios
 - `tests/test_validation_contracts.py` — source runner, full validation, and remote driver contracts
 - `tests/test_validation_environment.py` — dependency setup/cache regressions
 - `tests/test-validation-hooks-support.bats` — staged-change and commit-gate scenarios using real Git and pre-commit

@@ -415,6 +415,8 @@ Record `make test_all` evidence separately from actual CI and publication.
 - `tests/test_helper/devcontainer-contract.jq` — live configuration and lock expectations
 - `tests/test_validation_contracts.py` — source-suite selection
 - `tests/test-validation-hooks-support.bats` — disposable-repository commit protection
+- `tests/test-container-startup-support.bats` — startup stages and isolated checkout scenarios
+- `tests/runtime/test-base-runtime.bats` — built-base startup prerequisite and cache checks
 - `tests/test-opencode-support.bats` — surviving updater, Make, and verifier contracts
 - `tests/test_opencode_helpers.py` — remaining workflow type checks
 - `Dockerfile` — existing tools and image setup

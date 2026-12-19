@@ -1,0 +1,222 @@
+#!/usr/bin/env bats
+
+load 'test_helper/common'
+load_bats_helpers
+
+setup() {
+    local tool executable
+    fixture="$BATS_TEST_TMPDIR/startup fixture"
+    repo="$fixture/work space"
+    outside="$fixture/outside"
+    mkdir -p -- "$fixture"/{bin,home,tmp} "$outside" "$repo"
+
+    for tool in bash dirname env git pre-commit; do
+        if ! executable=$(type -P "$tool"); then
+            fail "$tool is required for the startup fixture"
+            return 1
+        fi
+        # Anchor relative PATH entries without resolving venv symlinks.
+        if [[ "$executable" != /* ]]; then
+            executable="$PWD/$executable"
+        fi
+        ln -s -- "$executable" "$fixture/bin/$tool"
+    done
+    mv -- "$fixture/bin/pre-commit" "$fixture/bin/real-pre-commit"
+
+    cat > "$fixture/bin/startup-command" <<'BASH'
+#!/usr/bin/env bash
+set -e
+command_name=${0##*/}
+printf '%s\0' "$PWD" "$command_name" "$#" "$@" >> "$STAGE_LOG"
+if [[ "$command_name" == "${FAIL_COMMAND:-}" ]]; then
+    exit "$FAIL_STATUS"
+fi
+if [[ "$command_name" == pre-commit ]]; then
+    exec real-pre-commit "$@"
+fi
+BASH
+    chmod +x -- "$fixture/bin/startup-command"
+    for tool in python3 make pre-commit; do
+        ln -s startup-command "$fixture/bin/$tool"
+    done
+
+    install_fixture_files "$repo"
+    init_repo "$repo"
+}
+
+in_fixture() {
+    local directory=$1
+    shift
+    (
+        cd -- "$directory" || exit
+        env -i PATH="$fixture/bin" HOME="$fixture/home" TMPDIR="$fixture/tmp" \
+            PRE_COMMIT_HOME="$fixture/pre-commit" GIT_CONFIG_GLOBAL=/dev/null \
+            GIT_CONFIG_NOSYSTEM=1 GIT_ALLOW_PROTOCOL= \
+            STAGE_LOG="$fixture/stages" HOOK_LOG="$fixture/hooks" "$@"
+    )
+}
+
+init_repo() {
+    in_fixture "$1" git init -q --template=
+    in_fixture "$1" git config --local user.name 'Startup tests'
+    in_fixture "$1" git config --local user.email 'startup@example.invalid'
+}
+
+install_fixture_files() {
+    local workspace=$1
+    mkdir -p -- "$workspace/.devcontainer"
+    cp -- "$REPO_ROOT/.devcontainer/post-start.sh" "$workspace/.devcontainer/"
+    cat > "$workspace/.pre-commit-config.yaml" <<'YAML'
+repos:
+  - repo: local
+    hooks:
+      - id: fixture-check
+        name: Fixture check
+        entry: bash check-fixture.bash
+        language: system
+        always_run: true
+        pass_filenames: false
+YAML
+    cat > "$workspace/check-fixture.bash" <<'BASH'
+printf '%s\n' installed >> "$HOOK_LOG"
+BASH
+}
+
+write_legacy_hook() {
+    mkdir -p -- "${1%/*}"
+    cat > "$1" <<'SH'
+#!/bin/sh
+printf '%s\n' legacy >> "$HOOK_LOG"
+SH
+    chmod +x -- "$1"
+}
+
+startup() {
+    local workspace=$1
+    shift
+    in_fixture "$outside" env "$@" bash "$workspace/.devcontainer/post-start.sh"
+}
+
+assert_stages() {
+    local workspace=$1 count=$2
+    {
+        printf '%s\0' "$workspace" python3 2 tests/test_helper/test_environment.py prerequisites
+        if (( count >= 2 )); then
+            printf '%s\0' "$workspace" make 1 setup_tests
+        fi
+        if (( count >= 3 )); then
+            printf '%s\0' "$workspace" pre-commit 2 install --install-hooks
+        fi
+    } > "$fixture/expected-stages"
+    if ! cmp -s -- "$fixture/expected-stages" "$fixture/stages"; then
+        echo 'Expected stage records (directory, executable, argument count, arguments):'
+        tr '\0' '\n' < "$fixture/expected-stages"
+        if [[ -f "$fixture/stages" ]]; then
+            echo 'Actual stage records:'
+            tr '\0' '\n' < "$fixture/stages"
+        fi
+        fail 'startup ran different commands, or ran them in a different checkout'
+    fi
+}
+
+assert_stage_failure() {
+    local expected_status=$1 stage=$2
+    assert_failure "$expected_status"
+    assert_line "Development container setup failed: $stage (exit $expected_status)"
+    refute_output --partial 'Development container setup complete.'
+}
+
+@test "repeated startup runs in the spaced checkout and preserves both hooks" {
+    write_legacy_hook "$repo/.git/hooks/pre-commit"
+
+    run startup "$repo"
+    assert_success
+    assert_line 'Development container setup complete.'
+    assert_stages "$repo" 3
+    rm -- "$fixture/stages"
+
+    run startup "$repo"
+    assert_success
+    assert_line 'Development container setup complete.'
+    assert_stages "$repo" 3
+
+    in_fixture "$repo" git add -- .pre-commit-config.yaml check-fixture.bash
+    run in_fixture "$repo" git commit -qm fixture
+    assert_success
+    run sort -- "$fixture/hooks"
+    assert_success
+    assert_output $'installed\nlegacy'
+}
+
+@test "prerequisites failure stops startup" {
+    run startup "$repo" FAIL_COMMAND=python3 FAIL_STATUS=41
+
+    assert_stage_failure 41 'image prerequisites; rebuild with the updated published base'
+    assert_stages "$repo" 1
+}
+
+@test "dependency setup failure stops startup" {
+    run startup "$repo" FAIL_COMMAND=make FAIL_STATUS=42
+
+    assert_stage_failure 42 'test dependencies'
+    assert_stages "$repo" 2
+}
+
+@test "hook installation failure stops startup" {
+    run startup "$repo" FAIL_COMMAND=pre-commit FAIL_STATUS=43
+
+    assert_stage_failure 43 'Git hooks'
+    assert_stages "$repo" 3
+}
+
+@test "conflicting hooksPath blocks installation" {
+    local hook="$repo/custom-hooks/pre-commit"
+    write_legacy_hook "$hook"
+    cp -- "$hook" "$fixture/hook-before"
+    in_fixture "$repo" git config --local core.hooksPath custom-hooks
+
+    run startup "$repo"
+
+    assert_stage_failure 1 'Git hooks'
+    assert_output --partial 'core.hooksPath'
+    assert_stages "$repo" 3
+    assert_equal "$(in_fixture "$repo" git config --local core.hooksPath)" custom-hooks
+    cmp -- "$fixture/hook-before" "$hook"
+    [[ -x "$hook" && ! -e "$hook.legacy" ]]
+    [[ ! -e "$repo/.git/hooks/pre-commit" && ! -e "$repo/.git/hooks/pre-commit.legacy" ]]
+}
+
+@test "inherited Git state cannot redirect installation" {
+    local foreign="$fixture/other repo"
+    mkdir -- "$foreign"
+    init_repo "$foreign"
+    write_legacy_hook "$foreign/.git/hooks/pre-commit"
+    cp -- "$foreign/.git/hooks/pre-commit" "$fixture/hook-before"
+    printf '%s\n' sentinel > "$foreign/staged"
+    in_fixture "$foreign" git add -- staged
+    cp -- "$foreign/.git/index" "$fixture/index-before"
+
+    run startup "$repo" GIT_DIR="$foreign/.git" GIT_WORK_TREE="$foreign" \
+        GIT_INDEX_FILE="$foreign/.git/index"
+
+    assert_success
+    [[ -x "$repo/.git/hooks/pre-commit" ]]
+    cmp -- "$fixture/hook-before" "$foreign/.git/hooks/pre-commit"
+    cmp -- "$fixture/index-before" "$foreign/.git/index"
+    [[ -x "$foreign/.git/hooks/pre-commit" && ! -e "$foreign/.git/hooks/pre-commit.legacy" ]]
+}
+
+@test "nested workspace cannot install into its parent" {
+    local child="$repo/nested workspace" hook="$repo/.git/hooks/pre-commit"
+    install_fixture_files "$child"
+    write_legacy_hook "$hook"
+    cp -- "$hook" "$fixture/hook-before"
+
+    run startup "$child"
+
+    assert_stages "$child" 1
+    assert_stage_failure 1 'Git checkout root'
+    assert_line 'Expected the workspace itself to be the Git checkout root.'
+    cmp -- "$fixture/hook-before" "$hook"
+    [[ -x "$hook" && ! -e "$hook.legacy" ]]
+}
