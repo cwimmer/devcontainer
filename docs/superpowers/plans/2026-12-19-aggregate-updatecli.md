@@ -14,7 +14,8 @@ individual target remains the authority for its Updatecli selection policy.
 **Spec:** The complete Makefile change shown in the conversation and explicitly
 approved by the owner; no separate design document is needed for that shown change.
 
-**Status:** Implemented and verified; independent whole-branch review pending.
+**Status:** Implemented, verified and independently reviewed with no findings.
+Not merged or pushed; integration awaits the owner's choice.
 
 ## Global Constraints
 
@@ -77,7 +78,7 @@ The Bash fixture exposes setup and assertion helpers only to the BATS suite.
   `bash tests/run-source-tests.sh` and `pre-commit run --all-files`, using
   900000 ms timeouts. Require exit zero. Check `git diff --check` and confirm
   pins, backups, manifests and the standalone Bash updater are unchanged.
-- [ ] **Step 5: Review and commit.** Obtain one independent whole-branch review;
+- [x] **Step 5: Review and commit.** Obtain one independent whole-branch review;
   fix findings test-first and rerun affected gates. Record measured results here.
   Commit only intended paths with
   `feat(upgrade): run individual Updatecli targets sequentially`.
@@ -93,4 +94,10 @@ The Bash fixture exposes setup and assertion helpers only to the BATS suite.
   loop with parallel prerequisites.
 - Removed one obsolete Python aggregate test rather than add Python; standalone
   Bash tests remain. No owner pins, backups, manifests or Bash updater changed.
-- Independent review and integration status will be recorded after review.
+- Independent whole-branch review of `e5e6744` found no Critical, Important or
+  Minor issues and independently passed 96 Python tests and 138 BATS scenarios.
+  The final inline source gate also passed those counts.
+- Live upstream discovery, real-pin upgrades and image builds were not exercised.
+  Current upstream availability and runtime behavior remain unverified.
+- Implementation committed as `e5e6744` on `feat/aggregate-updatecli`; not merged
+  or pushed. Ignored execution evidence and caches are retained in the worktree.
