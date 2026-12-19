@@ -433,12 +433,7 @@ sys.exit(int(os.environ.get("SOURCE_STATUS","0")))
         self.assertFalse(any("Dockerfile.OpenCode2" in call for call in calls))
 
     def test_upgrade_targets_remain_pin_only(self):
-        targets = (
-            "upgrade",
-            "upgrade-golang",
-            "upgrade-kubectl",
-            "upgrade-nodejs",
-        )
+        targets = ("upgrade",)
         for target in targets:
             with self.subTest(target=target):
                 result = subprocess.run(

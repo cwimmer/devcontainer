@@ -7,6 +7,7 @@ load 'test_helper/terraform-updatecli'
 load 'test_helper/opencode-updatecli'
 load 'test_helper/opencode2-updatecli'
 load 'test_helper/github-latest-updatecli'
+load 'test_helper/final-individual-updatecli'
 load_bats_helpers
 
 setup() {
@@ -15,6 +16,7 @@ setup() {
 
 teardown() {
     stop_npm_fixture
+    stop_final_release_fixture
 }
 
 @test "GitHub Latest batch Make uses exact direct CLI arguments" {
@@ -309,23 +311,196 @@ ARGS
     test -f "$TERRAFORM_UPDATECLI_ARGS"
 }
 
-@test "aggregate and unmigrated application Make targets keep the Bash updater" {
-    local tool target
-    for tool in all golang kubectl nodejs; do
-        if [[ "$tool" == all ]]; then
-            target=upgrade
-        else
-            target="upgrade-$tool"
-        fi
-        run make -sn -C "$REPO_ROOT" "$target"
+@test "final individual Make uses exact direct CLI arguments" {
+    local tool _url _file _arg _old _expected
+    while IFS='|' read -r tool _url _file _arg _old _expected; do
+        echo "# final direct route: $tool" >&3
+        setup_github_latest_make "$tool"
+        stub_github_latest_updatecli
+        run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" "upgrade-$tool"
         assert_success
-        if [[ "$tool" == all ]]; then
-            assert_output --partial 'bash scripts/update-versions.sh --all'
-        else
-            assert_output --partial "bash scripts/update-versions.sh --tool $tool"
-        fi
-        refute_output --partial 'updatecli pipeline'
+        printf '%s\n' pipeline apply --config "updatecli.d/$tool.yaml" \
+            --commit=false --push=false --disable-changelog --disable-version-check \
+            > "$BATS_TEST_TMPDIR/expected-arguments"
+        cmp "$BATS_TEST_TMPDIR/expected-arguments" "$GITHUB_LATEST_ARGS"
+        test ! -e "$GITHUB_LATEST_FALLBACK"
+        run make -sn -C "$GITHUB_LATEST_REPO" "upgrade-$tool"
+        assert_success
+        refute_output --regexp 'test_source|test_all|setup_tests|pre-commit|docker '
+    done < <(final_individual_cases)
+}
+
+@test "final individual Make propagates CLI failures" {
+    local tool _url _file _arg _old _expected
+    while IFS='|' read -r tool _url _file _arg _old _expected; do
+        echo "# final failed CLI: $tool" >&3
+        setup_github_latest_make "$tool"
+        stub_github_latest_updatecli
+        GITHUB_LATEST_UPDATECLI_STATUS=29 run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" "upgrade-$tool"
+        assert_failure
+        assert_output --partial 'Error 29'
+        test ! -e "$GITHUB_LATEST_FALLBACK"
+    done < <(final_individual_cases)
+}
+
+@test "final individual missing CLI has no Bash fallback" {
+    local tool _url _file _arg _old _expected
+    mkdir "$BATS_TEST_TMPDIR/final-no-cli"
+    ln -s "$(command -v uname)" "$BATS_TEST_TMPDIR/final-no-cli/uname"
+    ln -s "$(command -v bash)" "$BATS_TEST_TMPDIR/final-no-cli/bash"
+    while IFS='|' read -r tool _url _file _arg _old _expected; do
+        echo "# final missing CLI: $tool" >&3
+        setup_github_latest_make "$tool"
+        stub_github_latest_updatecli
+        rm "$GITHUB_LATEST_REPO/bin/updatecli"
+        snapshot_github_latest_fixture
+        run env PATH="$BATS_TEST_TMPDIR/final-no-cli" "$GITHUB_LATEST_MAKE_BINARY" \
+            --no-print-directory -s -C "$GITHUB_LATEST_REPO" "upgrade-$tool"
+        assert_failure
+        assert_output --partial 'updatecli'
+        test ! -e "$GITHUB_LATEST_FALLBACK"
+        assert_github_latest_fixture_unchanged
+    done < <(final_individual_cases)
+}
+
+@test "aggregate Make upgrade keeps the Bash updater" {
+    run make -sn -C "$REPO_ROOT" upgrade
+    assert_success
+    assert_output --partial 'bash scripts/update-versions.sh --all'
+    refute_output --partial 'updatecli pipeline'
+}
+
+@test "final individuals preview apply and repeat preserve exact trees" {
+    local tool _url _file _arg _old expected backups
+    while IFS='|' read -r tool _url _file _arg _old expected; do
+        for backups in present absent; do
+            echo "# final native: $tool backups=$backups" >&3
+            setup_native_final_individual "$tool" "$backups"
+            assert_final_individual_version "$expected" 2
+        done
+    done < <(final_individual_cases)
+}
+
+@test "Go uses only its first line without canonical filtering" {
+    local body expected
+    while IFS='|' read -r body expected; do
+        echo "# Go body: $body" >&3
+        setup_native_final_individual golang present
+        printf '%b' "$body" > "$FINAL_RESPONSE"
+        assert_final_individual_version "$expected"
+    done <<'CASES'
+9.8.7\nignored\n|9.8.7
+go9.8rc1\nignored\n|9.8rc1
+CASES
+    setup_native_final_individual golang present
+    printf '\ngo9.8.7\n' > "$FINAL_RESPONSE"
+    assert_final_individual_rejected
+}
+
+@test "kubectl preserves designation with or without prefix and newline" {
+    local body expected
+    while IFS='|' read -r body expected; do
+        echo "# kubectl body: $body" >&3
+        setup_native_final_individual kubectl present
+        printf '%b' "$body" > "$FINAL_RESPONSE"
+        assert_final_individual_version "$expected"
+    done <<'CASES'
+v9.8.7\n|9.8.7
+v9.8.7|9.8.7
+9.8.7\n|9.8.7
+9.8.7|9.8.7
+v9.8rc1\n|9.8rc1
+CASES
+}
+
+@test "Go preserves first-line trailing whitespace" {
+    local backups suffix
+    for backups in present absent; do
+        for suffix in ' ' $'\t'; do
+            echo "# Go trailing whitespace: backups=$backups suffix=$(printf %q "$suffix")" >&3
+            setup_native_final_individual golang "$backups"
+            printf 'go9.8.7%s\nmetadata\n' "$suffix" > "$FINAL_RESPONSE"
+            assert_final_individual_version "9.8.7$suffix"
+        done
     done
+}
+
+@test "kubectl preserves designation trailing whitespace" {
+    local backups suffix
+    for backups in present absent; do
+        for suffix in ' ' $'\t'; do
+            echo "# kubectl trailing whitespace: backups=$backups suffix=$(printf %q "$suffix")" >&3
+            setup_native_final_individual kubectl "$backups"
+            printf 'v9.8.7%s\n' "$suffix" > "$FINAL_RESPONSE"
+            assert_final_individual_version "9.8.7$suffix"
+        done
+    done
+}
+
+@test "kubectl follows HTTP redirects natively" {
+    setup_native_final_individual kubectl present
+    sed -i "s|$FINAL_URL|${FINAL_URL%/release}/redirect|" "$FINAL_MANIFEST"
+    : > "$FINAL_REQUESTS"
+    assert_final_individual_version 9.8.7
+    grep -Fxq 'GET /redirect HTTP/1.1' "$FINAL_REQUESTS"
+}
+
+@test "Node takes first entry major without LTS sorting or integer normalization" {
+    local version expected
+    while IFS='|' read -r version expected; do
+        echo "# Node first version: $version" >&3
+        setup_native_final_individual nodejs present
+        jq -n --arg version "$version" \
+            '[{version:$version,lts:false},{version:"v99.0.0",lts:"Example"}]' > "$FINAL_RESPONSE"
+        assert_final_individual_version "$expected"
+    done <<'CASES'
+v9.8.7|9
+v0.1.0|0
+v09.8.7|09
+v9.8.7-rc.1|9
+CASES
+}
+
+@test "final individual source failures preserve dirty files" {
+    local tool _url _file _arg _old _expected backups body
+    while IFS='|' read -r tool _url _file _arg _old _expected; do
+        for backups in present absent; do
+            echo "# empty source: $tool backups=$backups" >&3
+            setup_native_final_individual "$tool" "$backups"
+            : > "$FINAL_RESPONSE"
+            assert_final_individual_rejected
+            echo "# refused transport: $tool backups=$backups" >&3
+            setup_native_final_individual "$tool" "$backups"
+            sed -i "s|$FINAL_URL|http://127.0.0.1:0/release|" "$FINAL_MANIFEST"
+            assert_final_individual_rejected
+        done
+    done < <(final_individual_cases)
+    for backups in present absent; do
+        for body in '{broken' '[]' '[{}]' '[{"version":""}]' '[{"version":"not-a-version"}]'; do
+            echo "# bad Node source: $body backups=$backups" >&3
+            setup_native_final_individual nodejs "$backups"
+            printf '%s\n' "$body" > "$FINAL_RESPONSE"
+            assert_final_individual_rejected
+        done
+    done
+}
+
+@test "final individual missing destinations fail unchanged" {
+    local tool _url file arg _old _expected backups missing
+    while IFS='|' read -r tool _url file arg _old _expected; do
+        for backups in present absent; do
+            for missing in arg file; do
+                echo "# missing $missing: $tool backups=$backups" >&3
+                setup_native_final_individual "$tool" "$backups"
+                if [[ "$missing" == arg ]]; then
+                    sed -i "/^ARG $arg=/d" "$GITHUB_LATEST_REPO/$file"
+                else
+                    rm "$GITHUB_LATEST_REPO/$file"
+                fi
+                assert_final_individual_rejected
+            done
+        done
+    done < <(final_individual_cases)
 }
 
 @test "OpenCode v2 Make invokes Updatecli directly" {

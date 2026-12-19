@@ -120,12 +120,16 @@ upgrade-terraform:
 .PHONY: upgrade-golang
 upgrade-golang:
 	@echo "Updating Go version in Dockerfile..."
-	@bash scripts/update-versions.sh --tool golang
+	updatecli pipeline apply --config updatecli.d/golang.yaml \
+		--commit=false --push=false \
+		--disable-changelog --disable-version-check
 
 .PHONY: upgrade-kubectl
 upgrade-kubectl:
 	@echo "Updating kubectl version in Dockerfile..."
-	@bash scripts/update-versions.sh --tool kubectl
+	updatecli pipeline apply --config updatecli.d/kubectl.yaml \
+		--commit=false --push=false \
+		--disable-changelog --disable-version-check
 
 .PHONY: upgrade-tflint
 upgrade-tflint:
@@ -214,7 +218,9 @@ upgrade-asdf:
 .PHONY: upgrade-nodejs
 upgrade-nodejs:
 	@echo "Updating Node.js version in Dockerfile.OpenCode..."
-	@bash scripts/update-versions.sh --tool nodejs
+	updatecli pipeline apply --config updatecli.d/nodejs.yaml \
+		--commit=false --push=false \
+		--disable-changelog --disable-version-check
 
 .PHONY: upgrade-opencode
 upgrade-opencode:
