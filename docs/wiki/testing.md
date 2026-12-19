@@ -16,11 +16,11 @@ Post-start setup automatically verifies or repairs the cache and installs the
 configured Git hooks and their environments.
 
 `make test_source` runs Ruff, all `tests/test_*.py` regressions, and the explicit
-seven source BATS suites. The dedicated devcontainer suite checks the config,
+eight source BATS suites. The dedicated devcontainer suite checks the config,
 including the OpenCode v2 storage mount, and the feature lock with jq. Other
 checks include workflow contracts, native Updatecli manifests with local release
-fixtures, sequential aggregate upgrades, and mocked Docker orchestration. They do
-not build/run/pull images or access real version APIs.
+fixtures, pin-only Make routing on success and failure, and mocked Docker
+orchestration. They do not build/run/pull images or access real version APIs.
 Unmocked Docker/curl/wget calls are denied and logged; even swallowed failures
 fail the outer runner.
 
@@ -75,8 +75,11 @@ for commands.
 `/update-devcontainer` calls the remote driver, which refreshes pre-commit hook
 pins before image pins, stages the three Dockerfiles and `.pre-commit-config.yaml`,
 inspects staged and unstaged changes, explicitly refreshes setup, and runs full
-validation even for unchanged pins. CI provisions source dependencies and fails
-before image builds if source tests fail. Local full-validation evidence does
+validation even for unchanged pins. The remote-update BATS suite records exact
+Make and Git arguments and working directories, verifying that each failed stage
+stops later work. Its recorded `test_all` call establishes invocation only.
+CI provisions source dependencies and fails before image builds if source
+tests fail. Local full-validation evidence does
 not establish CI/publication.
 
 ## Source map
@@ -99,17 +102,18 @@ not establish CI/publication.
 - `tests/test-bats-support.bats` — BATS installation, documentation and Make availability contracts
 - `tests/test-gh-support.bats` — gh installation, documentation and Make availability contracts
 - `tests/test-file-support.bats` — README contract only
-- `tests/test-opencode-support.bats` — native Updatecli, aggregate Make, source and verifier contracts
+- `tests/test-opencode-support.bats` — native Updatecli, pin-only Make routing, source and verifier contracts
 - `tests/test_helper/github-latest-updatecli.bash` — local release fixtures and CLI/fallback sentinels
 - `tests/test_helper/aggregate-updatecli.bash` — sequential aggregate fixtures and retained-edit assertions
 - `tests/test-devcontainer-support.bats` — standalone configuration and lock scenarios
 - `tests/test_helper/devcontainer-contract.jq` — configuration and lock expectations
 - `tests/test_opencode_helpers.py` — semantic helper regressions
-- `tests/test_validation_contracts.py` — source runner, full validation, and remote driver behavior
+- `tests/test_validation_contracts.py` — source runner and full validation contracts
 - `tests/test_validation_environment.py` — cache, setup, and helper regressions
 - `tests/test-validation-hooks-support.bats` — disposable-repository commit isolation and Make arguments
 - `tests/test_helper/workflow_assertions.py` — source gate and publication semantics
 - `scripts/update-devcontainer.sh` — remote update-and-validation driver
+- `tests/test-remote-update-support.bats` — offline remote sequence and failure propagation
 - `scripts/verify-opencode2.sh` — actual v2 pin/runtime verification
 - `.github/workflows/image-build.yaml` — host source gate, image tests/publication
 - `Dockerfile` — dependency pins and known amd64-only doctl archive

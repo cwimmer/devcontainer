@@ -54,10 +54,11 @@ The image and version-management relationships are summarized in
 - `tests/test_runner_server_runtime.py` — runtime-helper offline regressions
 - `tests/test_helper/test_environment.py` — pinned test setup and reusable cache
 - `tests/test-container-startup-support.bats` — disposable-checkout startup scenarios
-- `tests/test_validation_contracts.py` — source runner, full validation, and remote driver contracts
+- `tests/test_validation_contracts.py` — source runner and full validation contracts
 - `tests/test_validation_environment.py` — dependency setup/cache regressions
 - `tests/test-validation-hooks-support.bats` — staged-change and commit-gate scenarios using real Git and pre-commit
 - `scripts/update-devcontainer.sh` — deterministic remote update-and-test driver
+- `tests/test-remote-update-support.bats` — offline remote sequence and failure propagation
 - `tests/test-bats-support.bats` — BATS wiring checks
 - `tests/test-gh-support.bats` — GitHub CLI installation checks
 - `tests/test-file-support.bats` — file-command README contract

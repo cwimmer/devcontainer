@@ -59,9 +59,12 @@ failure handling and workspace ownership with isolated Git and pre-commit state.
 Docker operations and network responses are mocked for source-level scenarios.
 `make test_source` runs these source contracts and Python regressions without
 real image operations or live discovery. Runtime BATS checks live under `tests/runtime`.
-Pre-commit and an early CI step share the source gate; `make upgrade` remains a
-pin editor. The remote driver always runs `make test_all`, including unchanged
-updates, adding both-architecture builds and host-native runtime checks.
+Pre-commit and an early CI step share the source gate. The Make routing tests
+guard aggregate and individual upgrades against side effects beyond pin editing.
+The remote driver stops on failure and runs `make test_all` even for unchanged
+updates when earlier stages succeed. The driver suite checks that handoff
+offline; real `test_all` adds both-architecture builds and host-native runtime
+checks.
 
 The GitHub Actions workflow gates image builds on the host source suite. It
 builds and tests the base image before the base and v1 multi-platform stages.
@@ -90,6 +93,7 @@ Each multi-platform stage pushes only on `main`.
 - `tests/runtime/test-base-runtime.bats` — built-image prerequisites, seeded dependencies, and tool checks
 - `tests/test_helper/runner_server_runtime.py` — release identity and bounded HTTP startup verification
 - `scripts/update-devcontainer.sh` — complete remote update/validation sequence
+- `tests/test-remote-update-support.bats` — remote driver command order and stop-on-failure checks
 - `.pre-commit-config.yaml` — commit-time source/lint gate
 - `CONTRIBUTING.md` — current checkout storage and startup guidance
 

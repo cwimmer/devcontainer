@@ -278,6 +278,7 @@ class SourceRunnerTests(unittest.TestCase):
             "devcontainer",
             "validation-hooks",
             "container-startup",
+            "remote-update",
         ):
             self.assertIn(f"test-{name}-support.bats", result.stdout)
         self.assertNotIn("runtime/", result.stdout)
@@ -439,55 +440,6 @@ sys.exit(int(os.environ.get("SOURCE_STATUS","0")))
         result, calls = self.run_full(IMAGE_BATS_STATUS="17")
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(any("Dockerfile.OpenCode2" in call for call in calls))
-
-
-class RemoteUpdateTests(unittest.TestCase):
-    def test_unchanged_checkout_still_validates_and_failures_stop_the_flow(self):
-        driver = ROOT / "scripts/update-devcontainer.sh"
-        self.assertTrue(driver.exists())
-        expected = [
-            "make pre-commit",
-            "make upgrade",
-            "git add -- Dockerfile Dockerfile.OpenCode Dockerfile.OpenCode2 .pre-commit-config.yaml",
-            "git status --short",
-            "git diff HEAD",
-            "make setup_tests",
-            "make test_all",
-        ]
-        for failure in ("", "pre-commit", "upgrade", "setup_tests", "test_all"):
-            with (
-                self.subTest(failure=failure),
-                tempfile.TemporaryDirectory(prefix="remote update ") as temporary,
-            ):
-                root = Path(temporary)
-                (root / "scripts").mkdir()
-                shutil.copy(driver, root / "scripts")
-                for name in ("make", "git"):
-                    executable = root / name
-                    executable.write_text(
-                        '#!/bin/sh\nprintf "%s %s\\n" "${0##*/}" "$*" >> "$CALL_LOG"\n'
-                        '[ "$1" != "$FAIL_COMMAND" ] || exit 23\n'
-                    )
-                    executable.chmod(0o755)
-                result = subprocess.run(
-                    ["bash", str(root / "scripts/update-devcontainer.sh")],
-                    check=False,
-                    cwd="/",
-                    env={
-                        **os.environ,
-                        "PATH": str(root) + os.pathsep + os.environ["PATH"],
-                        "CALL_LOG": str(root / "calls"),
-                        "FAIL_COMMAND": failure,
-                    },
-                    capture_output=True,
-                    text=True,
-                )
-                calls = (root / "calls").read_text().splitlines()
-                stop = (
-                    expected.index("make " + failure) + 1 if failure else len(expected)
-                )
-                self.assertEqual(calls, expected[:stop])
-                self.assertEqual(result.returncode, 23 if failure else 0, result.stderr)
 
 
 class FullValidationFixtureIsolationTests(unittest.TestCase):

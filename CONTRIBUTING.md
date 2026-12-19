@@ -52,6 +52,7 @@ bash tests/run-bats.sh tests/test-opencode-support.bats
 bash tests/run-bats.sh tests/test-devcontainer-support.bats
 bash tests/run-bats.sh tests/test-validation-hooks-support.bats
 bash tests/run-bats.sh tests/test-container-startup-support.bats
+bash tests/run-bats.sh tests/test-remote-update-support.bats
 ```
 
 `run-bats.sh` accepts explicit source-suite filenames, not runtime files or
@@ -62,7 +63,10 @@ real Git, pre-commit, and Make in offline, disposable repositories to check
 staged content and preservation of rejected changes. The startup suite uses
 disposable checkouts to check stage failures, checkout isolation, and hook
 execution after repeated starts. The built-base suite checks the startup
-prerequisites and seeded dependencies separately. Follow the
+prerequisites and seeded dependencies separately. The remote-update suite runs
+the driver from outside a disposable checkout with recording Make and Git
+stubs. It checks that the driver validates unchanged pins and stops on a failure. Its
+stubbed `test_all` checks invocation only. Follow the
 [testing philosophy](AGENTS.md#testing-philosophy) for new checks. Existing
 Python command-log checks live in
 `tests/test_helper/image_assertions.py`, semantic workflow checks in
@@ -141,10 +145,10 @@ and earlier successful pin edits remain without rollback. Each target uses its
 existing Updatecli manifest and selection policy, including GitHub Latest stable
 2.x for OpenCode v2.
 
-Aggregate and individual upgrade targets edit pins only; success does not
-mean tests passed. Run the [source gate](#source-testing) before committing, or
-use the [remote driver](#image-builds-and-full-validation) for complete
-update-and-validation.
+Aggregate and individual upgrade targets edit pins only. They do not refresh
+hooks, stage files, set up tests, run tests, or build images. Run the
+[source gate](#source-testing) before committing, or use the
+[remote driver](#image-builds-and-full-validation) for complete update-and-validation.
 
 `make upgrade-terraform` uses the installed Updatecli with
 `updatecli.d/terraform.yaml`. It reads GitHub's latest Terraform release and

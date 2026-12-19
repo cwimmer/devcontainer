@@ -20,7 +20,7 @@ image. Full validation clears inherited pre-commit skips and never publishes.
 
 The [contributor maintenance guide](../../CONTRIBUTING.md#tool-version-maintenance)
 owns version update and check-only commands. Upgrade targets remain pin-only:
-their success is not evidence of passing validation.
+they do not refresh hooks, stage files, set up tests, run tests, or build images.
 All eighteen individual targets use Updatecli manifests. `make upgrade` iterates
 the explicit individual-target list sequentially, even under `make -j`, and
 inherits their selection policies, including GitHub Latest stable 2.x for
@@ -36,8 +36,9 @@ the configured container only after the updated base has been published.
 
 The remote driver first refreshes pinned pre-commit hooks, then updates image
 pins. It stages the three Dockerfiles and `.pre-commit-config.yaml`, inspects
-the complete staged and unstaged diff, refreshes source dependencies, and always
-runs full validation, including unchanged-pin runs.
+the complete staged and unstaged diff, refreshes source dependencies, and runs
+full validation even when pins are unchanged. Any failed stage stops the driver
+before it runs later commands.
 
 ## CI and publication
 
@@ -55,9 +56,10 @@ manifest for that evidence.
 - `Makefile` — image build/check and upgrade commands
 - `Dockerfile.OpenCode2` — v2 version pin used for runtime verification
 - `updatecli.d/` — direct tool pin upgrade manifests
-- `tests/test-opencode-support.bats` — aggregate routing and failure contracts
+- `tests/test-opencode-support.bats` — pin-only aggregate and individual routing and failure contracts
 - `tests/test_helper/aggregate-updatecli.bash` — offline aggregate fixtures
 - `scripts/update-devcontainer.sh` — remote update and mandatory full validation
+- `tests/test-remote-update-support.bats` — offline remote sequence and failure propagation
 - `tests/run-source-tests.sh` — shared source gate
 - `.pre-commit-config.yaml` — normal commit validation gate
 - `scripts/verify-opencode2.sh` — v2 image runtime verification
