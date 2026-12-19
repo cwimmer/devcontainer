@@ -221,7 +221,7 @@ return shell status 0 on success and nonzero on failure unless specified:
   configuration with Step 1. Inspect the complete staged/unstaged diff. Only
   approved implementation, guide, and plan-progress paths may differ.
 
-- [ ] **Step 8: Commit the verified migration.**
+- [x] **Step 8: Commit the verified migration.**
   Stage only the paths listed under this task that actually changed, including
   new files, never `git add .`. Run `git diff --cached --check`, inspect staged
   diff, and commit with normal hooks:
@@ -231,21 +231,32 @@ return shell status 0 on success and nonzero on failure unless specified:
 
 ## Independent final review and handoff
 
-- [ ] Obtain exactly one independent whole-branch review against the approved
+- [x] Obtain exactly one independent whole-branch review against the approved
   spec, complete branch diff and Review Focus. The reviewer must inspect tests
   and source rather than rely only on reported GREEN results. Address material
   findings inline with failing regression evidence, then rerun affected and
   full gates; do not create per-task agent review loops.
-- [ ] Record actual baseline, RED/GREEN, full-gate, protected-identity and review
+- [x] Record actual baseline, RED/GREEN, full-gate, protected-identity and review
   evidence in the worktree's ignored execution directory. Mark this plan's
   completed checkboxes; state any unavailable checks and verification limits.
-- [ ] Hand the owner the branch/commit and measured results, plus absolute-path
+- Hand the owner the branch/commit and measured results, plus absolute-path
   `code ...` commands using the actual worktree paths for Makefile, manifests and
   guide. The owner subsequently authorized integration into `main` after
   completion/review. Fast-forward the clean main checkout and verify its source
   and lint gates and protected identities before handing it back for owner
   testing. Do not run a live upgrade, image build, publish, push, or begin another
   migration.
+
+### Branch verification and review outcome
+
+Implementation commit: `d4d5ebb399517b9606c45de059f54f96512ef483`.
+All 99 Python tests and 120 BATS scenarios passed, as did all configured hooks.
+The one independent final reviewer reported no Critical, Important or Minor
+findings and no declined judgments; independently reran the full source suite
+successfully. Owner pins, backup bytes, Bash discovery and previous manifests
+remain unchanged. No live upgrade, image build, remote CI, or publication was
+performed. Main integration and merged-checkout verification follow under the
+owner's authorization; their exact evidence is retained in the execution ledger.
 
 ## Plan self-review and wiki grounding
 
