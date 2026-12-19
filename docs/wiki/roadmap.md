@@ -9,14 +9,15 @@ confidence: high
 
 ## BATS-first refactoring program
 
-**Next in the migration workstream: [RM-003](#rm-003).** [RM-002](#rm-002)
-delivered independent devcontainer checks, clearing the way to retire the
-copy command without waiting for Go or new tooling.
+**Next eligible project: [RM-004 — Exercise commit protection through Git](#rm-004).**
+It is planned and has no delivery prerequisite. The migration workstream is
+complete: [RM-002](#rm-002) separated the devcontainer checks, and
+[RM-003](#rm-003) retired the copy command and its fixtures.
 RM-001 tracks the outcome; it is not a change request to implement in one go.
 
-| Workstream | Projects in suggested order | Can start |
+| Workstream | Projects in suggested order | Readiness |
 | --- | --- | --- |
-| Retire migration | [Storage](#rm-002) → [Remove copy command](#rm-003) | RM-003 is eligible |
+| Retire migration | [Storage](#rm-002) → [Remove copy command](#rm-003) | Both delivered |
 | Developer workflow | [Hooks](#rm-004), [Startup](#rm-005), [Remote updates](#rm-006) | Independently |
 | Image builds | [Build ordering](#rm-007) → [Docker stub](#rm-008) → [Full validation](#rm-009) | Now |
 | Image runtime | [Package identity](#rm-010) → [Server readiness](#rm-011) | Now |
@@ -73,7 +74,8 @@ Remove only its Python branches and callers, including mixed type-error cases.
 the live configuration and migration checks at the time of the decision.
 
 **Finish:** Real config passes; wrong image, mounts, lifecycle, feature options,
-lock digest or extensions fail. The copy suite still runs independently.
+lock digest or extensions fail. At RM-002 delivery, the copy suite still had to
+run independently; [RM-003](#rm-003) subsequently retired it.
 
 **Delivery:** Verified on local `main` on 2026-12-19 at merge commit `8e6b7e1`
 (implementation commits `9469fe3`, `e1464d6`, and `2128460`). The standalone
@@ -105,9 +107,9 @@ not apply to this source-only change.
 
 **Kind:** fix
 
-**Status:** planned
+**Status:** delivered
 
-**Intent:** TODO: After [RM-002](#rm-002), remove `scripts/prepare-opencode2-data.sh`,
+**Intent:** After [RM-002](#rm-002), remove `scripts/prepare-opencode2-data.sh`,
 its two Python helpers, Bash fixture, suite setup and 11 copy scenarios.
 
 **Basis:** Owner confirmed on 2026-12-18 that the script was missed during
@@ -115,6 +117,25 @@ migration cleanup. Its presence conflicts with the intended retirement.
 
 **Finish:** No live callers or current documentation describe the command as
 available. Storage checks pass. No operations on actual Docker volumes.
+
+**Delivery:** Verified on local `main` on 2026-12-19 at `ba93120`. The cleanup
+removed the command, three copy-only helpers, and 11 cases plus their setup from
+the [OpenCode suite](../../tests/test-opencode-support.bats). No live callers or
+current usage instructions remain. See the [design](../superpowers/specs/2026-12-19-rm-003-retire-opencode-copy-design.md)
+and [plan](../superpowers/plans/2026-12-19-rm-003-retire-opencode-copy.md).
+
+Before cleanup at `4b922ad` and again on `main` at `ba93120`, the
+[storage suite](../../tests/test-devcontainer-support.bats) passed all seven
+cases: the checked-in config passed and disposable wrong-mount fixtures were
+rejected with a `mounts` diagnostic. On `main`, the focused OpenCode suite
+passed all 105 cases and `make test_source` passed Ruff, 97 Python tests, and
+124 BATS cases. The cleanup branch also passed all 105 OpenCode cases with
+fake Docker overrides. The disposable isolation probe failed before cleanup
+because suite setup cleared the overrides; afterward the BATS case passed
+and the outer source runner reported the unmocked Docker call and exited `97`
+even though the case swallowed the command failure. No real Docker volumes
+were accessed. This is local source verification; remote CI and publication
+were not part of delivery.
 
 ### RM-004
 
@@ -364,6 +385,8 @@ Record `make test_all` evidence separately from actual CI and publication.
 - `AGENTS.md` — testing policy
 - `docs/superpowers/specs/2026-12-18-bats-first-design.md` — scope and test decisions
 - `docs/superpowers/plans/2026-12-19-rm-002-devcontainer-contract.md` — approved RM-002 implementation and verification steps
+- `docs/superpowers/specs/2026-12-19-rm-003-retire-opencode-copy-design.md` — approved retirement scope and test dispositions
+- `docs/superpowers/plans/2026-12-19-rm-003-retire-opencode-copy.md` — cleanup and verification steps
 - `CONTRIBUTING.md` — focused validation command
 - `tests/run-source-tests.sh` — current source selection and guards
 - `tests/test-devcontainer-support.bats` — live configuration and lock scenarios
@@ -378,5 +401,5 @@ Record `make test_all` evidence separately from actual CI and publication.
 ## Confidence / gaps
 
 - Solid: the owner selected this direction on 2026-12-18.
-- Verified: RM-002 is delivered on local `main`; see its Delivery record.
+- Verified: RM-002 and RM-003 are delivered on local `main`; see their Delivery records.
 - Uncertain: remaining program implementation and image verification are pending.

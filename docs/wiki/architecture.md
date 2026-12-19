@@ -13,9 +13,9 @@ confidence: high
 standalone tools, Python CLI applications through pipx, and tools managed by
 asdf. It writes the pinned asdf tool versions to
 `/usr/local/share/asdf-tool-versions`.
-Updatecli is asdf-managed; Runner.Server uses a complete self-contained
-architecture-specific upstream release, exposed on PATH without automatic
-startup.
+Updatecli is asdf-managed. Runner.Server uses a self-contained,
+architecture-specific upstream release; the recipe adds `Runner.Server`
+and `Runner.Client` symlinks to `/usr/local/bin` and does not start the server.
 
 `Dockerfile.OpenCode` and `Dockerfile.OpenCode2` both use the published
 `ghcr.io/cwimmer/devcontainer:latest` image as their base. The v1 recipe adds
@@ -57,9 +57,10 @@ Pre-commit and an early CI step share the source gate; `make upgrade` remains a
 pin editor. The remote driver always runs `make test_all`, including unchanged
 updates, adding both-architecture builds and host-native runtime checks.
 
-The GitHub Actions workflow gates image builds on the host source suite, then
-builds and tests the base image, builds derived variants, and verifies
-the v2 image's runtime version before its multi-platform publication step.
+The GitHub Actions workflow gates image builds on the host source suite. It
+builds and tests the base image before the base and v1 multi-platform stages.
+It verifies the v2 image's runtime version before the v2 multi-platform stage.
+Each multi-platform stage pushes only on `main`.
 
 ## Source map
 - `Dockerfile` — base-image layer and asdf version-file generation

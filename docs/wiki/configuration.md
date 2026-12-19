@@ -17,7 +17,8 @@ select an image and symlink the generated file into a project or their home
 directory.
 Updatecli uses those generated defaults. Runner.Server instead uses a
 self-contained upstream release under `/opt/runner-server`; its Dockerfile ARG
-pins the release, and `/usr/local/bin/Runner.Server` exposes the apphost.
+pins the release. The recipe links `Runner.Server` and `Runner.Client` into
+`/usr/local/bin`.
 
 Image tags and recipes:
 
