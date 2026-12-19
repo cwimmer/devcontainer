@@ -108,4 +108,5 @@ not establish CI/publication.
 - Inferred: warm source validation is suitable for routine commits; timing has
   not been measured.
 - Uncertain: full image results and remote CI/publication require their own
-  observed evidence. ARM64 doctl usability remains a pre-existing runtime gap.
+  observed evidence. See [resolved questions](open-questions.md#recently-resolved)
+  for the historical ARM64 `doctl` smoke check; it does not verify a new image.

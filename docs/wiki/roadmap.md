@@ -9,13 +9,14 @@ confidence: high
 
 ## BATS-first refactoring program
 
-**Start with [RM-002](#rm-002), then [RM-003](#rm-003).** These two small
-changes finish the OpenCode cleanup without waiting for Go or new tooling.
+**Next in the migration workstream: [RM-003](#rm-003).** [RM-002](#rm-002)
+delivered independent devcontainer checks, clearing the way to retire the
+copy command without waiting for Go or new tooling.
 RM-001 tracks the outcome; it is not a change request to implement in one go.
 
 | Workstream | Projects in suggested order | Can start |
 | --- | --- | --- |
-| Retire migration | [Storage](#rm-002) → [Remove copy command](#rm-003) | Now |
+| Retire migration | [Storage](#rm-002) → [Remove copy command](#rm-003) | RM-003 is eligible |
 | Developer workflow | [Hooks](#rm-004), [Startup](#rm-005), [Remote updates](#rm-006) | Independently |
 | Image builds | [Build ordering](#rm-007) → [Docker stub](#rm-008) → [Full validation](#rm-009) | Now |
 | Image runtime | [Package identity](#rm-010) → [Server readiness](#rm-011) | Now |
@@ -63,15 +64,39 @@ test runner, downstream Python tools working, and full image validation observed
 
 **Kind:** feature
 
-**Status:** planned
+**Status:** delivered
 
-**Intent:** TODO: Move the current v2 configuration contract to BATS and jq.
+**Intent:** Move the current v2 configuration contract to BATS and jq.
 Remove only its Python branches and callers, including mixed type-error cases.
 
-**Basis:** [RM-001](#rm-001), owner decision 2026-12-18. One helper currently serves two purposes.
+**Basis:** [RM-001](#rm-001), owner decision 2026-12-18. One helper served both
+the live configuration and migration checks at the time of the decision.
 
 **Finish:** Real config passes; wrong image, mounts, lifecycle, feature options,
 lock digest or extensions fail. The copy suite still runs independently.
+
+**Delivery:** Verified on local `main` on 2026-12-19 at merge commit `8e6b7e1`
+(implementation commits `9469fe3`, `e1464d6`, and `2128460`). The standalone
+[BATS suite](../../tests/test-devcontainer-support.bats) and
+[jq contract](../../tests/test_helper/devcontainer-contract.jq) validate the real
+files and reject the specified regressions, malformed JSON, and invalid UTF-8.
+The [source runner](../../tests/run-source-tests.sh) and its
+[selection tests](../../tests/test_validation_contracts.py) include the suite.
+Config-only checks were removed from the [OpenCode suite](../../tests/test-opencode-support.bats),
+[Python contracts](../../tests/test_validation_contracts.py), and
+[mixed helper tests](../../tests/test_opencode_helpers.py). The
+[copy helper](../../tests/test_helper/data_copy_assertions.py) now checks only
+copy calls. See the [contributor guide](../../CONTRIBUTING.md#source-testing),
+[implementation plan](../superpowers/plans/2026-12-19-rm-002-devcontainer-contract.md),
+and the updated [testing](testing.md), [architecture](architecture.md), and
+[repo map](repo-map.md) pages.
+
+Before removing overlap, the new suite passed with the real contract and
+failed all five rejection groups with a permissive filter. On `main`, the
+focused suites passed (7 devcontainer and 116 OpenCode cases, including all 11
+mocked copy scenarios), and `make test_source` passed (97 Python tests and
+135 BATS cases). No remaining RM-002 verification gap; built-image checks did
+not apply to this source-only change.
 
 ### RM-003
 
@@ -337,10 +362,15 @@ Record `make test_all` evidence separately from actual CI and publication.
 
 - `AGENTS.md` — testing policy
 - `docs/superpowers/specs/2026-12-18-bats-first-design.md` — scope and test decisions
+- `docs/superpowers/plans/2026-12-19-rm-002-devcontainer-contract.md` — approved RM-002 implementation and verification steps
+- `CONTRIBUTING.md` — focused validation command
 - `tests/run-source-tests.sh` — current source selection and guards
 - `tests/test-devcontainer-support.bats` — live configuration and lock scenarios
 - `tests/test_helper/devcontainer-contract.jq` — live configuration and lock expectations
 - `tests/test_helper/data_copy_assertions.py` — mocked volume-copy command assertions
+- `tests/test_validation_contracts.py` — source-suite selection
+- `tests/test-opencode-support.bats` — independent mocked copy scenarios
+- `tests/test_opencode_helpers.py` — remaining workflow type checks
 - `scripts/prepare-opencode2-data.sh` — retained command slated for retirement
 - `Dockerfile` — existing tools and image setup
 - `.devcontainer/post-start.sh` — startup sequence
@@ -349,4 +379,5 @@ Record `make test_all` evidence separately from actual CI and publication.
 ## Confidence / gaps
 
 - Solid: the owner selected this direction on 2026-12-18.
-- Uncertain: implementation and image verification are pending.
+- Verified: RM-002 is delivered on local `main`; see its Delivery record.
+- Uncertain: remaining program implementation and image verification are pending.

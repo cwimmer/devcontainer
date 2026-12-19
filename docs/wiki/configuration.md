@@ -1,7 +1,7 @@
 ---
 title: Configuration
 type: configuration
-updated: 2026-12-14
+updated: 2026-12-19
 confidence: high
 ---
 
@@ -46,9 +46,9 @@ The root [AGENTS.md](../../AGENTS.md) provides repository-wide instructions.
 [OpenCode v2 instruction discovery](https://opencode.ai/docs/instructions)
 loads it when project discovery is enabled. It references the public and
 personal repository-wiki skills alongside the existing Superpowers setup.
-Wiki roadmap records, open questions, inline TODO markers, and Superpowers
-specs and plans serve distinct roles. The roadmap does not yet exist and this
-configuration change does not create one.
+The [roadmap](roadmap.md) tracks planned work and verified delivery. Open
+questions record unresolved findings, inline `TODO:` markers identify concrete
+work, and Superpowers specs and plans record designs and implementation steps.
 
 The base image seeds test dependencies using `make setup_tests`'s helper, the
 Dockerfile's BATS/helper pins, and `tests/requirements.txt`. At each start the

@@ -29,12 +29,13 @@ the checkout's environment and installs Git hooks.
 
 ## Version flow
 
-Version pins live in Dockerfile `ARG` values. `scripts/update-versions.sh`
-maps tool names to the relevant argument and Dockerfile, discovers versions or
-accepts an explicit version, and updates only the mapped file. OpenCode v1 and
-v2 are separate update lanes. `Makefile` exposes whole-set and individual
-upgrade targets. The base image's asdf version file is generated from those
-same build arguments.
+Version pins live in Dockerfile `ARG` values. `make upgrade` uses
+`scripts/update-versions.sh` for aggregate discovery. The script also accepts
+explicit versions and updates only the mapped Dockerfile. Individual Make
+targets use the Bash updater or a direct manifest under `updatecli.d/`, as
+listed in the [contributor guide](../../CONTRIBUTING.md#tool-version-maintenance).
+OpenCode v1 and v2 have separate update routes. The base image's asdf version
+file is generated from the same build arguments.
 
 ## Persistent data
 
@@ -64,8 +65,9 @@ the v2 image's runtime version before its multi-platform publication step.
 - `Dockerfile` — base-image layer and asdf version-file generation
 - `Dockerfile.OpenCode` — v1-derived image
 - `Dockerfile.OpenCode2` — v2-derived image
-- `Makefile` — image target dependency and build behavior
+- `Makefile` — image targets and routing for aggregate and individual upgrades
 - `scripts/update-versions.sh` — mapping and update logic for pinned versions
+- `updatecli.d/` — direct individual upgrade manifests
 - `scripts/prepare-opencode2-data.sh` — copy-only volume preparation and verification
 - `scripts/verify-opencode2.sh` — local v2 metadata and runtime-version check
 - `.devcontainer/devcontainer.json` — v2 recipe and persistent volume selection

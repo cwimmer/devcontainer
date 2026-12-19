@@ -1,7 +1,7 @@
 ---
 title: Operations
 type: operations
-updated: 2026-12-14
+updated: 2026-12-19
 confidence: high
 ---
 
@@ -21,8 +21,9 @@ image. Full validation clears inherited pre-commit skips and never publishes.
 The [contributor maintenance guide](../../CONTRIBUTING.md#tool-version-maintenance)
 owns version update and check-only commands. Upgrade targets remain pin-only:
 their success is not evidence of passing validation.
-`make upgrade-updatecli` and `make upgrade-runner-server` update their
-respective base-image pins. Aggregate upgrades preserve the existing
+`make upgrade-updatecli`, `make upgrade-runner-server`, and `make upgrade-asdf`
+use Updatecli manifests to update their respective base-image pins. Aggregate
+upgrades use the Bash updater and preserve the existing
 non-transactional and shared-backup behavior.
 
 The [contributor setup guide](../../CONTRIBUTING.md#development-setup-and-git-hooks)
@@ -50,6 +51,9 @@ manifest for that evidence.
 - `Makefile` — image build/check and upgrade commands
 - `Dockerfile.OpenCode2` — v2 version pin used for runtime verification
 - `scripts/update-versions.sh` — version discovery and pin updates
+- `updatecli.d/updatecli.yaml` — direct Updatecli pin upgrade
+- `updatecli.d/runner-server.yaml` — direct Runner.Server pin upgrade
+- `updatecli.d/asdf.yaml` — direct asdf pin upgrade
 - `scripts/update-devcontainer.sh` — remote update and mandatory full validation
 - `tests/run-source-tests.sh` — shared source gate
 - `.pre-commit-config.yaml` — normal commit validation gate
