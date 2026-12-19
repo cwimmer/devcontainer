@@ -35,7 +35,6 @@ setup_github_latest_make() {
     mkdir -p "$GITHUB_LATEST_REPO/scripts" "$GITHUB_LATEST_REPO/bin" || return
     cp "$REPO_ROOT/Makefile" "$GITHUB_LATEST_REPO/" || return
     cp "$REPO_ROOT"/Dockerfile{,.OpenCode,.OpenCode2} "$GITHUB_LATEST_REPO/" || return
-    cp "$REPO_ROOT/scripts/update-versions.sh" "$GITHUB_LATEST_REPO/scripts/" || return
     export PATH="$GITHUB_LATEST_REPO/bin:$PATH"
 }
 

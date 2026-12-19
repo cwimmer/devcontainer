@@ -26,8 +26,8 @@ the explicit individual-target list sequentially, even under `make -j`, and
 inherits their selection policies, including GitHub Latest stable 2.x for
 OpenCode v2. It stops with an error at the first failed target without attempting
 later targets or rolling back earlier edits. No Make upgrade route creates or
-modifies backups. The standalone Bash updater remains available with its existing
-interfaces and behavior.
+modifies backups. Make targets and native manifest previews are the supported
+upgrade interfaces; there is no separate Bash updater.
 
 The [contributor setup guide](../../CONTRIBUTING.md#development-setup-and-git-hooks)
 explains automatic post-start dependency and hook setup. Normal commits enforce
@@ -54,7 +54,6 @@ manifest for that evidence.
 - `CONTRIBUTING.md` — build, upgrade, and development setup guidance
 - `Makefile` — image build/check and upgrade commands
 - `Dockerfile.OpenCode2` — v2 version pin used for runtime verification
-- `scripts/update-versions.sh` — version discovery and pin updates
 - `updatecli.d/` — direct tool pin upgrade manifests
 - `tests/test-opencode-support.bats` — aggregate routing and failure contracts
 - `tests/test_helper/aggregate-updatecli.bash` — offline aggregate fixtures

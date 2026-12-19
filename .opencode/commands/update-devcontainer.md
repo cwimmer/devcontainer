@@ -57,7 +57,9 @@ model: github-copilot/gpt-6-luna
 - Repo: `cwimmer/devcontainer`
 - `Makefile` defines `upgrade`, `upgrade-opencode`, `upgrade-opencode2`, and
   six base/v1/v2 native and multi-platform verification targets.
-- `upgrade` runs `scripts/update-versions.sh --all`.
+- `upgrade` iterates the individual Updatecli targets sequentially, including
+  under parallel Make, and stops on the first failure without rolling back
+  earlier successful edits.
 - `make upgrade` remains pin-only and does not run tests. The remote driver and
   commit hook provide separate validation gates.
 - Image tags are `latest` (base), `opencode` (v1), and `opencode2` (v2).

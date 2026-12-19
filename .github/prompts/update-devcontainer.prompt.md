@@ -54,7 +54,9 @@ tools: [execute/runInTerminal, read/readFile, edit/createFile, edit/editFiles]
 - Repo: `cwimmer/devcontainer`
 - `Makefile` defines `upgrade`, `upgrade-opencode`, `upgrade-opencode2`, and
   six base/v1/v2 native and multi-platform verification targets.
-- `upgrade` runs `scripts/update-versions.sh --all`.
+- `upgrade` iterates the individual Updatecli targets sequentially, including
+  under parallel Make, and stops on the first failure without rolling back
+  earlier successful edits.
 - Image tags are `latest` (base), `opencode` (v1), and `opencode2` (v2).
 - Derived v2 builds resolve the published `latest` base; their base prerequisite
   independently verifies the local base image and does not supply it to that

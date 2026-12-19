@@ -1,10 +1,9 @@
 setup_terraform_make() {
     export TERRAFORM_REPO="$BATS_TEST_TMPDIR/terraform checkout"
     export TERRAFORM_UPDATECLI_ARGS="$BATS_TEST_TMPDIR/updatecli-arguments"
-    mkdir -p "$TERRAFORM_REPO/scripts" "$TERRAFORM_REPO/bin"
+    mkdir -p "$TERRAFORM_REPO/bin"
     cp "$REPO_ROOT/Makefile" "$TERRAFORM_REPO/"
     cp "$REPO_ROOT"/Dockerfile{,.OpenCode,.OpenCode2} "$TERRAFORM_REPO/"
-    cp "$REPO_ROOT/scripts/update-versions.sh" "$TERRAFORM_REPO/scripts/"
     export PATH="$TERRAFORM_REPO/bin:$PATH"
 }
 

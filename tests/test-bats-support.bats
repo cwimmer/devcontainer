@@ -1,20 +1,10 @@
 #!/usr/bin/env bats
 
 load 'test_helper/common'
-load 'test_helper/updater'
 load_bats_helpers
-
-setup() {
-    setup_updater
-}
 
 @test "make upgrade-bats target is available" {
     run make -s -n -C "$REPO_ROOT" upgrade-bats
-    assert_success
-}
-
-@test "upgrade check for bats succeeds" {
-    run bash "$UPDATER_REPO/scripts/update-versions.sh" --tool bats --check-only
     assert_success
 }
 

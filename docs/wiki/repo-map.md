@@ -18,7 +18,8 @@ confidence: high
 | `.devcontainer/` | Devcontainer build, automatic startup setup, extensions, mounts, and feature lock |
 | `.github/workflows/` | GitHub Actions image build, verification, and publication workflow |
 | `.opencode/` | OpenCode command configuration |
-| `scripts/` | Version updates, remote update-and-test driver, and v2 image verification |
+| `scripts/` | Remote update-and-test driver and v2 image verification |
+| `updatecli.d/` | Native tool-version discovery and pin-update manifests |
 | `tests/` | BATS integration tests and Python/Bash test helpers |
 | `docs/` | Design records, requests, plans, and the repository wiki |
 | `superpowers` | Git submodule pointing to `obra/superpowers`; its files are maintained in that separate repository |
@@ -43,7 +44,7 @@ The image and version-management relationships are summarized in
 - `.devcontainer/devcontainer-lock.json` — locked devcontainer feature resolution
 - `.github/workflows/image-build.yaml` — automated image build and publication workflow
 - `.opencode/commands/update-devcontainer.md` — OpenCode version-update workflow instructions
-- `scripts/update-versions.sh` — tool-version discovery and pin updates
+- `updatecli.d/` — native tool-version discovery and pin updates through Make
 - `scripts/verify-opencode2.sh` — local v2 image verification
 - `tests/run-bats.sh` — focused source-test wrapper
 - `tests/run-source-tests.sh` — offline host source/unit/mock gate
@@ -65,8 +66,8 @@ The image and version-management relationships are summarized in
 - `tests/test_helper/devcontainer-contract.jq` — v2 configuration and lock contract
 - `tests/test_opencode_helpers.py` — Python helper regressions
 - `tests/test_helper/common.bash` — shared repository-root setup
-- `tests/test_helper/updater.bash` — version-updater fixture setup
-- `tests/test_helper/updater-curl.bash` — mocked version-discovery responses
+- `tests/test_helper/github-latest-updatecli.bash` — native GitHub release fixtures and CLI/fallback sentinels
+- `tests/test_helper/aggregate-updatecli.bash` — sequential aggregate upgrade fixtures
 - `tests/test_helper/image-build.bash` — image-build fixture setup and assertion entry points
 - `tests/test_helper/image-docker.py` — image-check Docker mock
 - `tests/test_helper/image_assertions.py` — image-check semantic assertions
