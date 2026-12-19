@@ -277,6 +277,7 @@ class SourceRunnerTests(unittest.TestCase):
             "file",
             "devcontainer",
             "validation-hooks",
+            "container-startup",
         ):
             self.assertIn(f"test-{name}-support.bats", result.stdout)
         self.assertNotIn("runtime/", result.stdout)

@@ -16,7 +16,7 @@ Post-start setup automatically verifies or repairs the cache and installs the
 configured Git hooks and their environments.
 
 `make test_source` runs Ruff, all `tests/test_*.py` regressions, and the explicit
-six source BATS suites. The dedicated devcontainer suite checks the config,
+seven source BATS suites. The dedicated devcontainer suite checks the config,
 including the OpenCode v2 storage mount, and the feature lock with jq. Other
 checks include workflow contracts, native Updatecli manifests with local release
 fixtures, sequential aggregate upgrades, and mocked Docker orchestration. They do
@@ -39,6 +39,12 @@ argument list, rejects deletion of required config and missing tools, and
 verifies that an unstaged repair cannot hide a staged regression or be lost
 when the commit is rejected.
 
+The startup suite runs the lifecycle script from outside a checkout with spaces
+in its path. It checks stage failures, rejects attempts to use a parent
+checkout, and verifies that inherited Git selectors cannot redirect hook
+installation. A real commit after two starts runs both the existing hook and
+the installed check. A conflicting `core.hooksPath` stays unchanged.
+
 The focused wrapper accepts only explicit source BATS filenames. The
 [contributor source-testing guide](../../CONTRIBUTING.md#source-testing)
 owns the commands; its [setup and hooks section](../../CONTRIBUTING.md#development-setup-and-git-hooks)
@@ -47,9 +53,9 @@ locally; CI reruns source validation before image builds.
 
 ## Image and complete remote checks
 
-`tests/runtime/test-base-runtime.bats` contains actual `file` smoke checks,
-Updatecli default-asdf version verification, and Runner.Server release identity
-and bounded loopback HTTP startup checks.
+`tests/runtime/test-base-runtime.bats` checks the startup prerequisites and
+seeded dependencies, exercises `file` and the default asdf Updatecli version,
+and checks Runner.Server release identity and bounded loopback HTTP startup.
 `tests/run-image-tests.sh` runs only that suite in a built base image without
 host Python dependency setup. Make retains base metadata/BATS/gh smoke checks,
 v1 `opencode --version`, and the v2 pin/runtime verifier.
@@ -80,14 +86,14 @@ not establish CI/publication.
 - `tests/run-source-tests.sh` — source suite, lint/unit discovery, external guards
 - `tests/run-bats.sh` — focused source wrapper
 - `tests/run-image-tests.sh` — image-only BATS runner
-- `tests/runtime/test-base-runtime.bats` — file-command runtime checks
+- `tests/runtime/test-base-runtime.bats` — installed startup prerequisites, seeded dependency check, and tool smoke checks
 - `tests/test_helper/runner_server_runtime.py` — Runner.Server release and bounded startup checks
 - `tests/test_runner_server_runtime.py` — offline runtime-helper regressions
 - `tests/requirements.txt` — Python dependency pins
 - `tests/test_helper/test_environment.py` — environment setup/check/cache
 - `.devcontainer/post-start.sh` — startup setup and hook installation
 - `.devcontainer/devcontainer.json` — startup lifecycle and image pull
-- `tests/test_container_setup.py` — startup and image recipe regressions
+- `tests/test-container-startup-support.bats` — startup failure, checkout isolation, and hook preservation scenarios
 - `tests/test_helper/common.bash` — portable helper resolution
 - `tests/test_helper/deny-external.sh` — fail-closed external command guard
 - `tests/test-bats-support.bats` — BATS installation, documentation and Make availability contracts

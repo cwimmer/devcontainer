@@ -51,13 +51,14 @@ for normal container startup and automatic development setup.
 ## Verification and publication
 
 The BATS suites check tooling, version-update behavior, image build orchestration,
-devcontainer configuration, and commit protection. The devcontainer suite checks
-the v2 storage mount and feature lock with jq. The commit suite exercises the
-local pre-commit hook in disposable Git repositories with a small Make target
-that prevents recursive source runs. Docker operations and network responses
-are mocked for source-level scenarios. `make test_source`
-runs these source contracts and Python regressions without real image operations
-or live discovery. Actual runtime BATS checks are separated under `tests/runtime`.
+devcontainer configuration, startup, and commit protection. The devcontainer
+suite checks the v2 storage mount and feature lock with jq. The commit suite
+exercises the local pre-commit hook in disposable Git repositories with a small
+Make target that prevents recursive source runs. The startup suite checks
+failure handling and workspace ownership with isolated Git and pre-commit state.
+Docker operations and network responses are mocked for source-level scenarios.
+`make test_source` runs these source contracts and Python regressions without
+real image operations or live discovery. Runtime BATS checks live under `tests/runtime`.
 Pre-commit and an early CI step share the source gate; `make upgrade` remains a
 pin editor. The remote driver always runs `make test_all`, including unchanged
 updates, adding both-architecture builds and host-native runtime checks.
@@ -83,8 +84,10 @@ Each multi-platform stage pushes only on `main`.
 - `tests/test_helper/aggregate-updatecli.bash` — offline aggregate upgrade fixtures
 - `tests/test-devcontainer-support.bats` — devcontainer configuration, storage mount, and feature lock checks
 - `tests/test-validation-hooks-support.bats` — local source hook and staged content checks
+- `tests/test-container-startup-support.bats` — startup stages and checkout ownership checks
 - `tests/run-source-tests.sh` — source-only gate
 - `tests/run-image-tests.sh` — built-image BATS gate
+- `tests/runtime/test-base-runtime.bats` — built-image prerequisites, seeded dependencies, and tool checks
 - `tests/test_helper/runner_server_runtime.py` — release identity and bounded HTTP startup verification
 - `scripts/update-devcontainer.sh` — complete remote update/validation sequence
 - `.pre-commit-config.yaml` — commit-time source/lint gate
