@@ -1,7 +1,7 @@
 ---
 title: Repo Map
 type: repo-map
-updated: 2026-12-14
+updated: 2026-12-19
 confidence: high
 ---
 
@@ -62,6 +62,8 @@ The image and version-management relationships are summarized in
 - `tests/test-gh-support.bats` — GitHub CLI installation checks
 - `tests/test-file-support.bats` — file-command README contract
 - `tests/test-opencode-support.bats` — updater, image, volume-copy, and configuration integration checks
+- `tests/test-devcontainer-support.bats` — dedicated devcontainer configuration and lock suite
+- `tests/test_helper/devcontainer-contract.jq` — v2 configuration and lock contract
 - `tests/test_opencode_helpers.py` — Python helper regressions
 - `tests/test_helper/common.bash` — shared repository-root setup
 - `tests/test_helper/updater.bash` — version-updater fixture setup

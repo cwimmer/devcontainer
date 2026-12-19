@@ -338,7 +338,7 @@ class SourceRunnerTests(unittest.TestCase):
         result, events = self.run_fixture()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(events, ["check", "format", "unittest", "bats"])
-        for name in ("bats", "gh", "opencode", "file"):
+        for name in ("bats", "gh", "opencode", "file", "devcontainer"):
             self.assertIn(f"test-{name}-support.bats", result.stdout)
         self.assertNotIn("runtime/", result.stdout)
 

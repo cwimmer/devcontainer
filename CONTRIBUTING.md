@@ -49,14 +49,15 @@ Run a focused source BATS suite if needed:
 
 ```sh
 bash tests/run-bats.sh tests/test-opencode-support.bats
+bash tests/run-bats.sh tests/test-devcontainer-support.bats
 ```
 
 `run-bats.sh` accepts explicit source-suite filenames, not runtime files or
 arbitrary BATS options. BATS remains the integration runner: keep command
-orchestration, simple assertions, and readable scenario intent in BATS.
-Literal heredocs are suitable for short fixture data, while substantial
-Python-backed assertions belong in named Python helpers, organized by purpose
-rather than line count. Command-log checks live in
+orchestration and readable scenarios in BATS, and use jq for JSON checks such
+as the repository devcontainer config and feature lock. Follow the
+[testing philosophy](AGENTS.md#testing-philosophy) for new checks. Existing
+Python command-log checks live in
 `tests/test_helper/image_assertions.py`, semantic workflow checks in
 `tests/test_helper/workflow_assertions.py`, and their Python regressions in
 `tests/test_opencode_helpers.py`.
