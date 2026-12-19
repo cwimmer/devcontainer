@@ -14,7 +14,9 @@ files. Extend the current BATS suite using small Bash/socat HTTP fixtures.
 
 **Spec:** `docs/superpowers/specs/2026-12-19-final-individual-updatecli-design.md`
 
-**Execution status:** Implemented and verified; independent final review pending.
+**Execution status:** Implemented and independently reviewed. The Important
+whitespace compatibility finding is fixed and verified. Awaiting owner integration
+choice; not merged or pushed.
 
 ## Global Constraints
 
@@ -216,8 +218,16 @@ to the already registered OpenCode suite; no new suite/runner/provisioning chang
     transformer `findsubmatch: {pattern: '^v([0-9]+)\.', captureindex: 1}`,
     then `trimprefix: v`. That last transformer is an intentional empty-result
     guard (no-op on major digits), following existing find/guard practice.
-  Use the spec's exact file-target regex/template, substituting the table's
-  target ID, filename and ARG. Replace only the three Make Bash commands with
+  Use the spec's exact file-target regex and destination. For Go/kubectl, pass
+  source bytes through a target `addprefix: ARG <ARG>=` transformer and omit
+  `replacepattern`: runtime YAML interpolation otherwise strips trailing
+  whitespace, as demonstrated and fixed during final review. Node retains the
+  spec's replacement template because its extracted major has only digits.
+  Keep a natural source-referencing target name (`Set <ARG> to {{ source "version" }}`)
+  for Go/kubectl: the installed CLI otherwise reports source failures as successful
+  skips after removing the replacement-template reference. Regression cases must
+  retain nonzero preview/apply on failures.
+  Replace only the three Make Bash commands with
   the direct invocation; preserve echoes/PHONYs.
   Delete only `upgrade-golang`, `upgrade-kubectl`, `upgrade-nodejs` from the legacy
   Python tuple; aggregate stays. If separate cleanup has replaced it, adjust its
@@ -237,11 +247,11 @@ to the already registered OpenCode suite; no new suite/runner/provisioning chang
   fail the corresponding named profile/tree test. Restore each copy, retain
   failure logs, and rerun unmodified focused BATS GREEN. No owner pin changes.
 
-  Measured adjustment: removing kubectl's suffix transformer is equivalent for
-  the endpoint-shaped fixtures because the native target rendering also omits
-  the terminal LF. The approved explicit transformer remains. Do not add an
-  internal-text assertion just to kill an equivalent mutation; full-tree
-  with/without-newline behavior is tested. Native debug evidence is retained.
+  Measured adjustment: the initial YAML-interpolated target made suffix removal
+  an equivalent mutation, but also incorrectly lost trailing spaces. After the
+  review fix passes source bytes directly, removing kubectl's suffix transformer
+  fails the whole-tree newline test as originally intended. Both observations
+  are retained; no internal-text assertion or compatibility waiver was needed.
 
 - [x] **Step 6: Update contributor maintenance guidance.**
   Explain eighteen direct individual routes and aggregate as the sole Bash Make
@@ -271,15 +281,36 @@ to the already registered OpenCode suite; no new suite/runner/provisioning chang
 
 ## Independent review and handoff
 
-- [ ] Obtain one independent final whole-branch review against the approved spec,
+- [x] Obtain one independent final whole-branch review against the approved spec,
   this plan, complete diff and all five Review Focus items. Address material
   findings inline with RED/GREEN evidence and rerun affected/full gates.
-- [ ] Record actual results, native spelling adjustments, review findings and
+- [x] Record actual results, native spelling adjustments, review findings and
   limits in this plan's ignored execution ledger; mark completed checkboxes.
 - Hand the owner the branch/commit, measured gates and absolute-path `code ...`
   review commands. Preserve evidence and worktree pending integration choice.
   Do not merge, push, perform live owner upgrades, build images, convert aggregate
   or retire Bash without separate authorization.
+
+### Verification and review outcome
+
+Initial implementation: `55208628e21427057e3152f57d16f22ca806752f`.
+Independent review passed 97 Python tests and 145 BATS scenarios and identified
+one Important compatibility issue: runtime replacement-template rendering dropped
+Go/kubectl trailing whitespace. Two new regressions reproduced it before a fix.
+Native target transformers now preserve source bytes, including trailing spaces
+and tabs, while source-referencing names preserve nonzero source-error exits.
+
+Post-fix verification: 97 Python tests, 147 BATS scenarios and 128 focused BATS
+scenarios pass. Explicit newline-transformer removal now fails the exact-tree
+test; the earlier equivalent-mutation observation is superseded. All other
+selection/targeting mutations were caught. No compatibility waiver is required.
+Protected pins/backups, fifteen prior manifests, updater/defaults/provisioning and
+the installed executable remain unchanged.
+
+No Critical or Minor findings were reported. Review was independent; its fix was
+verified inline by RED→GREEN and complete gates, without another review dispatch.
+Broader schema defense, aggregate/Bash retirement, separate test cleanup and live
+availability/image/runtime/CI/publication verification remain outside this batch.
 
 ## Wiki context used
 

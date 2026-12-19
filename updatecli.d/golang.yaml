@@ -12,9 +12,13 @@ sources:
 
 targets:
   golang:
+    # Keep source failures fatal rather than reporting successful skips.
+    name: 'Set GOLANG_VERSION to {{ source "version" }}'
     kind: file
     sourceid: version
+    transformers:
+      # Pass replacement bytes directly, avoiding runtime YAML scalar folding.
+      - addprefix: ARG GOLANG_VERSION=
     spec:
       file: Dockerfile
       matchpattern: '(?m)^ARG GOLANG_VERSION=.*$'
-      replacepattern: 'ARG GOLANG_VERSION={{ source "version" }}'

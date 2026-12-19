@@ -415,6 +415,30 @@ v9.8rc1\n|9.8rc1
 CASES
 }
 
+@test "Go preserves first-line trailing whitespace" {
+    local backups suffix
+    for backups in present absent; do
+        for suffix in ' ' $'\t'; do
+            echo "# Go trailing whitespace: backups=$backups suffix=$(printf %q "$suffix")" >&3
+            setup_native_final_individual golang "$backups"
+            printf 'go9.8.7%s\nmetadata\n' "$suffix" > "$FINAL_RESPONSE"
+            assert_final_individual_version "9.8.7$suffix"
+        done
+    done
+}
+
+@test "kubectl preserves designation trailing whitespace" {
+    local backups suffix
+    for backups in present absent; do
+        for suffix in ' ' $'\t'; do
+            echo "# kubectl trailing whitespace: backups=$backups suffix=$(printf %q "$suffix")" >&3
+            setup_native_final_individual kubectl "$backups"
+            printf 'v9.8.7%s\n' "$suffix" > "$FINAL_RESPONSE"
+            assert_final_individual_version "9.8.7$suffix"
+        done
+    done
+}
+
 @test "kubectl follows HTTP redirects natively" {
     setup_native_final_individual kubectl present
     sed -i "s|$FINAL_URL|${FINAL_URL%/release}/redirect|" "$FINAL_MANIFEST"
