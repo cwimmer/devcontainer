@@ -745,11 +745,6 @@ ARGS
     grep -Fx 'Runner.Server is installed but is not started automatically.' "$REPO_ROOT/README.md"
 }
 
-@test "repository devcontainer selects v2 and isolated persistence" {
-    run python3 "$REPO_ROOT/tests/test_helper/data_copy_assertions.py" config "$REPO_ROOT"
-    assert_success
-}
-
 @test "data preparation help and malformed arguments are handled before Docker" {
     run "$DATA_COPY_SCRIPT" --help
     assert_success

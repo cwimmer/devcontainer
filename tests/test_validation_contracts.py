@@ -1,12 +1,10 @@
 """Behavioral contracts for source-only and full validation."""
 
-import copy
 import json
 import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 from collections.abc import Hashable
@@ -14,9 +12,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 import yaml
-
-sys.path.insert(0, str(Path(__file__).parent / "test_helper"))
-from data_copy_assertions import check_devcontainer
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -216,69 +211,6 @@ class RuffPinContractTests(unittest.TestCase):
         )
 
 
-class DevcontainerContractTests(unittest.TestCase):
-    def setUp(self):
-        self.config = json.loads((ROOT / ".devcontainer/devcontainer.json").read_text())
-        self.lock = json.loads(
-            (ROOT / ".devcontainer/devcontainer-lock.json").read_text()
-        )
-
-    def check(self, config, lock):
-        with tempfile.TemporaryDirectory(prefix="configuration fixture ") as directory:
-            root = Path(directory)
-            (root / ".devcontainer").mkdir()
-            (root / ".devcontainer/devcontainer.json").write_text(json.dumps(config))
-            (root / ".devcontainer/devcontainer-lock.json").write_text(json.dumps(lock))
-            check_devcontainer(root)
-
-    def test_current_v4_configuration_passes(self):
-        self.assertEqual(
-            self.config.get("postStartCommand"),
-            ["bash", ".devcontainer/post-start.sh"],
-        )
-        self.assertEqual(self.config.get("waitFor"), "postStartCommand")
-        self.assertIn("--pull", self.config["build"].get("options", []))
-        self.check(self.config, self.lock)
-
-    def test_inconsistent_configuration_is_rejected(self):
-        feature = "ghcr.io/devcontainers/features/docker-in-docker:4"
-        mutations = [
-            lambda c, lock: c.update(features={}),
-            lambda c, lock: c.update(features={feature.replace(":4", ":2"): {}}),
-            lambda c, lock: c["features"][feature].update(moby=False),
-            lambda c, lock: lock["features"][feature].update(version="4.0.0"),
-            lambda c, lock: lock["features"][feature].update(integrity="sha256:wrong"),
-            lambda c, lock: lock["features"][feature].update(resolved="wrong"),
-            lambda c, lock: c["customizations"]["vscode"]["extensions"].remove(
-                "Gruntfuggly.todo-tree"
-            ),
-            lambda c, lock: c["build"].update(dockerfile="../Dockerfile.OpenCode"),
-            lambda c, lock: c.update(
-                mounts=[
-                    "source=devcontainer-opencode-data,target=/root/.local/share/opencode,type=volume"
-                ]
-            ),
-            lambda c, lock: c.update(
-                mounts=["source=config,target=/root/.config/opencode,type=volume"]
-            ),
-            lambda c, lock: c.update(postCreateCommand="migrate"),
-            lambda c, lock: c.update(postStartCommand="migrate"),
-            lambda c, lock: c.update(
-                postStartCommand=["bash", ".devcontainer/post-start.sh", "extra"]
-            ),
-            lambda c, lock: c.update(waitFor="postCreateCommand"),
-            lambda c, lock: c["build"].update(options=[]),
-            lambda c, lock: c.update(postAttachCommand="migrate"),
-        ]
-        for number, mutate in enumerate(mutations):
-            with self.subTest(mutation=number):
-                config, lock = copy.deepcopy(self.config), copy.deepcopy(self.lock)
-                mutate(config, lock)
-                expected = TypeError if number < 2 else (AssertionError, ValueError)
-                with self.assertRaises(expected):
-                    self.check(config, lock)
-
-
 class SourceRunnerTests(unittest.TestCase):
     def run_fixture(self, arguments=(), failure="", escape="", makeflags=""):
         self.assertTrue((ROOT / "tests/run-source-tests.sh").exists())
@@ -338,7 +270,7 @@ class SourceRunnerTests(unittest.TestCase):
         result, events = self.run_fixture()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(events, ["check", "format", "unittest", "bats"])
-        for name in ("bats", "gh", "opencode", "file"):
+        for name in ("bats", "gh", "opencode", "file", "devcontainer"):
             self.assertIn(f"test-{name}-support.bats", result.stdout)
         self.assertNotIn("runtime/", result.stdout)
 

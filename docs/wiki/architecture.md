@@ -1,7 +1,7 @@
 ---
 title: Architecture
 type: architecture
-updated: 2026-12-14
+updated: 2026-12-19
 confidence: high
 ---
 
@@ -47,8 +47,9 @@ for normal container startup and automatic development setup.
 ## Verification and publication
 
 The BATS suite checks tooling, version-update behavior, image build orchestration,
-devcontainer configuration, and safe data-copy behavior. Docker operations and
-network responses are mocked for source-level scenarios. `make test_source`
+devcontainer configuration, and safe data-copy behavior. The dedicated
+devcontainer suite checks the config and feature lock with jq. Docker operations
+and network responses are mocked for source-level scenarios. `make test_source`
 runs these source contracts and Python regressions without real image operations
 or live discovery. Actual runtime BATS checks are separated under `tests/runtime`.
 Pre-commit and an early CI step share the source gate; `make upgrade` remains a
@@ -72,7 +73,8 @@ the v2 image's runtime version before its multi-platform publication step.
 - `tests/test_helper/test_environment.py` — shared seeded and checkout cache provisioning
 - `tests/requirements.txt` — Python test dependency pins
 - `.github/workflows/image-build.yaml` — CI build, test, verify, and conditional push stages
-- `tests/test-opencode-support.bats` — updater, data-copy, image-build, and devcontainer checks
+- `tests/test-opencode-support.bats` — updater, data-copy, and image-build checks
+- `tests/test-devcontainer-support.bats` — devcontainer and lock checks independent of volume copy
 - `tests/run-source-tests.sh` — source-only gate
 - `tests/run-image-tests.sh` — built-image BATS gate
 - `tests/test_helper/runner_server_runtime.py` — release identity and bounded HTTP startup verification

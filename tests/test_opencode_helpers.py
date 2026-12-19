@@ -84,11 +84,9 @@ class ValidationTypeTests(unittest.TestCase):
                     self.assertIn("jobs.build.steps[0].id", result.stderr)
 
     def test_type_validators_reject_wrong_types(self):
-        import data_copy_assertions
         import workflow_assertions
 
         for validator, value in (
-            (data_copy_assertions.require_mapping, []),
             (workflow_assertions._mapping, []),
             (workflow_assertions._sequence, {}),
             (workflow_assertions._split_values, []),
@@ -115,9 +113,6 @@ class ValidationTypeTests(unittest.TestCase):
             root = Path(temporary)
             workflow_path = root / "workflow.yaml"
             workflow_path.write_text("[]", encoding="utf-8")
-            config = root / ".devcontainer" / "devcontainer.json"
-            config.parent.mkdir()
-            config.write_text("[]", encoding="utf-8")
             workflow = load_workflow(ROOT.parent / ".github/workflows/image-build.yaml")
             verify = next(
                 step
@@ -129,7 +124,6 @@ class ValidationTypeTests(unittest.TestCase):
             invalid_run.write_text(yaml.safe_dump(workflow), encoding="utf-8")
             cases = (
                 ("workflow_assertions.py", [str(workflow_path), "v2"], "workflow.yaml"),
-                ("data_copy_assertions.py", ["config", str(root)], "devcontainer.json"),
                 (
                     "workflow_assertions.py",
                     [str(invalid_run), "v2"],

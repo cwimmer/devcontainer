@@ -1,7 +1,7 @@
 ---
 title: Repo Map
 type: repo-map
-updated: 2026-12-14
+updated: 2026-12-19
 confidence: high
 ---
 
@@ -54,14 +54,16 @@ The image and version-management relationships are summarized in
 - `tests/test_runner_server_runtime.py` — runtime-helper offline regressions
 - `tests/test_helper/test_environment.py` — pinned test setup and reusable cache
 - `tests/test_container_setup.py` — startup and image setup regressions
-- `tests/test_validation_contracts.py` — source/full/remote/configuration contracts
+- `tests/test_validation_contracts.py` — source runner, full validation, and remote driver contracts
 - `tests/test_validation_environment.py` — dependency setup/cache regressions
 - `tests/test_validation_hooks.py` — staged-change/commit-gate regressions
 - `scripts/update-devcontainer.sh` — deterministic remote update-and-test driver
 - `tests/test-bats-support.bats` — BATS wiring checks
 - `tests/test-gh-support.bats` — GitHub CLI installation checks
 - `tests/test-file-support.bats` — file-command README contract
-- `tests/test-opencode-support.bats` — updater, image, volume-copy, and configuration integration checks
+- `tests/test-opencode-support.bats` — updater, image, and volume-copy integration checks
+- `tests/test-devcontainer-support.bats` — dedicated devcontainer configuration and lock suite
+- `tests/test_helper/devcontainer-contract.jq` — v2 configuration and lock contract
 - `tests/test_opencode_helpers.py` — Python helper regressions
 - `tests/test_helper/common.bash` — shared repository-root setup
 - `tests/test_helper/updater.bash` — version-updater fixture setup
@@ -72,7 +74,7 @@ The image and version-management relationships are summarized in
 - `tests/test_helper/workflow_assertions.py` — CI workflow semantic assertions
 - `tests/test_helper/data-copy.bash` — volume-copy fixture setup
 - `tests/test_helper/data-copy-docker.py` — volume-copy Docker mock
-- `tests/test_helper/data_copy_assertions.py` — volume-copy and configuration assertions
+- `tests/test_helper/data_copy_assertions.py` — mocked volume-copy command assertions
 - `docs/requests/additional-tools.md` — example project request record
 - `docs/superpowers/specs/2026-10-15-opencode-v2-devcontainer-design.md` — v2 devcontainer design record
 - `docs/superpowers/plans/2026-10-15-opencode-v2-devcontainer.md` — corresponding implementation plan

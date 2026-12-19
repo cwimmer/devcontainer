@@ -1,7 +1,7 @@
 ---
 title: Testing
 type: testing
-updated: 2026-12-14
+updated: 2026-12-19
 confidence: high
 ---
 
@@ -16,9 +16,10 @@ Post-start setup automatically verifies or repairs the cache and installs the
 configured Git hooks and their environments.
 
 `make test_source` runs Ruff, all `tests/test_*.py` regressions, and the explicit
-four-file source BATS suite. These checks include independent devcontainer and
-workflow contracts, fixture-based updater discovery, and mocked Docker
-orchestration. They do not build/run/pull images or access real version APIs.
+five source BATS suites. The dedicated devcontainer suite checks the config and
+feature lock with jq. Other checks include workflow contracts, fixture-based
+updater discovery, and mocked Docker orchestration. They do not build/run/pull
+images or access real version APIs.
 Unmocked Docker/curl/wget calls are denied and logged; even swallowed failures
 fail the outer runner.
 
@@ -89,8 +90,10 @@ not establish CI/publication.
 - `tests/test-gh-support.bats` — source contracts and mocked gh updater
 - `tests/test-file-support.bats` — README contract only
 - `tests/test-opencode-support.bats` — source/update/copy/Make/verifier contracts
+- `tests/test-devcontainer-support.bats` — standalone configuration and lock scenarios
+- `tests/test_helper/devcontainer-contract.jq` — configuration and lock expectations
 - `tests/test_opencode_helpers.py` — semantic helper regressions
-- `tests/test_validation_contracts.py` — configuration/runner/full/remote behavior
+- `tests/test_validation_contracts.py` — source runner, full validation, and remote driver behavior
 - `tests/test_validation_environment.py` — cache, setup, and helper regressions
 - `tests/test_validation_hooks.py` — disposable-repository commit isolation
 - `tests/test_helper/workflow_assertions.py` — source gate and publication semantics
