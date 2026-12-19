@@ -1,0 +1,19 @@
+---
+name: Upgrade asdf
+
+sources:
+  version:
+    kind: json
+    spec:
+      file: https://api.github.com/repos/asdf-vm/asdf/releases/latest
+      key: tag_name
+      engine: dasel/v3
+
+targets:
+  asdf:
+    kind: file
+    sourceid: version
+    spec:
+      file: Dockerfile
+      matchpattern: '(?m)^ARG ASDF_VERSION=.*$'
+      replacepattern: 'ARG ASDF_VERSION={{ source "version" }}'

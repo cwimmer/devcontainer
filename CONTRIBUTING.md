@@ -118,8 +118,9 @@ make upgrade-terraform        # Terraform only, directly through Updatecli
 make upgrade-tflint           # tflint only, directly through Updatecli
 make upgrade-opencode         # OpenCode v1 only, directly through Updatecli
 make upgrade-opencode2        # OpenCode v2 only, directly through Updatecli
-make upgrade-updatecli        # Updatecli only
-make upgrade-runner-server    # Runner.Server only
+make upgrade-updatecli        # Updatecli pin only, directly through Updatecli
+make upgrade-runner-server    # Runner.Server only, directly through Updatecli
+make upgrade-asdf             # asdf only, directly through Updatecli
 bash scripts/update-versions.sh --all --check-only
 bash scripts/update-versions.sh --tool opencode2 --version 2.0.29
 ```
@@ -177,16 +178,36 @@ updatecli pipeline diff --config updatecli.d/tflint.yaml \
     --disable-changelog --disable-version-check
 ```
 
-These nine targets and the individual Terraform, OpenCode v1, and OpenCode v2
-targets are the twelve direct Updatecli routes. None stages, commits, pushes,
-creates backups, or modifies existing `.backup` files.
+`make upgrade-asdf` uses `updatecli.d/asdf.yaml` to read GitHub Latest for
+`asdf-vm/asdf` and write the complete tag to `ARG ASDF_VERSION` in `Dockerfile`.
+It preserves a leading `v` and adds no semver or release-flag filter.
 
-`make upgrade` and the individual `upgrade-golang`, `upgrade-kubectl`,
-`upgrade-updatecli`, `upgrade-runner-server`, `upgrade-asdf`, and `upgrade-nodejs`
-targets still use the existing Bash updater. In particular, aggregate OpenCode v2
-discovery still selects the highest stable 2.x version from npm, rather than
-GitHub's latest designation, until separately migrated. The Bash script's
-explicit-version interface is unchanged.
+`make upgrade-updatecli` and `make upgrade-runner-server` use their matching
+`updatecli.d/<tool>.yaml` manifests and the same GitHub Latest repositories as
+the Bash updater: `updatecli/updatecli` and `ChristopherHX/runner.server`. They
+retain the stricter existing policy: both `draft` and `prerelease` must be false,
+and `tag_name` must be canonical `vMAJOR.MINOR.PATCH`. They strip `v` and update
+only `ARG UPDATECLI_VERSION` or `ARG RUNNER_SERVER_VERSION` in `Dockerfile`.
+Unprefixed tags, leading-zero components, prerelease/build suffixes and invalid
+metadata fail; any major is allowed, including zero. Upgrading the Updatecli pin
+does not replace the locally running Updatecli executable. Preview it with:
+
+```sh
+updatecli pipeline diff --config updatecli.d/updatecli.yaml \
+    --disable-changelog --disable-version-check
+```
+
+These three targets also use tokenless public REST, subject to GitHub rate limits,
+without history searching or fallback. Together with the nine tools above and
+Terraform, OpenCode v1 and OpenCode v2, they are the fifteen direct Updatecli
+routes. None stages, commits, pushes, creates backups, or modifies existing
+`.backup` files. These targets only edit pins; success does not run validation.
+
+`make upgrade` and the individual `upgrade-golang`, `upgrade-kubectl`, and
+`upgrade-nodejs` targets still use the existing Bash updater. In particular,
+aggregate OpenCode v2 discovery still selects the highest stable 2.x version from
+npm, rather than GitHub's latest designation, until separately migrated. The Bash
+script's explicit-version interface is unchanged.
 
 Ruff upgrades require coordination: pre-commit autoupdate changes only the Ruff
 hook revision in `.pre-commit-config.yaml`, while source tests use the Ruff pin

@@ -35,7 +35,7 @@ teardown() {
         run make -sn -C "$GITHUB_LATEST_REPO" "upgrade-$tool"
         assert_success
         refute_output --regexp 'test_source|test_all|setup_tests|pre-commit|docker '
-    done < <(github_latest_cases)
+    done < <(github_latest_make_cases)
 }
 
 @test "GitHub Latest batch Make propagates CLI failures" {
@@ -52,7 +52,7 @@ teardown() {
             > "$BATS_TEST_TMPDIR/expected-arguments"
         cmp "$BATS_TEST_TMPDIR/expected-arguments" "$GITHUB_LATEST_ARGS"
         test ! -e "$GITHUB_LATEST_FALLBACK"
-    done < <(github_latest_cases)
+    done < <(github_latest_make_cases)
 }
 
 @test "GitHub Latest batch missing executable fails without Bash fallback" {
@@ -140,6 +140,149 @@ teardown() {
     assert_native_github_latest_failure
 }
 
+@test "final GitHub tools preview apply and repeat preserve exact pins and backups" {
+    local tool repository arg old_version version backups expected attempt
+    while IFS='|' read -r tool repository arg old_version version; do
+        for backups in present absent; do
+            echo "# final tool: $tool backups=$backups" >&3
+            setup_native_github_final_three "$tool" "$repository" "$arg" "$backups" "$old_version"
+            snapshot_github_latest_fixture
+            run updatecli pipeline diff --config "$GITHUB_LATEST_MANIFEST" --disable-changelog --disable-version-check
+            assert_success
+            assert_output --partial "-ARG ${arg}=${old_version}"
+            assert_github_latest_fixture_unchanged
+            expected="$(mktemp -d "$BATS_TEST_TMPDIR/github-final-expected.XXXXXX")"
+            cp -a "$GITHUB_LATEST_BEFORE/." "$expected/"
+            sed -i "s/^ARG ${arg}=${old_version}$/ARG ${arg}=${version}/" "$expected/Dockerfile"
+            for attempt in 1 2; do
+                echo "# final apply: $tool backups=$backups attempt=$attempt" >&3
+                run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" "upgrade-$tool"
+                assert_success
+                diff -r "$expected" "$GITHUB_LATEST_REPO"
+            done
+        done
+    done < <(github_final_three_cases)
+}
+
+@test "asdf preserves unprefixed and noncanonical release tags" {
+    local tag expected
+    for tag in 9.8.7 v9.8.7+build; do
+        echo "# asdf tag: $tag" >&3
+        setup_native_github_final_three asdf asdf-vm/asdf ASDF_VERSION present v1.2.3
+        jq -n --arg tag "$tag" '{tag_name:$tag,draft:false,prerelease:false}' > "$GITHUB_LATEST_RESPONSE"
+        snapshot_github_latest_fixture
+        expected="$(mktemp -d "$BATS_TEST_TMPDIR/asdf-expected.XXXXXX")"
+        cp -a "$GITHUB_LATEST_BEFORE/." "$expected/"
+        sed -i "s/^ARG ASDF_VERSION=v1.2.3$/ARG ASDF_VERSION=$tag/" "$expected/Dockerfile"
+        run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" upgrade-asdf
+        assert_success
+        diff -r "$expected" "$GITHUB_LATEST_REPO"
+    done
+}
+
+@test "asdf does not adopt strict release flag filtering" {
+    setup_native_github_final_three asdf asdf-vm/asdf ASDF_VERSION present v1.2.3
+    printf '%s\n' '{"tag_name":"v9.8.7","draft":true,"prerelease":true}' > "$GITHUB_LATEST_RESPONSE"
+    snapshot_github_latest_fixture
+    local expected="$BATS_TEST_TMPDIR/asdf-expected"
+    cp -a "$GITHUB_LATEST_BEFORE" "$expected"
+    sed -i 's/^ARG ASDF_VERSION=v1.2.3$/ARG ASDF_VERSION=v9.8.7/' "$expected/Dockerfile"
+    run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" upgrade-asdf
+    assert_success
+    diff -r "$expected" "$GITHUB_LATEST_REPO"
+}
+
+@test "strict GitHub tools reject draft and prerelease flags" {
+    local tool repository arg old_version version flag
+    while IFS='|' read -r tool repository arg old_version version; do
+        if [[ "$tool" == asdf ]]; then continue; fi
+        for flag in draft prerelease; do
+            echo "# rejected flag: $tool $flag" >&3
+            setup_native_github_final_three "$tool" "$repository" "$arg" present "$old_version"
+            jq --arg flag "$flag" '.[$flag] = true' "$GITHUB_LATEST_RESPONSE" > "$GITHUB_LATEST_RESPONSE.changed"
+            mv "$GITHUB_LATEST_RESPONSE.changed" "$GITHUB_LATEST_RESPONSE"
+            assert_native_github_latest_rejected_release
+        done
+    done < <(github_final_three_cases)
+}
+
+@test "strict GitHub tools reject noncanonical tags" {
+    local tool repository arg old_version version tag
+    while IFS='|' read -r tool repository arg old_version version; do
+        if [[ "$tool" == asdf ]]; then continue; fi
+        for tag in 9.8.7 v09.8.7 v9.08.7 v9.8.07 v9.8 v9.8.7-rc.1 v9.8.7+build prefix-v9.8.7 ' v9.8.7' 'v9.8.7 '; do
+            echo "# rejected tag: $tool [$tag]" >&3
+            setup_native_github_final_three "$tool" "$repository" "$arg" present "$old_version"
+            jq -n --arg tag "$tag" '{tag_name:$tag,draft:false,prerelease:false}' > "$GITHUB_LATEST_RESPONSE"
+            assert_native_github_latest_rejected_release
+        done
+    done < <(github_final_three_cases)
+}
+
+@test "strict GitHub tools accept zero version" {
+    local tool repository arg old_version version expected
+    while IFS='|' read -r tool repository arg old_version version; do
+        if [[ "$tool" == asdf ]]; then continue; fi
+        echo "# zero version: $tool" >&3
+        setup_native_github_final_three "$tool" "$repository" "$arg" present "$old_version"
+        printf '%s\n' '{"tag_name":"v0.0.0","draft":false,"prerelease":false}' > "$GITHUB_LATEST_RESPONSE"
+        snapshot_github_latest_fixture
+        expected="$(mktemp -d "$BATS_TEST_TMPDIR/github-zero-expected.XXXXXX")"
+        cp -a "$GITHUB_LATEST_BEFORE/." "$expected/"
+        sed -i "s/^ARG ${arg}=1.2.3$/ARG ${arg}=0.0.0/" "$expected/Dockerfile"
+        run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" "upgrade-$tool"
+        assert_success
+        diff -r "$expected" "$GITHUB_LATEST_REPO"
+    done < <(github_final_three_cases)
+}
+
+@test "strict GitHub tools reject missing release flags" {
+    local tool repository arg old_version version flag
+    while IFS='|' read -r tool repository arg old_version version; do
+        if [[ "$tool" == asdf ]]; then continue; fi
+        for flag in draft prerelease; do
+            echo "# missing flag: $tool $flag" >&3
+            setup_native_github_final_three "$tool" "$repository" "$arg" present "$old_version"
+            jq --arg flag "$flag" 'del(.[$flag])' "$GITHUB_LATEST_RESPONSE" > "$GITHUB_LATEST_RESPONSE.changed"
+            mv "$GITHUB_LATEST_RESPONSE.changed" "$GITHUB_LATEST_RESPONSE"
+            assert_native_github_latest_rejected_release
+        done
+    done < <(github_final_three_cases)
+}
+
+@test "final GitHub source failures preserve all files" {
+    local failure
+    for failure in malformed missing-file missing-tag transport; do
+        echo "# final source failure: $failure" >&3
+        setup_native_github_final_three updatecli updatecli/updatecli UPDATECLI_VERSION present 1.2.3
+        case "$failure" in
+            malformed) printf '%s\n' '{broken' > "$GITHUB_LATEST_RESPONSE" ;;
+            missing-file) rm "$GITHUB_LATEST_RESPONSE" ;;
+            missing-tag) printf '%s\n' '{"draft":false,"prerelease":false}' > "$GITHUB_LATEST_RESPONSE" ;;
+            transport)
+                sed -i "s|file://$GITHUB_LATEST_RESPONSE|http://127.0.0.1:0/latest.json|" "$GITHUB_LATEST_MANIFEST"
+                ;;
+        esac
+        assert_native_github_latest_rejected_release
+    done
+}
+
+@test "final GitHub tools missing ARG fails unchanged" {
+    local tool repository arg old_version version
+    while IFS='|' read -r tool repository arg old_version version; do
+        echo "# final missing ARG: $tool" >&3
+        setup_native_github_final_three "$tool" "$repository" "$arg" present "$old_version"
+        sed -i "/^ARG ${arg}=/d" "$GITHUB_LATEST_REPO/Dockerfile"
+        assert_native_github_latest_failure
+    done < <(github_final_three_cases)
+}
+
+@test "final GitHub tools missing Dockerfile fails unchanged" {
+    setup_native_github_final_three updatecli updatecli/updatecli UPDATECLI_VERSION present 1.2.3
+    rm "$GITHUB_LATEST_REPO/Dockerfile"
+    assert_native_github_latest_failure
+}
+
 @test "Terraform Make target invokes Updatecli directly with approved arguments" {
     setup_terraform_make
     stub_terraform_updatecli
@@ -170,7 +313,7 @@ ARGS
 
 @test "aggregate and unmigrated application Make targets keep the Bash updater" {
     local tool target
-    for tool in all golang kubectl updatecli runner-server asdf nodejs; do
+    for tool in all golang kubectl nodejs; do
         if [[ "$tool" == all ]]; then
             target=upgrade
         else
@@ -790,20 +933,6 @@ ARGS
     assert_output --partial 'updatecli pipeline apply --config updatecli.d/opencode.yaml'
     refute_output --partial '--tool opencode2'
 
-    run make -s -n -C "$REPO_ROOT" upgrade
-    assert_success
-    assert_output --partial 'scripts/update-versions.sh --all'
-}
-
-@test "Make routes new upgrades independently and preserves all-tools route" {
-    run make -s -n -C "$REPO_ROOT" upgrade-updatecli
-    assert_success
-    assert_output --partial 'scripts/update-versions.sh --tool updatecli'
-    refute_output --partial '--tool runner-server'
-    run make -s -n -C "$REPO_ROOT" upgrade-runner-server
-    assert_success
-    assert_output --partial 'scripts/update-versions.sh --tool runner-server'
-    refute_output --partial '--tool updatecli'
     run make -s -n -C "$REPO_ROOT" upgrade
     assert_success
     assert_output --partial 'scripts/update-versions.sh --all'

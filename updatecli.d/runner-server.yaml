@@ -1,0 +1,25 @@
+---
+name: Upgrade runner-server
+
+sources:
+  version:
+    kind: json
+    spec:
+      # yamllint disable-line rule:line-length
+      file: https://api.github.com/repos/ChristopherHX/runner.server/releases/latest
+      key: >-
+        if (draft == false && prerelease == false)
+        { tag_name } else { "" }
+      engine: dasel/v3
+    transformers:
+      - find: '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+      - trimprefix: v
+
+targets:
+  runner-server:
+    kind: file
+    sourceid: version
+    spec:
+      file: Dockerfile
+      matchpattern: '(?m)^ARG RUNNER_SERVER_VERSION=.*$'
+      replacepattern: 'ARG RUNNER_SERVER_VERSION={{ source "version" }}'

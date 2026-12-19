@@ -1,0 +1,24 @@
+---
+name: Upgrade updatecli
+
+sources:
+  version:
+    kind: json
+    spec:
+      file: https://api.github.com/repos/updatecli/updatecli/releases/latest
+      key: >-
+        if (draft == false && prerelease == false)
+        { tag_name } else { "" }
+      engine: dasel/v3
+    transformers:
+      - find: '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+      - trimprefix: v
+
+targets:
+  updatecli:
+    kind: file
+    sourceid: version
+    spec:
+      file: Dockerfile
+      matchpattern: '(?m)^ARG UPDATECLI_VERSION=.*$'
+      replacepattern: 'ARG UPDATECLI_VERSION={{ source "version" }}'
