@@ -8,6 +8,7 @@ load 'test_helper/opencode-updatecli'
 load 'test_helper/opencode2-updatecli'
 load 'test_helper/github-latest-updatecli'
 load 'test_helper/final-individual-updatecli'
+load 'test_helper/aggregate-updatecli'
 load_bats_helpers
 
 setup() {
@@ -363,11 +364,46 @@ ARGS
     done < <(final_individual_cases)
 }
 
-@test "aggregate Make upgrade keeps the Bash updater" {
-    run make -sn -C "$REPO_ROOT" upgrade
+@test "aggregate Make upgrade runs all individual routes sequentially including under parallel Make" {
+    local jobs backups
+    for jobs in 1 8; do
+        for backups in present absent; do
+            echo "# aggregate success: jobs=$jobs backups=$backups" >&3
+            setup_aggregate_upgrade "$backups"
+            run make --no-print-directory -s -j"$jobs" -C "$GITHUB_LATEST_REPO" upgrade
+            assert_success
+            assert_aggregate_upgrade_result
+        done
+    done
+}
+
+@test "aggregate Make upgrade stops on first middle or final failure retaining earlier edits" {
+    local failed_tool backups
+    for failed_tool in terraform gh opencode2; do
+        for backups in present absent; do
+            echo "# aggregate failure: tool=$failed_tool backups=$backups" >&3
+            setup_aggregate_upgrade "$backups"
+            export AGGREGATE_FAIL_TOOL="$failed_tool"
+            run make --no-print-directory -s -j8 -C "$GITHUB_LATEST_REPO" upgrade
+            assert_failure
+            assert_output --partial 'Error 29'
+            assert_aggregate_upgrade_result "$failed_tool"
+        done
+    done
+}
+
+@test "aggregate Make upgrade dry run prints every individual route without executing it" {
+    setup_aggregate_upgrade present
+    run make --no-print-directory -sn -j8 -C "$GITHUB_LATEST_REPO" upgrade
     assert_success
-    assert_output --partial 'bash scripts/update-versions.sh --all'
-    refute_output --partial 'updatecli pipeline'
+    local tool
+    while read -r tool; do
+        assert_output --partial "updatecli pipeline apply --config updatecli.d/$tool.yaml"
+    done < <(aggregate_upgrade_tools)
+    refute_output --regexp 'test_source|test_all|setup_tests|pre-commit|docker |scripts/update-versions.sh'
+    test ! -s "$AGGREGATE_LOG"
+    test ! -e "$GITHUB_LATEST_FALLBACK"
+    assert_github_latest_fixture_unchanged
 }
 
 @test "final individuals preview apply and repeat preserve exact trees" {
@@ -938,7 +974,7 @@ ARGS
     assert_success
 }
 
-@test "Make upgrade targets route to the intended OpenCode lane and all tools" {
+@test "individual Make upgrade targets route to the intended OpenCode lane" {
     run make -s -n -C "$REPO_ROOT" upgrade-opencode2
     assert_success
     assert_output --partial 'updatecli pipeline apply --config updatecli.d/opencode2.yaml'
@@ -947,10 +983,6 @@ ARGS
     assert_success
     assert_output --partial 'updatecli pipeline apply --config updatecli.d/opencode.yaml'
     refute_output --partial '--tool opencode2'
-
-    run make -s -n -C "$REPO_ROOT" upgrade
-    assert_success
-    assert_output --partial 'scripts/update-versions.sh --all'
 }
 
 @test "new base tools discover and explicitly update only their own pin" {

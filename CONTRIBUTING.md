@@ -129,7 +129,14 @@ bash scripts/update-versions.sh --all --check-only
 bash scripts/update-versions.sh --tool opencode2 --version 2.0.29
 ```
 
-`make upgrade` and individual upgrade targets edit pins only; success does not
+`make upgrade` iterates the eighteen individual targets in the explicit
+`UPGRADE_TARGETS` list in `Makefile`, sequentially even under `make -j`.
+It stops with an error on the first failed target; later targets are not attempted,
+and earlier successful pin edits remain without rollback. Each target uses its
+existing Updatecli manifest and selection policy, including GitHub Latest stable
+2.x for OpenCode v2.
+
+Aggregate and individual upgrade targets edit pins only; success does not
 mean tests passed. Run the [source gate](#source-testing) before committing, or
 use the [remote driver](#image-builds-and-full-validation) for complete
 update-and-validation.
@@ -225,14 +232,14 @@ updatecli pipeline diff --config updatecli.d/nodejs.yaml \
     --disable-changelog --disable-version-check
 ```
 
-All eighteen individual upgrade targets now invoke Updatecli directly. None
-stages, commits, pushes, creates backups, or modifies existing `.backup` files.
-They only edit pins; success does not run validation.
+All eighteen individual upgrade targets invoke Updatecli directly. Aggregate
+and individual targets do not stage, commit, push, create backups, or modify
+existing `.backup` files. They only edit pins; success does not run validation.
 
-Aggregate `make upgrade` is the only Bash-backed Make upgrade route; the Bash
-updater has not been retired. Aggregate OpenCode v2 discovery still selects the
-highest stable 2.x version from npm, rather than GitHub's latest designation.
-The Bash script's explicit-version interface is unchanged.
+No Make upgrade route invokes the Bash updater, but the standalone script has not
+been retired. Its `--all`, check-only, explicit-version, backup and failure behavior
+is unchanged. In particular, standalone Bash OpenCode v2 discovery still selects
+the highest stable 2.x version from npm rather than GitHub's latest designation.
 
 Ruff upgrades require coordination: pre-commit autoupdate changes only the Ruff
 hook revision in `.pre-commit-config.yaml`, while source tests use the Ruff pin
