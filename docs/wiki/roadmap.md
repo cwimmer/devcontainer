@@ -1,7 +1,7 @@
 ---
 title: Roadmap
 type: operations
-updated: 2026-12-18
+updated: 2026-12-19
 confidence: high
 ---
 
@@ -338,7 +338,9 @@ Record `make test_all` evidence separately from actual CI and publication.
 - `AGENTS.md` — testing policy
 - `docs/superpowers/specs/2026-12-18-bats-first-design.md` — scope and test decisions
 - `tests/run-source-tests.sh` — current source selection and guards
-- `tests/test_helper/data_copy_assertions.py` — mixed migration and active configuration responsibilities
+- `tests/test-devcontainer-support.bats` — live configuration and lock scenarios
+- `tests/test_helper/devcontainer-contract.jq` — live configuration and lock expectations
+- `tests/test_helper/data_copy_assertions.py` — mocked volume-copy command assertions
 - `scripts/prepare-opencode2-data.sh` — retained command slated for retirement
 - `Dockerfile` — existing tools and image setup
 - `.devcontainer/post-start.sh` — startup sequence

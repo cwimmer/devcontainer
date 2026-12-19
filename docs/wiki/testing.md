@@ -17,8 +17,9 @@ configured Git hooks and their environments.
 
 `make test_source` runs Ruff, all `tests/test_*.py` regressions, and the explicit
 five source BATS suites. The dedicated devcontainer suite checks the config and
-feature lock with jq. Other checks include workflow contracts, fixture-based updater discovery, and mocked Docker
-orchestration. They do not build/run/pull images or access real version APIs.
+feature lock with jq. Other checks include workflow contracts, fixture-based
+updater discovery, and mocked Docker orchestration. They do not build/run/pull
+images or access real version APIs.
 Unmocked Docker/curl/wget calls are denied and logged; even swallowed failures
 fail the outer runner.
 
@@ -92,7 +93,7 @@ not establish CI/publication.
 - `tests/test-devcontainer-support.bats` — standalone configuration and lock scenarios
 - `tests/test_helper/devcontainer-contract.jq` — configuration and lock expectations
 - `tests/test_opencode_helpers.py` — semantic helper regressions
-- `tests/test_validation_contracts.py` — configuration/runner/full/remote behavior
+- `tests/test_validation_contracts.py` — source runner, full validation, and remote driver behavior
 - `tests/test_validation_environment.py` — cache, setup, and helper regressions
 - `tests/test_validation_hooks.py` — disposable-repository commit isolation
 - `tests/test_helper/workflow_assertions.py` — source gate and publication semantics
