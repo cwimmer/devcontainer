@@ -130,47 +130,65 @@ upgrade-kubectl:
 .PHONY: upgrade-tflint
 upgrade-tflint:
 	@echo "Updating tflint version in Dockerfile..."
-	@bash scripts/update-versions.sh --tool tflint
+	updatecli pipeline apply --config updatecli.d/tflint.yaml \
+		--commit=false --push=false \
+		--disable-changelog --disable-version-check
 
 .PHONY: upgrade-trivy
 upgrade-trivy:
 	@echo "Updating trivy version in Dockerfile..."
-	@bash scripts/update-versions.sh --tool trivy
+	updatecli pipeline apply --config updatecli.d/trivy.yaml \
+		--commit=false --push=false \
+		--disable-changelog --disable-version-check
 
 .PHONY: upgrade-terraform-docs
 upgrade-terraform-docs:
 	@echo "Updating terraform-docs version in Dockerfile..."
-	@bash scripts/update-versions.sh --tool terraform-docs
+	updatecli pipeline apply --config updatecli.d/terraform-docs.yaml \
+		--commit=false --push=false \
+		--disable-changelog --disable-version-check
 
 .PHONY: upgrade-doctl
 upgrade-doctl:
 	@echo "Updating doctl version in Dockerfile..."
-	@bash scripts/update-versions.sh --tool doctl
+	updatecli pipeline apply --config updatecli.d/doctl.yaml \
+		--commit=false --push=false \
+		--disable-changelog --disable-version-check
 
 .PHONY: upgrade-gh
 upgrade-gh:
 	@echo "Updating GitHub CLI version in Dockerfile..."
-	@bash scripts/update-versions.sh --tool gh
+	updatecli pipeline apply --config updatecli.d/gh.yaml \
+		--commit=false --push=false \
+		--disable-changelog --disable-version-check
 
 .PHONY: upgrade-bats
 upgrade-bats:
 	@echo "Updating bats version in Dockerfile..."
-	@bash scripts/update-versions.sh --tool bats
+	updatecli pipeline apply --config updatecli.d/bats.yaml \
+		--commit=false --push=false \
+		--disable-changelog --disable-version-check
 
 .PHONY: upgrade-helm
 upgrade-helm:
 	@echo "Updating helm version in Dockerfile..."
-	@bash scripts/update-versions.sh --tool helm
+	updatecli pipeline apply --config updatecli.d/helm.yaml \
+		--commit=false --push=false \
+		--disable-changelog --disable-version-check
 
 .PHONY: upgrade-kind
 upgrade-kind:
 	@echo "Updating kind version in Dockerfile..."
-	@bash scripts/update-versions.sh --tool kind
+	updatecli pipeline apply --config updatecli.d/kind.yaml \
+		--commit=false --push=false \
+		--disable-changelog --disable-version-check
 
 .PHONY: upgrade-kubectx
 upgrade-kubectx:
 	@echo "Updating kubectx version in Dockerfile..."
-	@bash scripts/update-versions.sh --tool kubectx
+	updatecli pipeline apply --config updatecli.d/kubectx.yaml \
+		--commit=false --push=false \
+		--disable-changelog --disable-version-check
 
 .PHONY: upgrade-updatecli
 upgrade-updatecli:

@@ -1,0 +1,21 @@
+---
+name: Upgrade kubectx
+
+sources:
+  version:
+    kind: json
+    spec:
+      file: https://api.github.com/repos/ahmetb/kubectx/releases/latest
+      key: tag_name
+      engine: dasel/v3
+    transformers:
+      - trimprefix: v
+
+targets:
+  kubectx:
+    kind: file
+    sourceid: version
+    spec:
+      file: Dockerfile
+      matchpattern: '(?m)^ARG KUBECTX_VERSION=.*$'
+      replacepattern: 'ARG KUBECTX_VERSION={{ source "version" }}'

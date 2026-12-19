@@ -7,6 +7,7 @@ load 'test_helper/data-copy.bash'
 load 'test_helper/terraform-updatecli'
 load 'test_helper/opencode-updatecli'
 load 'test_helper/opencode2-updatecli'
+load 'test_helper/github-latest-updatecli'
 load_bats_helpers
 
 setup() {
@@ -16,6 +17,127 @@ setup() {
 
 teardown() {
     stop_npm_fixture
+}
+
+@test "GitHub Latest batch Make uses exact direct CLI arguments" {
+    local tool repository arg
+    while IFS='|' read -r tool repository arg; do
+        echo "# direct route: $tool" >&3
+        setup_github_latest_make "$tool"
+        stub_github_latest_updatecli
+        run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" "upgrade-$tool"
+        assert_success
+        printf '%s\n' pipeline apply --config "updatecli.d/$tool.yaml" \
+            --commit=false --push=false --disable-changelog --disable-version-check \
+            > "$BATS_TEST_TMPDIR/expected-arguments"
+        cmp "$BATS_TEST_TMPDIR/expected-arguments" "$GITHUB_LATEST_ARGS"
+        test ! -e "$GITHUB_LATEST_FALLBACK"
+        run make -sn -C "$GITHUB_LATEST_REPO" "upgrade-$tool"
+        assert_success
+        refute_output --regexp 'test_source|test_all|setup_tests|pre-commit|docker '
+    done < <(github_latest_cases)
+}
+
+@test "GitHub Latest batch Make propagates CLI failures" {
+    local tool repository arg
+    while IFS='|' read -r tool repository arg; do
+        echo "# failed CLI: $tool" >&3
+        setup_github_latest_make "$tool"
+        stub_github_latest_updatecli
+        GITHUB_LATEST_UPDATECLI_STATUS=29 run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" "upgrade-$tool"
+        assert_failure
+        assert_output --partial 'Error 29'
+        printf '%s\n' pipeline apply --config "updatecli.d/$tool.yaml" \
+            --commit=false --push=false --disable-changelog --disable-version-check \
+            > "$BATS_TEST_TMPDIR/expected-arguments"
+        cmp "$BATS_TEST_TMPDIR/expected-arguments" "$GITHUB_LATEST_ARGS"
+        test ! -e "$GITHUB_LATEST_FALLBACK"
+    done < <(github_latest_cases)
+}
+
+@test "GitHub Latest batch missing executable fails without Bash fallback" {
+    setup_github_latest_make tflint
+    stub_github_latest_updatecli
+    rm "$GITHUB_LATEST_REPO/bin/updatecli"
+    mkdir "$BATS_TEST_TMPDIR/no-cli"
+    ln -s "$(command -v uname)" "$BATS_TEST_TMPDIR/no-cli/uname"
+    ln -s "$(command -v bash)" "$BATS_TEST_TMPDIR/no-cli/bash"
+    snapshot_github_latest_fixture
+    run env PATH="$BATS_TEST_TMPDIR/no-cli" "$GITHUB_LATEST_MAKE_BINARY" \
+        --no-print-directory -s -C "$GITHUB_LATEST_REPO" upgrade-tflint
+    assert_failure
+    assert_output --partial 'updatecli'
+    test ! -e "$GITHUB_LATEST_FALLBACK"
+    assert_github_latest_fixture_unchanged
+}
+
+@test "GitHub Latest batch native preview apply and repeat preserve other bytes" {
+    local tool repository arg backups expected attempt
+    while IFS='|' read -r tool repository arg; do
+        for backups in present absent; do
+            echo "# native apply: $tool backups=$backups" >&3
+            setup_native_github_latest "$tool" "$repository" "$arg" "$backups"
+            snapshot_github_latest_fixture
+            run updatecli pipeline diff --config "$GITHUB_LATEST_MANIFEST" --disable-changelog --disable-version-check
+            assert_success
+            assert_output --partial "-ARG ${arg}=1.2.3"
+            assert_github_latest_fixture_unchanged
+            expected="$(mktemp -d "$BATS_TEST_TMPDIR/github-latest-expected.XXXXXX")"
+            cp -a "$GITHUB_LATEST_BEFORE/." "$expected/"
+            sed -i "s/^ARG ${arg}=1.2.3$/ARG ${arg}=9.8.7/" "$expected/Dockerfile"
+            for attempt in 1 2; do
+                echo "# apply: $tool backups=$backups attempt=$attempt" >&3
+                run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" "upgrade-$tool"
+                assert_success
+                diff -r "$expected" "$GITHUB_LATEST_REPO"
+            done
+        done
+    done < <(github_latest_cases)
+}
+
+@test "GitHub Latest batch native accepts an unprefixed tag" {
+    setup_native_github_latest tflint terraform-linters/tflint TFLINT_VERSION present
+    printf '%s\n' '{"tag_name":"9.8.7"}' > "$GITHUB_LATEST_RESPONSE"
+    snapshot_github_latest_fixture
+    local expected="$BATS_TEST_TMPDIR/github-latest-expected"
+    cp -a "$GITHUB_LATEST_BEFORE" "$expected"
+    sed -i 's/^ARG TFLINT_VERSION=1.2.3$/ARG TFLINT_VERSION=9.8.7/' "$expected/Dockerfile"
+    run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" upgrade-tflint
+    assert_success
+    diff -r "$expected" "$GITHUB_LATEST_REPO"
+}
+
+@test "GitHub Latest batch native source failures leave all files unchanged" {
+    local failure
+    for failure in malformed missing-field missing-file transport; do
+        echo "# source failure: $failure" >&3
+        setup_native_github_latest tflint terraform-linters/tflint TFLINT_VERSION present
+        case "$failure" in
+            malformed) printf '%s\n' '{broken' > "$GITHUB_LATEST_RESPONSE" ;;
+            missing-field) printf '%s\n' '{}' > "$GITHUB_LATEST_RESPONSE" ;;
+            missing-file) rm "$GITHUB_LATEST_RESPONSE" ;;
+            transport)
+                sed -i "s|file://$GITHUB_LATEST_RESPONSE|http://127.0.0.1:0/latest.json|" "$GITHUB_LATEST_MANIFEST"
+                ;;
+        esac
+        assert_native_github_latest_failure
+    done
+}
+
+@test "GitHub Latest batch native missing ARG fails unchanged" {
+    local tool repository arg
+    while IFS='|' read -r tool repository arg; do
+        echo "# missing ARG: $tool" >&3
+        setup_native_github_latest "$tool" "$repository" "$arg" present
+        sed -i "/^ARG ${arg}=/d" "$GITHUB_LATEST_REPO/Dockerfile"
+        assert_native_github_latest_failure
+    done < <(github_latest_cases)
+}
+
+@test "GitHub Latest batch native missing Dockerfile fails unchanged" {
+    setup_native_github_latest tflint terraform-linters/tflint TFLINT_VERSION present
+    rm "$GITHUB_LATEST_REPO/Dockerfile"
+    assert_native_github_latest_failure
 }
 
 @test "Terraform Make target invokes Updatecli directly with approved arguments" {
@@ -48,7 +170,7 @@ ARGS
 
 @test "aggregate and unmigrated application Make targets keep the Bash updater" {
     local tool target
-    for tool in all golang kubectl tflint trivy terraform-docs doctl gh bats helm kind kubectx updatecli runner-server asdf nodejs; do
+    for tool in all golang kubectl updatecli runner-server asdf nodejs; do
         if [[ "$tool" == all ]]; then
             target=upgrade
         else

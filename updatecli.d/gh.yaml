@@ -1,0 +1,21 @@
+---
+name: Upgrade gh
+
+sources:
+  version:
+    kind: json
+    spec:
+      file: https://api.github.com/repos/cli/cli/releases/latest
+      key: tag_name
+      engine: dasel/v3
+    transformers:
+      - trimprefix: v
+
+targets:
+  gh:
+    kind: file
+    sourceid: version
+    spec:
+      file: Dockerfile
+      matchpattern: '(?m)^ARG GH_VERSION=.*$'
+      replacepattern: 'ARG GH_VERSION={{ source "version" }}'

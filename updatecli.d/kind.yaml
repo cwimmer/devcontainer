@@ -1,0 +1,21 @@
+---
+name: Upgrade kind
+
+sources:
+  version:
+    kind: json
+    spec:
+      file: https://api.github.com/repos/kubernetes-sigs/kind/releases/latest
+      key: tag_name
+      engine: dasel/v3
+    transformers:
+      - trimprefix: v
+
+targets:
+  kind:
+    kind: file
+    sourceid: version
+    spec:
+      file: Dockerfile
+      matchpattern: '(?m)^ARG KIND_VERSION=.*$'
+      replacepattern: 'ARG KIND_VERSION={{ source "version" }}'

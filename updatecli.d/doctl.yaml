@@ -1,0 +1,21 @@
+---
+name: Upgrade doctl
+
+sources:
+  version:
+    kind: json
+    spec:
+      file: https://api.github.com/repos/digitalocean/doctl/releases/latest
+      key: tag_name
+      engine: dasel/v3
+    transformers:
+      - trimprefix: v
+
+targets:
+  doctl:
+    kind: file
+    sourceid: version
+    spec:
+      file: Dockerfile
+      matchpattern: '(?m)^ARG DOCTL_VERSION=.*$'
+      replacepattern: 'ARG DOCTL_VERSION={{ source "version" }}'

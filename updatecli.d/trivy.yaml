@@ -1,0 +1,21 @@
+---
+name: Upgrade trivy
+
+sources:
+  version:
+    kind: json
+    spec:
+      file: https://api.github.com/repos/aquasecurity/trivy/releases/latest
+      key: tag_name
+      engine: dasel/v3
+    transformers:
+      - trimprefix: v
+
+targets:
+  trivy:
+    kind: file
+    sourceid: version
+    spec:
+      file: Dockerfile
+      matchpattern: '(?m)^ARG TRIVY_VERSION=.*$'
+      replacepattern: 'ARG TRIVY_VERSION={{ source "version" }}'

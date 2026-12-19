@@ -1,0 +1,21 @@
+---
+name: Upgrade bats
+
+sources:
+  version:
+    kind: json
+    spec:
+      file: https://api.github.com/repos/bats-core/bats-core/releases/latest
+      key: tag_name
+      engine: dasel/v3
+    transformers:
+      - trimprefix: v
+
+targets:
+  bats:
+    kind: file
+    sourceid: version
+    spec:
+      file: Dockerfile
+      matchpattern: '(?m)^ARG BATS_VERSION=.*$'
+      replacepattern: 'ARG BATS_VERSION={{ source "version" }}'

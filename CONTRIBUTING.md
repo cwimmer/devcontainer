@@ -115,6 +115,7 @@ or registry publication.
 ```sh
 make upgrade                  # base tools plus stable OpenCode 1.x and 2.x
 make upgrade-terraform        # Terraform only, directly through Updatecli
+make upgrade-tflint           # tflint only, directly through Updatecli
 make upgrade-opencode         # OpenCode v1 only, directly through Updatecli
 make upgrade-opencode2        # OpenCode v2 only, directly through Updatecli
 make upgrade-updatecli        # Updatecli only
@@ -162,11 +163,30 @@ updatecli pipeline diff --config updatecli.d/opencode2.yaml \
     --disable-changelog --disable-version-check
 ```
 
-Only the individual Terraform, OpenCode v1, and OpenCode v2 targets use Updatecli
-directly; none creates or modifies `.backup` files. `make upgrade`, Node.js, and
-all other individual targets still use the existing Bash updater. In particular,
-aggregate OpenCode v2 discovery still selects the highest stable 2.x version from
-npm, rather than GitHub's latest designation, until separately migrated.
+The individual `upgrade-tflint`, `upgrade-trivy`, `upgrade-terraform-docs`,
+`upgrade-doctl`, `upgrade-gh`, `upgrade-bats`, `upgrade-helm`, `upgrade-kind`, and
+`upgrade-kubectx` targets also invoke Updatecli directly. Each uses its matching
+`updatecli.d/<tool>.yaml` manifest to read the existing upstream repository's
+public GitHub REST latest release, strip a leading `v` if present, and edit only
+that tool's ARG in `Dockerfile`. They require no GitHub token, impose no new
+major-version filter, and do not search older releases. Public GitHub rate limits
+apply; discovery failures fail the command. Preview one without changing files:
+
+```sh
+updatecli pipeline diff --config updatecli.d/tflint.yaml \
+    --disable-changelog --disable-version-check
+```
+
+These nine targets and the individual Terraform, OpenCode v1, and OpenCode v2
+targets are the twelve direct Updatecli routes. None stages, commits, pushes,
+creates backups, or modifies existing `.backup` files.
+
+`make upgrade` and the individual `upgrade-golang`, `upgrade-kubectl`,
+`upgrade-updatecli`, `upgrade-runner-server`, `upgrade-asdf`, and `upgrade-nodejs`
+targets still use the existing Bash updater. In particular, aggregate OpenCode v2
+discovery still selects the highest stable 2.x version from npm, rather than
+GitHub's latest designation, until separately migrated. The Bash script's
+explicit-version interface is unchanged.
 
 Ruff upgrades require coordination: pre-commit autoupdate changes only the Ruff
 hook revision in `.pre-commit-config.yaml`, while source tests use the Ruff pin

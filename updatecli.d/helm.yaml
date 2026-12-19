@@ -1,0 +1,21 @@
+---
+name: Upgrade helm
+
+sources:
+  version:
+    kind: json
+    spec:
+      file: https://api.github.com/repos/helm/helm/releases/latest
+      key: tag_name
+      engine: dasel/v3
+    transformers:
+      - trimprefix: v
+
+targets:
+  helm:
+    kind: file
+    sourceid: version
+    spec:
+      file: Dockerfile
+      matchpattern: '(?m)^ARG HELM_VERSION=.*$'
+      replacepattern: 'ARG HELM_VERSION={{ source "version" }}'

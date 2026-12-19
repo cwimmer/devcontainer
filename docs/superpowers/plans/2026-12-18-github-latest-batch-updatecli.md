@@ -115,7 +115,7 @@ return shell status 0 on success and nonzero on failure unless specified:
   `make --no-print-directory -s -C "$GITHUB_LATEST_REPO" "upgrade-$GITHUB_LATEST_TOOL"`,
   asserts nonzero status, and asserts complete unchanged bytes.
 
-- [ ] **Step 1: Establish an isolated, verified baseline.**
+- [x] **Step 1: Establish an isolated, verified baseline.**
   Invoke `using-git-worktrees` at execution time. Start from reviewed current
   `main`, not an older migration branch; read the approved spec, this plan and
   current `AGENTS.md`. Record branch/HEAD, index, Git config, three owner
@@ -125,7 +125,7 @@ return shell status 0 on success and nonzero on failure unless specified:
   the separate cleanup is not implemented. If that changes, inspect delivered
   test interfaces without implementing any roadmap project here.
 
-- [ ] **Step 2: Write the failing Make contracts and helper.**
+- [x] **Step 2: Write the failing Make contracts and helper.**
   Load the new helper in the existing suite. Add these BATS cases:
   - `GitHub Latest batch Make uses exact direct CLI arguments`: loop over all
     table rows, install the stub, invoke each target and compare the recorded
@@ -147,7 +147,7 @@ return shell status 0 on success and nonzero on failure unless specified:
   Expected RED: the new direct-invocation cases fail on current Bash recipes.
   Record the actual failing assertions, not just a test-command failure.
 
-- [ ] **Step 3: Write the failing native acceptance cases.**
+- [x] **Step 3: Write the failing native acceptance cases.**
   Implement the native fixture/snapshot interfaces above, then add:
   - `GitHub Latest batch native preview apply and repeat preserve other bytes`:
     for every table row and both backup modes, preview with
@@ -181,7 +181,7 @@ return shell status 0 on success and nonzero on failure unless specified:
   Run the focused command from Step 2. Expected RED: the new native fixtures
   fail because the production manifests do not yet exist.
 
-- [ ] **Step 4: Implement only the approved production changes.**
+- [x] **Step 4: Implement only the approved production changes.**
   Create the nine YAML files with the spec's exact Terraform-shaped template:
   `kind: json`, `key: tag_name`, `engine: dasel/v3`, `trimprefix: v`;
   `kind: file`, `sourceid: version`, `file: Dockerfile`,
@@ -194,7 +194,7 @@ return shell status 0 on success and nonzero on failure unless specified:
   remains; otherwise update its existing BATS successor and do not restore it.
   Do not add stricter tag validation or modify Bash discovery.
 
-- [ ] **Step 5: Verify GREEN and the tests' sensitivity.**
+- [x] **Step 5: Verify GREEN and the tests' sensitivity.**
   Run `bash tests/run-bats.sh tests/test-opencode-support.bats`; require exit 0,
   all new matrices passing and existing migrated/legacy behavior still passing.
   Against disposable copies only, demonstrate that a wrong upstream URL, wrong
@@ -203,7 +203,7 @@ return shell status 0 on success and nonzero on failure unless specified:
   behavior violates acceptance, investigate before expanding scope; do not add
   a wrapper, parser, credentials, or new framework as a workaround.
 
-- [ ] **Step 6: Update the maintenance guide.**
+- [x] **Step 6: Update the maintenance guide.**
   In `CONTRIBUTING.md`, name the nine new direct targets alongside Terraform/v1/v2,
   list the six remaining Bash targets and aggregate route, and show the spec's
   exact tflint `pipeline diff` example. Explain GitHub Latest, tokenless access
@@ -212,7 +212,7 @@ return shell status 0 on success and nonzero on failure unless specified:
   Retain the aggregate-vs-individual v2 source distinction and Bash explicit
   version guidance. Read the changed section against the actual recipes.
 
-- [ ] **Step 7: Run full gates and inspect protected identities.**
+- [x] **Step 7: Run full gates and inspect protected identities.**
   Run `make test_source`, then
   `env -u SKIP pre-commit run --all-files`; require exit 0 for both. Ensure new
   untracked manifests/helper receive their applicable lint checks explicitly via
@@ -241,8 +241,11 @@ return shell status 0 on success and nonzero on failure unless specified:
   completed checkboxes; state any unavailable checks and verification limits.
 - [ ] Hand the owner the branch/commit and measured results, plus absolute-path
   `code ...` commands using the actual worktree paths for Makefile, manifests and
-  guide. Wait for separate merge authorization. Do not run a live upgrade,
-  image build, publish, push, or begin another migration.
+  guide. The owner subsequently authorized integration into `main` after
+  completion/review. Fast-forward the clean main checkout and verify its source
+  and lint gates and protected identities before handing it back for owner
+  testing. Do not run a live upgrade, image build, publish, push, or begin another
+  migration.
 
 ## Plan self-review and wiki grounding
 

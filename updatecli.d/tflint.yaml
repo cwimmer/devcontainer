@@ -1,0 +1,22 @@
+---
+name: Upgrade tflint
+
+sources:
+  version:
+    kind: json
+    spec:
+      # yamllint disable-line rule:line-length
+      file: https://api.github.com/repos/terraform-linters/tflint/releases/latest
+      key: tag_name
+      engine: dasel/v3
+    transformers:
+      - trimprefix: v
+
+targets:
+  tflint:
+    kind: file
+    sourceid: version
+    spec:
+      file: Dockerfile
+      matchpattern: '(?m)^ARG TFLINT_VERSION=.*$'
+      replacepattern: 'ARG TFLINT_VERSION={{ source "version" }}'

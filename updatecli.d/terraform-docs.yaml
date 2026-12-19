@@ -1,0 +1,22 @@
+---
+name: Upgrade terraform-docs
+
+sources:
+  version:
+    kind: json
+    spec:
+      # yamllint disable-line rule:line-length
+      file: https://api.github.com/repos/terraform-docs/terraform-docs/releases/latest
+      key: tag_name
+      engine: dasel/v3
+    transformers:
+      - trimprefix: v
+
+targets:
+  terraform-docs:
+    kind: file
+    sourceid: version
+    spec:
+      file: Dockerfile
+      matchpattern: '(?m)^ARG TERRAFORM_DOCS_VERSION=.*$'
+      replacepattern: 'ARG TERRAFORM_DOCS_VERSION={{ source "version" }}'
