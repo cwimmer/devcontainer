@@ -15,7 +15,7 @@ jq and existing command-line assertions/source gates.
 
 **Spec:** `docs/superpowers/specs/2026-12-19-github-final-three-updatecli-design.md`
 
-**Execution status:** TODO: Implement after owner review of this plan.
+**Execution status:** Implemented and verified; independent final review pending.
 
 ## Global Constraints
 
@@ -114,7 +114,7 @@ them or change the existing nine-tool table:
   unset GitHub tokens, verify/redirect copied URLs and preserve the real CLI path.
   Do not introduce a parallel fixture framework or HTTP server.
 
-- [ ] **Step 1: Baseline in an isolated worktree.**
+- [x] **Step 1: Baseline in an isolated worktree.**
   Invoke `using-git-worktrees` at execution time; branch from current reviewed
   main, not a retained earlier feature branch. Read the spec and this task brief.
   Record HEAD/index/local Git config, owner Dockerfiles/backups, completed
@@ -126,7 +126,7 @@ them or change the existing nine-tool table:
   99 Python tests and 120 BATS scenarios; adapt only to actually delivered
   interfaces if separate work has landed, without performing that work here.
 
-- [ ] **Step 2: RED Make routing contracts.**
+- [x] **Step 2: RED Make routing contracts.**
   Add the case-table and shared-fixture interfaces above. Change only the existing
   `GitHub Latest batch Make uses exact direct CLI arguments` and
   `GitHub Latest batch Make propagates CLI failures` loops to the combined table.
@@ -141,7 +141,7 @@ them or change the existing nine-tool table:
   Expected RED: the combined routing cases fail when reaching asdf/Updatecli
   because current recipes still call the Bash sentinel.
 
-- [ ] **Step 3: RED native profile coverage.**
+- [x] **Step 3: RED native profile coverage.**
   In the existing BATS suite, add these named tests with explicit assertions:
   - `final GitHub tools preview apply and repeat preserve exact pins and backups`:
     iterate the five-field table and both backup modes. Snapshot, run preview,
@@ -197,7 +197,7 @@ them or change the existing nine-tool table:
   on missing production manifests; existing native nine-tool behavior remains
   covered. Record actual RED evidence before adding any production manifest.
 
-- [ ] **Step 4: Implement exact native pipelines and prove GREEN.**
+- [x] **Step 4: Implement exact native pipelines and prove GREEN.**
   Create three manifests from the approved spec: `name: Upgrade <tool>`,
   matching target IDs, literal repository URLs, native JSON `dasel/v3` and
   exact-ARG file targets. asdf has `key: tag_name` and no transformers.
@@ -221,13 +221,13 @@ them or change the existing nine-tool table:
   preview/apply rejection. If the exact native query cannot satisfy the gate,
   report the incompatibility; do not weaken policy or add a wrapper.
 
-- [ ] **Step 5: Prove sensitivity to profile mistakes.**
+- [x] **Step 5: Prove sensitivity to profile mistakes.**
   In disposable copies only, demonstrate that dropping one strict release-flag
   check, permitting optional `v` for a strict tool, and adding `trimprefix: v`
   to asdf fail the corresponding tests. Restore each mutation, retain its failure
   evidence, and rerun the focused suite GREEN. No live API or owner-pin tests.
 
-- [ ] **Step 6: Update maintenance documentation.**
+- [x] **Step 6: Update maintenance documentation.**
   Update `CONTRIBUTING.md` to identify fifteen direct routes and remaining
   `upgrade-golang`, `upgrade-kubectl`, `upgrade-nodejs` plus aggregate Bash route.
   Explain exact asdf tags, the strict pair's stable-release checks and mandatory
@@ -236,7 +236,7 @@ them or change the existing nine-tool table:
   Updatecli `pipeline diff` preview. Keep installation instructions, Bash
   explicit-version guidance and aggregate/individual OpenCode v2 difference.
 
-- [ ] **Step 7: Full verification and protected identities.**
+- [x] **Step 7: Full verification and protected identities.**
   Run `make test_source` and `env -u SKIP pre-commit run --all-files`; require
   exit 0, retaining logs and actual counts. Use 900000ms shell timeouts:
   background runs with a 120000ms deadline were terminated in the prior batch.

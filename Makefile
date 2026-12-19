@@ -193,17 +193,23 @@ upgrade-kubectx:
 .PHONY: upgrade-updatecli
 upgrade-updatecli:
 	@echo "Updating Updatecli version in Dockerfile..."
-	@bash scripts/update-versions.sh --tool updatecli
+	updatecli pipeline apply --config updatecli.d/updatecli.yaml \
+		--commit=false --push=false \
+		--disable-changelog --disable-version-check
 
 .PHONY: upgrade-runner-server
 upgrade-runner-server:
 	@echo "Updating Runner.Server version in Dockerfile..."
-	@bash scripts/update-versions.sh --tool runner-server
+	updatecli pipeline apply --config updatecli.d/runner-server.yaml \
+		--commit=false --push=false \
+		--disable-changelog --disable-version-check
 
 .PHONY: upgrade-asdf
 upgrade-asdf:
 	@echo "Updating asdf version in Dockerfile..."
-	@bash scripts/update-versions.sh --tool asdf
+	updatecli pipeline apply --config updatecli.d/asdf.yaml \
+		--commit=false --push=false \
+		--disable-changelog --disable-version-check
 
 .PHONY: upgrade-nodejs
 upgrade-nodejs:

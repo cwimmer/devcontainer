@@ -505,9 +505,6 @@ sys.exit(int(os.environ.get("SOURCE_STATUS","0")))
             "upgrade",
             "upgrade-golang",
             "upgrade-kubectl",
-            "upgrade-updatecli",
-            "upgrade-runner-server",
-            "upgrade-asdf",
             "upgrade-nodejs",
         )
         for target in targets:

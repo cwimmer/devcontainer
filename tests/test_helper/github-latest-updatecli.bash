@@ -12,6 +12,19 @@ kubectx|ahmetb/kubectx|KUBECTX_VERSION
 CASES
 }
 
+github_final_three_cases() {
+    cat <<'CASES'
+asdf|asdf-vm/asdf|ASDF_VERSION|v1.2.3|v9.8.7
+updatecli|updatecli/updatecli|UPDATECLI_VERSION|1.2.3|9.8.7
+runner-server|ChristopherHX/runner.server|RUNNER_SERVER_VERSION|1.2.3|9.8.7
+CASES
+}
+
+github_latest_make_cases() {
+    github_latest_cases
+    github_final_three_cases | cut -d'|' -f1-3
+}
+
 setup_github_latest_make() {
     GITHUB_LATEST_REPO="$(mktemp -d "$BATS_TEST_TMPDIR/github latest checkout.XXXXXX")" || return
     export GITHUB_LATEST_REPO GITHUB_LATEST_TOOL="$1"
@@ -60,7 +73,7 @@ setup_native_github_latest() {
     grep -Fxq "      file: $url" "$GITHUB_LATEST_MANIFEST" || return
     sed -i "s|$url|file://$GITHUB_LATEST_RESPONSE|" "$GITHUB_LATEST_MANIFEST" || return
     printf '%s\n' '{"tag_name":"v9.8.7"}' > "$GITHUB_LATEST_RESPONSE"
-    sed -i "s/^ARG $3=.*/ARG $3=1.2.3/" "$GITHUB_LATEST_REPO/Dockerfile" || return
+    sed -i "s/^ARG $3=.*/ARG $3=${5:-1.2.3}/" "$GITHUB_LATEST_REPO/Dockerfile" || return
     printf '\n# unrelated dirty edit\nARG %s_EXTRA=keep-me\n' "$3" >> "$GITHUB_LATEST_REPO/Dockerfile"
     printf '\n# unrelated v1 edit\n' >> "$GITHUB_LATEST_REPO/Dockerfile.OpenCode"
     printf '\n# unrelated v2 edit\n' >> "$GITHUB_LATEST_REPO/Dockerfile.OpenCode2"
@@ -78,6 +91,11 @@ setup_native_github_latest() {
     cd "$GITHUB_LATEST_REPO" || return
 }
 
+setup_native_github_final_three() {
+    setup_native_github_latest "$@" || return
+    printf '%s\n' '{"tag_name":"v9.8.7","draft":false,"prerelease":false}' > "$GITHUB_LATEST_RESPONSE"
+}
+
 snapshot_github_latest_fixture() {
     GITHUB_LATEST_BEFORE="$(mktemp -d "$BATS_TEST_TMPDIR/github-latest-before.XXXXXX")" || return
     export GITHUB_LATEST_BEFORE
@@ -93,4 +111,13 @@ assert_native_github_latest_failure() {
     run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" "upgrade-$GITHUB_LATEST_TOOL"
     assert_failure
     assert_github_latest_fixture_unchanged
+}
+
+assert_native_github_latest_rejected_release() {
+    snapshot_github_latest_fixture
+    run updatecli pipeline diff --config "$GITHUB_LATEST_MANIFEST" \
+        --disable-changelog --disable-version-check
+    assert_failure
+    assert_github_latest_fixture_unchanged
+    assert_native_github_latest_failure
 }
