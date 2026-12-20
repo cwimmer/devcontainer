@@ -14,4 +14,4 @@ code; each page's **Source map** links back to it.
 - [open-questions](open-questions.md) — verification boundaries, source drift, and unresolved status
 - [roadmap](roadmap.md) — planned changes and owner decisions
 
-_Updated: 2026-12-18_
+_Updated: 2026-12-20_

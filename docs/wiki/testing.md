@@ -13,10 +13,12 @@ The base image provides GNU Make, Bash 4+, Python 3.10+ with venv, Git, jq,
 GNU sed/coreutils, and pre-commit `4.7.0`. It seeds the reusable pinned
 BATS/helper and Python dependency cache through the shared setup helper.
 Post-start setup automatically verifies or repairs the cache and installs the
-configured Git hooks and their environments.
+configured Git hooks and their environments. It also sets up the host-only
+YAML parser before hook installation. Run `bash scripts/ci/workflow-parser.sh
+check` for an offline check and replace `check` with `setup` to repair it.
 
 `make test_source` runs Ruff, all `tests/test_*.py` regressions, and the explicit
-eight source BATS suites. The dedicated devcontainer suite checks the config,
+nine source BATS suites. The dedicated devcontainer suite checks the config,
 including the OpenCode v2 storage mount, and the feature lock with jq. Other
 checks include workflow contracts, native Updatecli manifests with local release
 fixtures, pin-only Make routing on success and failure, and mocked Docker
@@ -98,6 +100,7 @@ not establish CI/publication.
 - `tests/requirements.txt` — Python dependency pins
 - `tests/test_helper/test_environment.py` — environment setup/check/cache
 - `.devcontainer/post-start.sh` — startup setup and hook installation
+- `scripts/ci/workflow-parser.sh` — parser setup and offline check
 - `.devcontainer/devcontainer.json` — startup lifecycle and image pull
 - `tests/test-container-startup-support.bats` — startup failure, checkout isolation, and hook preservation scenarios
 - `tests/test_helper/common.bash` — portable helper resolution

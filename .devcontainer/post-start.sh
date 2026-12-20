@@ -36,5 +36,6 @@ run_stage "image prerequisites; rebuild with the updated published base" \
     python3 tests/test_helper/test_environment.py prerequisites
 run_stage "Git checkout root" check_checkout
 run_stage "test dependencies" make setup_tests
+run_stage "workflow parser" bash scripts/ci/workflow-parser.sh setup
 run_stage "Git hooks" pre-commit install --install-hooks
 printf 'Development container setup complete.\n'

@@ -3,6 +3,19 @@ load test_helper/common
 load test_helper/native-ci
 load_bats_helpers
 
+setup_file() {
+    workflow_yq=$(bash "$REPO_ROOT/scripts/ci/workflow-parser.sh" check) || return 1
+    export workflow_yq
+}
+
+@test "workflow parser ignores PATH and reads YAML 1.2" {
+    printf '#!/bin/bash\nexit 99\n' > "$BATS_TEST_TMPDIR/yq"
+    chmod +x "$BATS_TEST_TMPDIR/yq"
+    printf 'on: push\nenabled: false\n' > "$BATS_TEST_TMPDIR/spaced file.yml"
+    env PATH="$BATS_TEST_TMPDIR:$PATH" "$workflow_yq" '.' "$BATS_TEST_TMPDIR/spaced file.yml" |
+        jq -e '.on=="push" and .enabled==false'
+}
+
 setup() {
     bats_require_minimum_version 1.5.0
     export CI_SCRIPTS="$REPO_ROOT/scripts/ci"
@@ -19,6 +32,53 @@ setup() {
     run pin
     assert_success
     assert_output 'updatecli=v0.126.0'
+}
+
+@test "parser check stays offline and setup repairs only the host cache" {
+    local bin="$BATS_TEST_TMPDIR/bin" helper="$CI_SCRIPTS/workflow-parser.sh"
+    export XDG_CACHE_HOME="$BATS_TEST_TMPDIR/cache" PATH="$bin:$PATH"
+    mkdir -p "$bin" "$XDG_CACHE_HOME/devcontainer-tests"
+    touch "$XDG_CACHE_HOME/devcontainer-tests/sentinel"
+    cat > "$bin/python3" <<'SH'
+#!/usr/bin/env bash
+set -eu
+[[ $* == '-m venv --help' ]] && exit 0
+[[ $1 == -m && $2 == venv ]]
+mkdir -p "$3/bin"
+cp "$0.pip" "$3/bin/python"
+SH
+    cat > "$bin/python3.pip" <<'SH'
+#!/usr/bin/env bash
+set -eu
+[[ $* == '-m pip install yq==3.4.3' ]]
+echo install >> "$XDG_CACHE_HOME/events"
+[[ ${FAIL_PIP:-} != 1 ]]
+p=${0%/*}/yq
+printf '%s\n' '#!/bin/bash' 'if [[ $1 == --version ]]; then echo "yq 3.4.3"; else echo '\''{"on":"push","enabled":false}'\''; fi' > "$p"
+chmod +x "$p"
+SH
+    chmod +x "$bin"/python3*
+    run bash "$helper" check
+    assert_failure
+    assert_output --partial 'workflow-parser.sh setup'
+    [[ ! -e $XDG_CACHE_HOME/events ]]
+    FAIL_PIP=1 run bash "$helper" setup
+    assert_failure
+    run bash "$helper" check
+    assert_failure
+    bash "$helper" setup
+    local parser
+    parser=$(bash "$helper" check)
+    bash "$helper" setup
+    assert_equal "$(wc -l < "$XDG_CACHE_HOME/events")" 2
+    for broken in 'echo "yq 4"' 'exit 1'; do
+        printf '#!/bin/bash\n%s\n' "$broken" > "$parser"
+        run bash "$helper" check
+        assert_failure
+        bash "$helper" setup
+    done
+    assert_equal "$(wc -l < "$XDG_CACHE_HOME/events")" 4
+    [[ -e $XDG_CACHE_HOME/devcontainer-tests/sentinel ]]
 }
 
 @test "invalid pin never emits output" {

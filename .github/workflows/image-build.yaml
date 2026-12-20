@@ -45,6 +45,9 @@ jobs:
         id: setup_source_tests
         run: make setup_tests
 
+      - name: Set up host workflow parser
+        run: bash scripts/ci/workflow-parser.sh setup
+
       - name: Run source-only tests before image builds
         id: test_source
         run: make test_source

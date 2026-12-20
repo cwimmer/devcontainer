@@ -35,6 +35,9 @@ The [contributor setup guide](../../CONTRIBUTING.md#development-setup-and-git-ho
 explains automatic post-start dependency and hook setup. Normal commits enforce
 source-only tests without building or testing images. Base image changes reach
 the configured container only after the updated base has been published.
+Restarting repairs the shared test environment and the separate workflow
+parser. Manual recovery is `make setup_tests` followed by
+`bash scripts/ci/workflow-parser.sh setup`.
 
 The remote driver first refreshes pinned pre-commit hooks, then updates image
 pins. It stages the three Dockerfiles and `.pre-commit-config.yaml`, inspects
@@ -68,6 +71,7 @@ manifest for that evidence.
 - `.github/workflows/image-build.yaml` — CI triggers and conditional publication
 - `.devcontainer/devcontainer.json` — current v2 recipe and startup lifecycle
 - `.devcontainer/post-start.sh` — automatic development setup
+- `scripts/ci/workflow-parser.sh` — host-only parser recovery
 - `tests/test_helper/test_environment.py` — dependency cache and setup
 - `.opencode/commands/update-devcontainer.md` — local upgrade and evidence-reporting guidance
 

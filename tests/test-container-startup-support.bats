@@ -36,7 +36,7 @@ if [[ "$command_name" == pre-commit ]]; then
 fi
 BASH
     chmod +x -- "$fixture/bin/startup-command"
-    for tool in python3 make pre-commit; do
+    for tool in python3 make workflow-parser pre-commit; do
         ln -s startup-command "$fixture/bin/$tool"
     done
 
@@ -66,6 +66,8 @@ install_fixture_files() {
     local workspace=$1
     mkdir -p -- "$workspace/.devcontainer"
     cp -- "$REPO_ROOT/.devcontainer/post-start.sh" "$workspace/.devcontainer/"
+    mkdir -p "$workspace/scripts/ci"
+    echo 'exec workflow-parser "$@"' > "$workspace/scripts/ci/workflow-parser.sh"
     cat > "$workspace/.pre-commit-config.yaml" <<'YAML'
 repos:
   - repo: local
@@ -105,6 +107,9 @@ assert_stages() {
             printf '%s\0' "$workspace" make 1 setup_tests
         fi
         if (( count >= 3 )); then
+            printf '%s\0' "$workspace" workflow-parser 1 setup
+        fi
+        if (( count >= 4 )); then
             printf '%s\0' "$workspace" pre-commit 2 install --install-hooks
         fi
     } > "$fixture/expected-stages"
@@ -132,13 +137,13 @@ assert_stage_failure() {
     run startup "$repo"
     assert_success
     assert_line 'Development container setup complete.'
-    assert_stages "$repo" 3
+    assert_stages "$repo" 4
     rm -- "$fixture/stages"
 
     run startup "$repo"
     assert_success
     assert_line 'Development container setup complete.'
-    assert_stages "$repo" 3
+    assert_stages "$repo" 4
 
     in_fixture "$repo" git add -- .pre-commit-config.yaml check-fixture.bash
     run in_fixture "$repo" git commit -qm fixture
@@ -162,11 +167,18 @@ assert_stage_failure() {
     assert_stages "$repo" 2
 }
 
+@test "parser setup failure prevents hook installation" {
+    run startup "$repo" FAIL_COMMAND=workflow-parser FAIL_STATUS=44
+    assert_stage_failure 44 'workflow parser'
+    assert_stages "$repo" 3
+    [[ ! -e "$repo/.git/hooks/pre-commit" ]]
+}
+
 @test "hook installation failure stops startup" {
     run startup "$repo" FAIL_COMMAND=pre-commit FAIL_STATUS=43
 
     assert_stage_failure 43 'Git hooks'
-    assert_stages "$repo" 3
+    assert_stages "$repo" 4
 }
 
 @test "conflicting hooksPath blocks installation" {
@@ -179,7 +191,7 @@ assert_stage_failure() {
 
     assert_stage_failure 1 'Git hooks'
     assert_output --partial 'core.hooksPath'
-    assert_stages "$repo" 3
+    assert_stages "$repo" 4
     assert_equal "$(in_fixture "$repo" git config --local core.hooksPath)" custom-hooks
     cmp -- "$fixture/hook-before" "$hook"
     [[ -x "$hook" && ! -e "$hook.legacy" ]]

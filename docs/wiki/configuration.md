@@ -59,6 +59,9 @@ and their environments. Dependencies live outside the checkout under
 `DEVCONTAINER_TEST_CACHE` overrides the cache parent. Python interpreter/platform
 identity and dependency contents select the cache environment.
 
+Startup provisions kislyuk/yq 3.4.3 separately in the host cache under
+`devcontainer-workflow-parser`. This parser is not an image seed dependency.
+
 `DEVCONTAINER_BATS_LIB_PATH` selects portable BATS helper libraries for source
 runs. The built-image fallback remains `/usr/local/share`. Pre-commit adds an
 always-run source test hook alongside its existing lint hooks.
@@ -74,6 +77,7 @@ for the checkout workflow.
 - `CONTRIBUTING.md` — checkout setup and test cache guidance
 - `.devcontainer/devcontainer.json` — selected recipe, feature, extensions, and data mount
 - `.devcontainer/post-start.sh` — automatic checkout setup and hook installation
+- `scripts/ci/workflow-parser.sh` — host-only YAML parser setup and offline check
 - `Makefile` — shared setup entry point
 - `.devcontainer/devcontainer-lock.json` — locked feature version and digest
 - `opencode.json` — plugin and skill sources

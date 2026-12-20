@@ -21,6 +21,18 @@ changes. Warm source checks do not install dependencies or contact version APIs.
 The cache defaults to `${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-tests`;
 `DEVCONTAINER_TEST_CACHE` overrides its parent.
 
+Startup also provisions kislyuk/yq 3.4.3 in a separate host-only environment
+under `${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-workflow-parser`. On a
+host with the prerequisites installed, or to repair the caches manually, run:
+
+```sh
+make setup_tests
+bash scripts/ci/workflow-parser.sh setup
+```
+
+`bash scripts/ci/workflow-parser.sh check` prints the verified executable
+path offline. Source checks never install it or use a global `yq`.
+
 Normal commits run the entire source suite once, even for configuration-only or
 deletion-only changes, plus the existing linters. Pre-commit checks staged
 changes using its normal unstaged-change isolation. Hooks are locally
@@ -53,6 +65,7 @@ bash tests/run-bats.sh tests/test-devcontainer-support.bats
 bash tests/run-bats.sh tests/test-validation-hooks-support.bats
 bash tests/run-bats.sh tests/test-container-startup-support.bats
 bash tests/run-bats.sh tests/test-remote-update-support.bats
+bash tests/run-bats.sh tests/test-native-ci-support.bats
 ```
 
 `run-bats.sh` accepts explicit source-suite filenames, not runtime files or
