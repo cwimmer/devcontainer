@@ -22,10 +22,12 @@ nine source BATS suites. The dedicated devcontainer suite checks the config,
 including the OpenCode v2 storage mount, and the feature lock with jq. Other
 checks include workflow contracts, native Updatecli manifests with local release
 fixtures, pin-only Make routing on success and failure, and mocked Docker
-orchestration. The OpenCode suite compares complete Docker argument traces with
-jq for the six Make image targets and the v2 verifier, including default host
-architecture selection and the last attempted call on failure. These tests do
-not build/run/pull images or access real version APIs.
+orchestration. A Bash recorder logs every attempted OpenCode fixture call as a
+JSONL argument array and rejects unrecognized calls. The suite compares the
+complete traces with jq for the six Make image targets and the v2 verifier,
+including default host architecture selection and the last attempted call on
+failure. The Python full-validation tests still use their Python stub. These
+tests do not build/run/pull images or access real version APIs.
 Unmocked Docker/curl/wget calls are denied and logged; even swallowed failures
 fail the outer runner.
 
@@ -128,7 +130,8 @@ summaries. Measure wall time separately from parallel step durations.
 - `tests/test-file-support.bats` — README contract only
 - `tests/test-opencode-support.bats` — native Updatecli, pin-only Make routing, ordered image and verifier traces
 - `tests/test_helper/image-build.bash` — Docker fixture and UTF-8 JSONL argument-array comparison
-- `tests/test_helper/image-docker.py` — existing recording Docker stub used by source tests
+- `tests/test_helper/image-docker.bash` — strict Bash Docker recorder for OpenCode BATS scenarios
+- `tests/test_helper/image-docker.py` — Docker stub retained for Python full-validation tests
 - `tests/test_helper/github-latest-updatecli.bash` — local release fixtures and CLI/fallback sentinels
 - `tests/test_helper/aggregate-updatecli.bash` — sequential aggregate fixtures and retained-edit assertions
 - `tests/test-devcontainer-support.bats` — standalone configuration and lock scenarios

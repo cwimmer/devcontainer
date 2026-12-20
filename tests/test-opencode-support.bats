@@ -1023,15 +1023,24 @@ image_call() {
     done
 }
 
+@test "image Docker recorder rejects incomplete inspect calls" {
+    setup_image_build
+    run "$IMAGE_BIN/docker" image inspect --format
+    assert_failure 1
+    [[ "$(wc -l < "$IMAGE_LOG")" -eq 1 ]]
+    jq -e -s '. == [["image","inspect","--format"]]' "$IMAGE_LOG"
+}
+
 @test "image Docker stub records the runtime suite and rejects decoys" {
     setup_image_build
     local expected="$BATS_TEST_TMPDIR/expected.jsonl"
     local image=ghcr.io/cwimmer/devcontainer:latest runner=/repo/tests/run-image-tests.sh
-    local scenario
-    local -a prefix=(run --rm -e ASDF_BATS_VERSION=1.14.0 -v '/copied repo:/repo' -w /repo/tests "$image")
+    local scenario bats_pin
+    bats_pin=$(sed -n 's/^ARG BATS_VERSION=//p' "$IMAGE_REPO/Dockerfile")
+    local -a prefix=(run --rm -e "ASDF_BATS_VERSION=$bats_pin" -v "$IMAGE_REPO:/repo" -w /repo/tests "$image")
     local -a arguments
 
-    for scenario in success injected environment mount trailing unsupported; do
+    for scenario in success injected environment mount trailing unsupported extra-option; do
         : > "$IMAGE_LOG"
         case "$scenario" in
             success|injected) arguments=("${prefix[@]}" bash "$runner") ;;
@@ -1039,17 +1048,74 @@ image_call() {
             mount) arguments=(run --rm -v "$runner:/data" "$image" not-a-command) ;;
             trailing) arguments=("${prefix[@]}" bash "$runner" unexpected.bats) ;;
             unsupported) arguments=("${prefix[@]}" bash /repo/tests/run-bats.sh) ;;
+            extra-option) arguments=(run --rm --pull=never "${prefix[@]:2}" bash "$runner") ;;
         esac
-        if [[ "$scenario" == injected ]]; then
-            run env IMAGE_BATS_STATUS=17 docker "${arguments[@]}"
-            assert_failure 17
-        else
-            run docker "${arguments[@]}"
-            if [[ "$scenario" == success ]]; then assert_success; else assert_failure 1; fi
-        fi
+        case "$scenario" in
+            success)
+                run "$IMAGE_BIN/docker" "${arguments[@]}"
+                assert_success
+                ;;
+            injected|extra-option)
+                run env IMAGE_BATS_STATUS=17 "$IMAGE_BIN/docker" "${arguments[@]}"
+                if [[ "$scenario" == injected ]]; then assert_failure 17; else assert_failure 1; fi
+                ;;
+            *)
+                run "$IMAGE_BIN/docker" "${arguments[@]}"
+                assert_failure 1
+                ;;
+        esac
         image_call "${arguments[@]}" > "$expected"
         assert_image_trace "$expected"
     done
+}
+
+@test "image Docker recorder preserves malformed arguments and requires a writable log" {
+    setup_image_build
+    local scenario expected
+    local wrong_id=sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+    local -a arguments
+    for scenario in no-arguments empty-reference incomplete-build quoted-argument wrong-id; do
+        : > "$IMAGE_LOG"
+        case "$scenario" in
+            no-arguments)
+                arguments=()
+                expected='[[]]'
+                ;;
+            empty-reference)
+                arguments=(image inspect --format '{{.Id}}' '')
+                expected='[["image","inspect","--format","{{.Id}}",""]]'
+                ;;
+            incomplete-build)
+                arguments=(buildx build --tag)
+                expected='[["buildx","build","--tag"]]'
+                ;;
+            quoted-argument)
+                arguments=(rmi --unexpected $'space "quote"\nnext')
+                expected='[["rmi","--unexpected","space \"quote\"\nnext"]]'
+                ;;
+            wrong-id)
+                arguments=(run --rm --pull=never "$wrong_id" opencode --version)
+                expected="[[\"run\",\"--rm\",\"--pull=never\",\"$wrong_id\",\"opencode\",\"--version\"]]"
+                ;;
+        esac
+        run env IMAGE_ID="$TRACE_IMAGE_ID" "$IMAGE_BIN/docker" "${arguments[@]}"
+        assert_failure 1
+        [[ "$(wc -l < "$IMAGE_LOG")" -eq 1 ]]
+        jq -e -s --argjson expected "$expected" '. == $expected' "$IMAGE_LOG"
+    done
+
+    : > "$IMAGE_LOG"
+    local saved_log="$BATS_TEST_TMPDIR/inspect-success.jsonl"
+    local -a inspect_args=(image inspect --format '{{.Id}}' example/opencode-v2:logging)
+    run env IMAGE_ID="$TRACE_IMAGE_ID" "$IMAGE_BIN/docker" "${inspect_args[@]}"
+    assert_success
+    assert_output "$TRACE_IMAGE_ID"
+    cp -- "$IMAGE_LOG" "$saved_log"
+
+    run env IMAGE_ID="$TRACE_IMAGE_ID" IMAGE_LOG="$IMAGE_REPO" "$IMAGE_BIN/docker" "${inspect_args[@]}"
+    assert_failure
+    refute_output --partial "$TRACE_IMAGE_ID"
+    cmp -- "$saved_log" "$IMAGE_LOG"
 }
 
 @test "image traces cover all six Make targets" {

@@ -13,13 +13,8 @@ setup_image_build() {
     if [[ -f "$REPO_ROOT/scripts/verify-opencode2.sh" ]]; then
         cp "$REPO_ROOT/scripts/verify-opencode2.sh" "$IMAGE_REPO/scripts/"
     fi
-    cp "$REPO_ROOT/tests/test_helper/image-docker.py" "$IMAGE_BIN/image-docker.py"
-    cat > "$IMAGE_BIN/docker" <<'EOF'
-#!/bin/sh
-exec python3 "$IMAGE_BIN/image-docker.py" "$@"
-EOF
-    chmod +x "$IMAGE_BIN/docker"
-    : > "$IMAGE_LOG"
+    install -m 0755 -- "$REPO_ROOT/tests/test_helper/image-docker.bash" "$IMAGE_BIN/docker" || return
+    : > "$IMAGE_LOG" || return
 
     export IMAGE_REPO IMAGE_LOG IMAGE_BIN
     export PATH="$IMAGE_BIN:$PATH"

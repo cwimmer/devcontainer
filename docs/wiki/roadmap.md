@@ -25,7 +25,7 @@ RM-001 tracks the outcome; it is not a change request to implement in one go.
 | Developer workflow | [Hooks](#rm-004), [Startup](#rm-005), [Remote updates](#rm-006) | All delivered |
 | Image builds | [Command assertions](#rm-007) → [Docker stub](#rm-008) → [Full validation](#rm-009) | RM-007 delivered; RM-008 eligible |
 | Image runtime | [Package identity](#rm-010) → [Server readiness](#rm-011) | Now |
-| CI policy | [Source gate](#rm-012) → [Publication](#rm-013) | Now |
+| CI policy | [Source gate](#rm-012) → [Publication](#rm-013) | Reconcile with native CI before starting |
 | Setup | [BATS setup](#rm-014), [Runner behavior](#rm-015) | Independently |
 | Cutover | [Switch runner](#rm-016) → [Remove image seed](#rm-017) → [Remove Ruff](#rm-018) | After replacement checks pass |
 
@@ -317,6 +317,8 @@ verification; no real image, CI, or publication was verified for this change.
 image scenarios. Keep the old stub only for any remaining full-validation caller.
 
 **Basis:** [RM-001](#rm-001), 2026-12-18. A simulated Docker command must never run real Docker.
+The owner approved the [design](../superpowers/specs/2026-12-20-rm-008-image-docker-recorder-design.md)
+and [plan](../superpowers/plans/2026-12-20-rm-008-image-docker-recorder.md) on 2026-12-20.
 
 **Finish:** Only recognized argument vectors succeed, injected failures propagate,
 and a failed runtime suite prevents subsequent image work.
@@ -386,6 +388,13 @@ BATS. Provision pinned dependencies during setup, including CI. Move only the so
 **Finish:** Missing, bypassed or reordered checkout, setup or source checks fail.
 Formatting changes pass. Warm validation requires no network or toolchain downloads.
 
+**Current baseline:** Native CI starts source validation and image builds
+independently; release requires source success. The
+[workflow](../../.github/workflows/image-build.yaml) and
+[native CI suite](../../tests/test-native-ci-support.bats) enforce those gates.
+Reconcile the sequencing in this planned entry with that later design before
+starting the project.
+
 ### RM-013
 
 **Title:** Verify publication policy for all three images
@@ -401,6 +410,11 @@ verification and publication. Remove the Python workflow checker and redundant p
 
 **Finish:** Mutations allowing non-main pushes, skipping required verification,
 using the wrong image or omitting an architecture fail. Valid additional triggers pass.
+
+**Current baseline:** Native CI removed the Python workflow checker in `54a4c9c`.
+The [jq workflow checks](../../tests/test_helper/native-workflow.jq) and
+[native CI suite](../../tests/test-native-ci-support.bats) now exercise release
+gates. Reconcile the remaining scope with those checks before starting this project.
 
 ### RM-014
 
@@ -499,6 +513,8 @@ Record `make test_all` evidence separately from actual CI and publication.
 - `docs/superpowers/plans/2026-12-19-rm-006-remote-update.md` — offline probes, suite migration, and delivery gate
 - `docs/superpowers/specs/2026-12-20-rm-007-image-command-assertions-design.md` — approved image trace scope and test dispositions
 - `docs/superpowers/plans/2026-12-20-rm-007-image-command-assertions.md` — migration, disposable probes, and delivery gate
+- `docs/superpowers/specs/2026-12-20-rm-008-image-docker-recorder-design.md` — approved recorder scope and retained coverage
+- `docs/superpowers/plans/2026-12-20-rm-008-image-docker-recorder.md` — offline probes, implementation, and delivery gate
 - `CONTRIBUTING.md` — focused validation command
 - `tests/run-source-tests.sh` — current source selection and guards
 - `tests/test-devcontainer-support.bats` — live configuration and lock scenarios
@@ -509,13 +525,16 @@ Record `make test_all` evidence separately from actual CI and publication.
 - `tests/runtime/test-base-runtime.bats` — built-base startup prerequisite and cache checks
 - `tests/test-opencode-support.bats` — updater, Make, and ordered image verifier contracts
 - `tests/test_helper/image-build.bash` — Docker fixture and jq comparison of complete argument traces
-- `tests/test_helper/image-docker.py` — recording Docker stub kept for source and full-validation fixtures
+- `tests/test_helper/image-docker.bash` — recording Docker executable for OpenCode BATS
+- `tests/test_helper/image-docker.py` — Docker stub kept for Python full-validation fixtures
 - `tests/test-remote-update-support.bats` — exact remote sequence and failure propagation
 - `scripts/update-devcontainer.sh` — remote update orchestration under test
 - `tests/test_opencode_helpers.py` — remaining workflow and wrapper regressions
 - `Dockerfile` — existing tools and image setup
 - `.devcontainer/post-start.sh` — startup sequence
 - `.github/workflows/image-build.yaml` — validation and publication order
+- `tests/test-native-ci-support.bats` — independent native lanes and release gate checks
+- `tests/test_helper/native-workflow.jq` — current workflow policy assertions
 
 ## Confidence / gaps
 
