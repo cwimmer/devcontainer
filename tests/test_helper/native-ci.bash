@@ -29,6 +29,29 @@ native_fixture() {
 
 native() { bash "$CI_SCRIPTS/native.sh" "$ARCH" "$OUT" "$1"; }
 
+registry_fixture() {
+    export REG GITHUB_REF=refs/heads/main GITHUB_EVENT_NAME=push GITHUB_REPOSITORY=cwimmer/devcontainer
+    REG=$(mktemp -d "$BATS_TEST_TMPDIR/registry.XXXX")
+    mkdir "$REG/bin"
+    cp "$REPO_ROOT/tests/test_helper/native-oras.bash" "$REG/bin/oras"
+    chmod +x "$REG/bin/oras"
+    export PATH="$REG/bin:$PATH" GITHUB_STEP_SUMMARY="$REG/summary"
+}
+
+family_fixture() {
+    local tag parent=
+    export OUT="$REG/$1" ARCH=$1
+    for tag in latest opencode opencode2; do
+        mkdir -p "$OUT/$tag"
+        oci_fixture "$ARCH" ok "$tag" "$parent"
+        record "$ARCH" "$tag" > "$OUT/$tag/record.json"
+        mv "$layout" "$OUT/$tag/oci"
+        parent=$(jq -r .manifest.digest "$OUT/latest/record.json")
+    done
+}
+
+stage() { bash "$CI_SCRIPTS/registry.sh" stage "$ARCH" "$OUT"; }
+
 # Write actual bytes, then construct their descriptor. Mutations below therefore
 # exercise the graph checks, not just the outermost checksum.
 fixture_blob() {

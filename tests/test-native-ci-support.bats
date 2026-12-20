@@ -100,13 +100,52 @@ setup() {
     assert_failure
     [[ ! -e $F/opencode.started ]]
     for FAULT in child-build-failed v1-wrong-version v2-failed; do
-        OUT="$F/out-$FAULT"
-        run native write
+        OUT="$F/out-$FAULT" run native write
         assert_failure
         [[ -f $F/base-pass ]]
     done
     for FAULT in v1-missing v1-nonzero v1-empty; do
         run bash "$CI_SCRIPTS/verify-v1.sh" "$V1" "$REPO_ROOT/Dockerfile.OpenCode"
         assert_failure
+    done
+}
+
+@test "stage writes exactly digest destinations, verifies and reuses shared blobs" {
+    registry_fixture
+    family_fixture amd64
+    run stage
+    assert_success
+    jq -e 'map(.image)|sort==["latest","opencode","opencode2"]' "$OUT/records-amd64.json"
+    [[ -s $REG/manifest.writes && -s $REG/blob.writes ]]
+    run grep -Ev '^ghcr.io/cwimmer/devcontainer@sha256:[0-9a-f]{64}$' "$REG/manifest.writes" "$REG/blob.writes" -h
+    assert_failure 1
+    jq -r '.manifests[].digest|"ghcr.io/cwimmer/devcontainer@"+.' "$OUT"/*/oci/index.json > "$REG/expected"
+    diff -u <(sort "$REG/expected") <(sort "$REG/manifest.writes")
+    run grep -Fxc "$(jq -r '.layers[0].digest' "$OUT/latest/record.json")" "$REG/blob.reads"
+    assert_success
+    assert_output 1
+    grep -q registry_stage "$GITHUB_STEP_SUMMARY"
+    grep -q registry_readback "$GITHUB_STEP_SUMMARY"
+}
+
+@test "untrusted events never write; changed registry content never yields records" {
+    registry_fixture
+    family_fixture amd64
+    for GITHUB_EVENT_NAME in pull_request pull_request_target; do
+        run stage
+        assert_failure
+    done
+    export GITHUB_EVENT_NAME=workflow_dispatch
+    export GITHUB_REF=refs/heads/topic
+    run stage
+    assert_failure
+    [[ ! -s $REG/manifest.writes && ! -s $REG/blob.writes ]]
+    export GITHUB_REF=refs/heads/main
+    export CORRUPT
+    for path in .manifest.digest .config.digest '.layers[0].digest' '.attestations[0].digest'; do
+        CORRUPT=$(jq -r "$path" "$OUT/latest/record.json")
+        run stage
+        assert_failure
+        [[ ! -e $OUT/records-amd64.json ]]
     done
 }
