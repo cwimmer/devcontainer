@@ -1,0 +1,24 @@
+---
+name: Upgrade yq v4
+
+sources:
+  version:
+    kind: json
+    spec:
+      file: https://api.github.com/repos/mikefarah/yq/releases/latest
+      key: >-
+        if (draft == false && prerelease == false)
+        { tag_name } else { "" }
+      engine: dasel/v3
+    transformers:
+      - find: '^v4\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+      - trimprefix: v
+
+targets:
+  yq:
+    kind: file
+    sourceid: version
+    spec:
+      file: Dockerfile
+      matchpattern: '(?m)^ARG YQ_VERSION=.*$'
+      replacepattern: 'ARG YQ_VERSION={{ source "version" }}'

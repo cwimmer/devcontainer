@@ -61,8 +61,9 @@ locally; CI reruns source validation alongside the image builds.
 ## Image and complete remote checks
 
 `tests/runtime/test-base-runtime.bats` checks the startup prerequisites and
-seeded dependencies, exercises `file` and the default asdf Updatecli version,
-and checks Runner.Server release identity and bounded loopback HTTP startup.
+seeded dependencies, exercises `file`, verifies the default asdf versions of
+Updatecli and yq, runs a basic YAML query, and checks Runner.Server release
+identity and bounded loopback HTTP startup.
 `tests/run-image-tests.sh` runs only that suite in a built base image without
 host Python dependency setup. Make retains base metadata/BATS/gh smoke checks,
 v1 `opencode --version`, and the v2 pin/runtime verifier.
@@ -134,6 +135,7 @@ summaries. Measure wall time separately from parallel step durations.
 - `tests/test_helper/image-docker.py` — Docker stub retained for Python full-validation tests
 - `tests/test_helper/github-latest-updatecli.bash` — local release fixtures and CLI/fallback sentinels
 - `tests/test_helper/aggregate-updatecli.bash` — sequential aggregate fixtures and retained-edit assertions
+- `updatecli.d/yq.yaml` — manifest exercised with local release fixtures for v4 selection and pin-only updates
 - `tests/test-devcontainer-support.bats` — standalone configuration and lock scenarios
 - `tests/test_helper/devcontainer-contract.jq` — configuration and lock expectations
 - `tests/test_opencode_helpers.py` — focused runner argument and status regression

@@ -14,6 +14,7 @@ helm
 kind
 kubectx
 updatecli
+yq
 runner-server
 asdf
 nodejs

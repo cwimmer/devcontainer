@@ -44,12 +44,12 @@ The image and version-management relationships are summarized in
 - `.devcontainer/devcontainer-lock.json` — locked devcontainer feature resolution
 - `.github/workflows/image-build.yaml` — automated image build and publication workflow
 - `.opencode/commands/update-devcontainer.md` — OpenCode version-update workflow instructions
-- `updatecli.d/` — native tool-version discovery and pin updates through Make
+- `updatecli.d/` — native tool-version discovery and pin updates through Make, including `yq.yaml` for stable v4
 - `scripts/verify-opencode2.sh` — local v2 image verification
 - `tests/run-bats.sh` — focused source-test wrapper
 - `tests/run-source-tests.sh` — offline host source/unit/mock gate
 - `tests/run-image-tests.sh` — built-base-image runtime BATS entry point
-- `tests/runtime/test-base-runtime.bats` — startup prerequisites, seeded dependencies, and installed-tool checks
+- `tests/runtime/test-base-runtime.bats` — startup prerequisites, seeded dependencies, and installed-tool checks including the asdf yq smoke
 - `tests/test_helper/runner_server_runtime.py` — Runner.Server release identity and bounded startup checks
 - `tests/test_runner_server_runtime.py` — runtime-helper offline regressions
 - `tests/test_helper/test_environment.py` — pinned test setup and reusable cache

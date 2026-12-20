@@ -23,6 +23,7 @@ CASES
 github_latest_make_cases() {
     github_latest_cases
     github_final_three_cases | cut -d'|' -f1-3
+    printf '%s\n' 'yq|mikefarah/yq|YQ_VERSION'
 }
 
 setup_github_latest_make() {

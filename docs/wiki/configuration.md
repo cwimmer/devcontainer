@@ -15,7 +15,8 @@ recipe installs asdf-managed tools and emits their matching versions to
 also pins tools for local development. The README describes how consumers can
 select an image and symlink the generated file into a project or their home
 directory.
-Updatecli uses those generated defaults. Runner.Server instead uses a
+Updatecli and mikefarah/yq v4 use those generated defaults. The yq plugin
+selects the Linux binary for the image architecture. Runner.Server instead uses a
 self-contained upstream release under `/opt/runner-server`; its Dockerfile ARG
 pins the release. The recipe links `Runner.Server` and `Runner.Client` into
 `/usr/local/bin`.
@@ -59,8 +60,9 @@ and their environments. Dependencies live outside the checkout under
 `DEVCONTAINER_TEST_CACHE` overrides the cache parent. Python interpreter/platform
 identity and dependency contents select the cache environment.
 
-Startup provisions kislyuk/yq 3.4.3 separately in the host cache under
-`devcontainer-workflow-parser`. This parser is not an image seed dependency.
+Startup provisions the CI workflow parser, kislyuk/yq 3.4.3, separately from
+the image's developer-facing yq in the host cache under
+`devcontainer-workflow-parser`. The parser is not an image seed dependency.
 
 `DEVCONTAINER_BATS_LIB_PATH` selects portable BATS helper libraries for source
 runs. The built-image fallback remains `/usr/local/share`. Pre-commit adds an
@@ -70,6 +72,7 @@ for the checkout workflow.
 
 ## Source map
 - `Dockerfile` — base tool version pins and asdf installation
+- https://github.com/sudermanjr/asdf-yq/blob/master/bin/install — yq release binary selection by architecture
 - `Dockerfile.OpenCode` — Node.js and OpenCode v1 pins
 - `Dockerfile.OpenCode2` — OpenCode v2 pin
 - `.tool-versions` — repository-local asdf tool versions

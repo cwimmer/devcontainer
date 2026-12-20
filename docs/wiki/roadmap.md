@@ -547,7 +547,7 @@ Record `make test_all` evidence separately from actual CI and publication.
 - `tests/test_validation_contracts.py` — source-suite selection
 - `tests/test-validation-hooks-support.bats` — disposable-repository commit protection
 - `tests/test-container-startup-support.bats` — startup stages and isolated checkout scenarios
-- `tests/runtime/test-base-runtime.bats` — built-base startup prerequisite and cache checks
+- `tests/runtime/test-base-runtime.bats` — built-base startup prerequisite, cache, and asdf tool checks
 - `tests/test-opencode-support.bats` — updater, Make, and ordered image verifier contracts
 - `tests/test_helper/image-build.bash` — Docker fixture and jq comparison of complete argument traces
 - `tests/test_helper/image-docker.bash` — recording Docker executable for OpenCode BATS
@@ -555,7 +555,7 @@ Record `make test_all` evidence separately from actual CI and publication.
 - `tests/test-remote-update-support.bats` — exact remote sequence and failure propagation
 - `scripts/update-devcontainer.sh` — remote update orchestration under test
 - `tests/test_opencode_helpers.py` — remaining workflow and wrapper regressions
-- `Dockerfile` — existing tools and image setup
+- `Dockerfile` — base tools, including developer-facing asdf yq, and image setup
 - `.devcontainer/post-start.sh` — startup sequence
 - `.github/workflows/image-build.yaml` — validation and publication order
 - `tests/test-native-ci-support.bats` — independent native lanes and release gate checks

@@ -14,7 +14,7 @@ build arguments; asdf-managed tools are also exposed through a generated
 
 Three image recipes serve different environments:
 
-- The base image provides the shared tools.
+- The base image provides the shared tools, including asdf-managed mikefarah/yq v4.
 - The OpenCode v1 image adds Node.js and OpenCode v1.
 - The OpenCode v2 image adds standalone OpenCode v2 without Node.js.
 

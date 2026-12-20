@@ -91,6 +91,41 @@ SH
     assert_github_latest_fixture_unchanged
 }
 
+@test "base recipe installs yq with the same v4 pin used by asdf defaults" {
+    local dockerfile="$REPO_ROOT/Dockerfile"
+    grep -Ex 'ARG YQ_VERSION=4\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)' "$dockerfile"
+    grep -Fx 'RUN asdf plugin add yq https://github.com/sudermanjr/asdf-yq.git' "$dockerfile"
+    grep -Fx "RUN asdf install yq \$YQ_VERSION" "$dockerfile"
+    grep -Fx "    \"yq \$YQ_VERSION\" \\" "$dockerfile"
+}
+
+@test "upgrade-yq strips the release tag prefix and changes only the yq pin" {
+    setup_native_github_latest yq mikefarah/yq YQ_VERSION present 4.55.1
+    printf '%s\n' '{"tag_name":"v4.56.0","draft":false,"prerelease":false}' > "$GITHUB_LATEST_RESPONSE"
+    snapshot_github_latest_fixture
+    local expected="$BATS_TEST_TMPDIR/yq-expected"
+    cp -a "$GITHUB_LATEST_BEFORE" "$expected"
+    sed -i 's/^ARG YQ_VERSION=4\.55\.1$/ARG YQ_VERSION=4.56.0/' "$expected/Dockerfile"
+
+    run make --no-print-directory -s upgrade-yq
+    assert_success
+    diff -r "$expected" "$GITHUB_LATEST_REPO"
+}
+
+@test "upgrade-yq rejects releases outside canonical stable v4 without edits" {
+    setup_native_github_latest yq mikefarah/yq YQ_VERSION present 4.55.1
+    local release
+    for release in \
+        '{"tag_name":"v5.0.0","draft":false,"prerelease":false}' \
+        '{"tag_name":"v4.56.0-rc.1","draft":false,"prerelease":false}' \
+        '{"tag_name":"v4.056.0","draft":false,"prerelease":false}' \
+        '{"tag_name":"v4.56.0","draft":true,"prerelease":false}' \
+        '{"tag_name":"v4.56.0","draft":false,"prerelease":true}'; do
+        printf '%s\n' "$release" > "$GITHUB_LATEST_RESPONSE"
+        assert_native_github_latest_failure
+    done
+}
+
 @test "GitHub Latest batch native preview apply and repeat preserve other bytes" {
     local tool repository arg backups expected attempt
     while IFS='|' read -r tool repository arg; do

@@ -45,6 +45,7 @@ a completed registry publication.
 | tflint | asdf |
 | trivy | asdf |
 | updatecli | asdf |
+| [yq (mikefarah, v4)](https://github.com/mikefarah/yq) | asdf |
 | Runner.Server | upstream release |
 | doctl | binary |
 | gh | apt |

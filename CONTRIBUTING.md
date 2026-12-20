@@ -21,7 +21,8 @@ changes. Warm source checks do not install dependencies or contact version APIs.
 The cache defaults to `${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-tests`;
 `DEVCONTAINER_TEST_CACHE` overrides its parent.
 
-Startup also provisions kislyuk/yq 3.4.3 in a separate host-only environment
+The image ships mikefarah/yq v4 for developers. Startup separately provisions
+the CI workflow parser, kislyuk/yq 3.4.3, in a host-only environment
 under `${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-workflow-parser`. On a
 host with the prerequisites installed, or to repair the caches manually, run:
 
@@ -158,6 +159,7 @@ make upgrade-tflint           # tflint only, directly through Updatecli
 make upgrade-opencode         # OpenCode v1 only, directly through Updatecli
 make upgrade-opencode2        # OpenCode v2 only, directly through Updatecli
 make upgrade-updatecli        # Updatecli pin only, directly through Updatecli
+make upgrade-yq               # mikefarah/yq v4 only, directly through Updatecli
 make upgrade-runner-server    # Runner.Server only, directly through Updatecli
 make upgrade-asdf             # asdf only, directly through Updatecli
 make upgrade-golang           # Go only, directly through Updatecli
@@ -165,7 +167,7 @@ make upgrade-kubectl          # kubectl only, directly through Updatecli
 make upgrade-nodejs           # Node.js major only, directly through Updatecli
 ```
 
-`make upgrade` iterates the eighteen individual targets in the explicit
+`make upgrade` iterates the nineteen individual targets in the explicit
 `UPGRADE_TARGETS` list in `Makefile`, sequentially even under `make -j`.
 It stops with an error on the first failed target; later targets are not attempted,
 and earlier successful pin edits remain without rollback. Each target uses its
@@ -247,6 +249,12 @@ updatecli pipeline diff --config updatecli.d/updatecli.yaml \
 These three targets also use tokenless public REST, subject to GitHub rate limits,
 without history searching or fallback.
 
+`make upgrade-yq` uses `updatecli.d/yq.yaml` to read GitHub Latest for
+`mikefarah/yq` without a token. The release must have `draft` and `prerelease`
+set to false and a canonical `v4.MINOR.PATCH` tag. The manifest strips `v` and
+updates only `ARG YQ_VERSION` in `Dockerfile`. A rejected release leaves the
+pin unchanged; the updater does not search older releases.
+
 The final three individual routes use these tokenless sources through their
 matching `updatecli.d/<tool>.yaml` manifests:
 
@@ -268,7 +276,7 @@ updatecli pipeline diff --config updatecli.d/nodejs.yaml \
     --disable-changelog --disable-version-check
 ```
 
-All eighteen individual upgrade targets invoke Updatecli directly. Aggregate
+All nineteen individual upgrade targets invoke Updatecli directly. Aggregate
 and individual targets do not stage, commit, push, create backups, or modify
 existing `.backup` files. They only edit pins; success does not run validation.
 
@@ -279,8 +287,9 @@ in `tests/requirements.txt`. Update both to the same release, then run
 `make test_source` and `pre-commit run --all-files`. If the drift contract fails,
 coordinate the pins rather than skipping the source-tests hook.
 
-Runtime image tests select the generated asdf defaults and compare Updatecli's
-reported version with its Dockerfile pin. Runner.Server's upstream dependency
+Runtime image tests select the generated asdf defaults and compare Updatecli
+and yq with their Dockerfile pins. The yq test also runs a YAML query.
+Runner.Server's upstream dependency
 manifest is checked against its pin and architecture, followed by a bounded
 loopback HTTP startup check. The self-contained 3.14.0 release bundles .NET
 8.0.23; its runtime updates depend on future upstream releases.

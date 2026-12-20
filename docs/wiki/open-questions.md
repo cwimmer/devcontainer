@@ -25,7 +25,7 @@ The two previously listed questions are closed based on the evidence below.
   and `opencode2` for `linux/amd64` and `linux/arm64`. The question is closed.
 
 ## Source map
-- `Dockerfile` — current `doctl` pin and Linux amd64 archive; local Git history at `584e101` shows the 2.14.0 pin.
+- `Dockerfile` — `doctl` remains pinned separately from the asdf tools and uses the Linux amd64 archive; local Git history at `584e101` shows the 2.14.0 pin.
 - `README.md` — identifies the configured image variants and tags.
 - `.github/workflows/image-build.yaml` — configures multi-architecture publication of all three image tags on `main`.
 - [GitHub Actions run 48426317071](https://github.com/cwimmer/devcontainer/actions/runs/48426317071) — successful example publication run on `main`.

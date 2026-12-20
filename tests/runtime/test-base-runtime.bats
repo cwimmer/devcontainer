@@ -61,6 +61,27 @@ load_bats_helpers
     test "$actual" = "$expected"
 }
 
+@test "yq uses the pinned asdf default and queries YAML" {
+    local expected
+    expected="$(sed -n 's/^ARG YQ_VERSION=//p' /repo/Dockerfile)"
+    test -n "$expected"
+    grep -Fx "yq $expected" /usr/local/share/asdf-tool-versions
+    ln -s /usr/local/share/asdf-tool-versions "$BATS_TEST_TMPDIR/.tool-versions"
+    cd "$BATS_TEST_TMPDIR"
+    unset ASDF_YQ_VERSION
+    export ASDF_DATA_DIR=/root/.asdf
+    test "$(command -v yq)" = "$ASDF_DATA_DIR/shims/yq"
+
+    run yq --version
+    assert_success
+    assert_output "yq (https://github.com/mikefarah/yq/) version v$expected"
+
+    printf 'name: devcontainer\n' > sample.yaml
+    run yq '.name' sample.yaml
+    assert_success
+    assert_output 'devcontainer'
+}
+
 @test "Runner.Server matches its release pin and serves connection data" {
     local expected arch
     expected="$(sed -n 's/^ARG RUNNER_SERVER_VERSION=//p' /repo/Dockerfile)"

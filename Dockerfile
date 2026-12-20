@@ -17,6 +17,7 @@ ARG TERRAFORM_VERSION=1.17.3
 ARG TFLINT_VERSION=0.66.0
 ARG TRIVY_VERSION=0.77.0
 ARG UPDATECLI_VERSION=0.126.0
+ARG YQ_VERSION=4.55.1
 ARG TARGETARCH
 
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y \
@@ -101,6 +102,8 @@ RUN asdf plugin add kubectx https://github.com/virtualstaticvoid/asdf-kubectx.gi
 RUN asdf install kubectx $KUBECTX_VERSION
 RUN asdf plugin add updatecli https://github.com/updatecli/asdf-updatecli.git
 RUN asdf install updatecli $UPDATECLI_VERSION
+RUN asdf plugin add yq https://github.com/sudermanjr/asdf-yq.git
+RUN asdf install yq $YQ_VERSION
 
 RUN case "$TARGETARCH" in \
         amd64) runtime_arch=x64 ;; \
@@ -179,6 +182,7 @@ RUN printf '%s\n' \
     "tflint $TFLINT_VERSION" \
     "trivy $TRIVY_VERSION" \
     "updatecli $UPDATECLI_VERSION" \
+    "yq $YQ_VERSION" \
     > /usr/local/share/asdf-tool-versions
 
 # Record build timestamp in an OS-release style file.

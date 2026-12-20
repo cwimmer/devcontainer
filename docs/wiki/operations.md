@@ -24,11 +24,13 @@ after an injected failure.
 The [contributor maintenance guide](../../CONTRIBUTING.md#tool-version-maintenance)
 owns version update and check-only commands. Upgrade targets remain pin-only:
 they do not refresh hooks, stage files, set up tests, run tests, or build images.
-All eighteen individual targets use Updatecli manifests. `make upgrade` iterates
+All nineteen individual targets use Updatecli manifests. `make upgrade` iterates
 the explicit individual-target list sequentially, even under `make -j`, and
 inherits their selection policies, including GitHub Latest stable 2.x for
-OpenCode v2. It stops with an error at the first failed target without attempting
-later targets or rolling back earlier edits. No Make upgrade route creates or
+OpenCode v2 and GitHub Latest stable v4 for mikefarah/yq. `make upgrade-yq`
+edits only `YQ_VERSION` and rejects a newer major without searching release
+history. The aggregate stops at the first failed target without attempting later
+targets or rolling back earlier edits. No Make upgrade route creates or
 modifies backups. Make targets and native manifest previews are the supported
 upgrade interfaces; there is no separate Bash updater.
 
@@ -65,6 +67,7 @@ manifest for that evidence.
 - `Makefile` — image build/check and upgrade commands
 - `Dockerfile.OpenCode2` — v2 version pin used for runtime verification
 - `updatecli.d/` — direct tool pin upgrade manifests
+- `updatecli.d/yq.yaml` — yq stable-v4 selection and Dockerfile target
 - `tests/test-opencode-support.bats` — pin-only routing and image command traces on success and failure
 - `tests/test_helper/image-docker.bash` — offline OpenCode Docker recorder
 - `tests/test_helper/aggregate-updatecli.bash` — offline aggregate fixtures

@@ -13,7 +13,8 @@ confidence: high
 standalone tools, Python CLI applications through pipx, and tools managed by
 asdf. It writes the pinned asdf tool versions to
 `/usr/local/share/asdf-tool-versions`.
-Updatecli is asdf-managed. Runner.Server uses a self-contained,
+Updatecli and mikefarah/yq v4 are asdf-managed. Both OpenCode variants inherit
+yq from the base. Runner.Server uses a self-contained,
 architecture-specific upstream release; the recipe adds `Runner.Server`
 and `Runner.Client` symlinks to `/usr/local/bin` and does not start the server.
 
@@ -30,7 +31,7 @@ the checkout's environment and installs Git hooks.
 ## Version flow
 
 Version pins live in Dockerfile `ARG` values. `make upgrade` iterates the explicit
-list of eighteen individual targets sequentially, including under parallel Make,
+list of nineteen individual targets sequentially, including under parallel Make,
 and stops at the first failure without rolling back earlier edits. Each individual
 target invokes its manifest under `updatecli.d/`, as listed in the
 [contributor guide](../../CONTRIBUTING.md#tool-version-maintenance); aggregate
@@ -81,6 +82,7 @@ serialized release job checks provenance and promotes all three indexes.
 - `Dockerfile.OpenCode2` — v2-derived image
 - `Makefile` — image targets and routing for aggregate and individual upgrades
 - `updatecli.d/` — direct individual upgrade manifests
+- `updatecli.d/yq.yaml` — stable v4 gate and base-image pin update
 - `scripts/verify-opencode2.sh` — local v2 metadata and runtime-version check
 - `.devcontainer/devcontainer.json` — v2 recipe and persistent volume selection
 - `.devcontainer/post-start.sh` — automatic dependency and hook setup
