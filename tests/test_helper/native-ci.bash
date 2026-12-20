@@ -1,2 +1,62 @@
 pin_fixture() { printf '%s\n' "$1" > "$BATS_TEST_TMPDIR/Dockerfile"; }
 pin() { (cd "$BATS_TEST_TMPDIR" && bash "$CI_SCRIPTS/updatecli-version.sh" Dockerfile); }
+
+# Write actual bytes, then construct their descriptor. Mutations below therefore
+# exercise the graph checks, not just the outermost checksum.
+fixture_blob() {
+    local tmp hash
+    tmp=$(mktemp "$BATS_TEST_TMPDIR/blob.XXXXXX")
+    cat > "$tmp"
+    hash=$(sha256sum < "$tmp" | cut -c1-64)
+    jq -cn --arg t "$1" --arg h "sha256:$hash" --argjson n "$(stat -c%s "$tmp")" \
+        '{mediaType:$t,digest:$h,size:$n}'
+    mv "$tmp" "$layout/blobs/sha256/$hash"
+}
+
+oci_fixture() {
+    local arch=$1 fault=${2:-ok} ref=${3:-latest} parent=${4:-}
+    local layer diff config manifest subject statement attestation ac platform layers
+    local mt=application/vnd.oci.image.manifest.v1+json
+    export layout
+    layout=$(mktemp -d "$BATS_TEST_TMPDIR/layout.XXXXXX")
+    mkdir -p "$layout/blobs/sha256"
+    echo '{"imageLayoutVersion":"1.0.0"}' > "$layout/oci-layout"
+    layer=$(echo "base $arch" | fixture_blob application/vnd.oci.image.layer.v1.tar)
+    layers="[$layer]"
+    if [[ $ref != latest ]]; then
+        layers="[$layer,$(echo "$ref" | fixture_blob application/vnd.oci.image.layer.v1.tar)]"
+    fi
+    diff=$(jq -c 'map(.digest)' <<< "$layers")
+    [[ $fault != layer-order ]] || diff='["sha256:bad"]'
+    [[ $fault != wrong-arch ]] || arch=mips
+    platform=$(jq -cn --arg a "$arch" '{os:"linux",architecture:$a}')
+    [[ $fault != wrong-config ]] || arch=s390x
+    config=$(jq -cn --arg a "$arch" --argjson d "$diff" --arg fault "$fault" \
+        '{architecture:$a,os:(if $fault=="wrong-os" then "windows" else "linux" end),
+          rootfs:{type:"layers",diff_ids:$d}}' | fixture_blob application/vnd.oci.image.config.v1+json)
+    manifest=$(jq -cn --arg t "$mt" --argjson c "$config" --argjson l "$layers" \
+        '{schemaVersion:2,mediaType:$t,config:$c,layers:$l}' | fixture_blob "$mt" |
+        jq -c --argjson p "$platform" '.platform=$p')
+    subject=$(jq -r '.digest[7:]' <<< "$manifest")
+    [[ $fault != foreign-subject ]] || subject=another
+    statement=$(jq -cn --arg s "$subject" --arg p "${parent#sha256:}" \
+        '{_type:"https://in-toto.io/Statement/v0.1",subject:[{digest:{sha256:$s}}],
+          predicateType:"https://slsa.dev/provenance/v1",
+          predicate:{buildDefinition:{resolvedDependencies:[{uri:"pkg:oci/base",digest:{sha256:$p}}]}}}' |
+        fixture_blob application/vnd.in-toto+json)
+    ac=$(jq -cn --argjson s "$statement" '{os:"unknown",architecture:"unknown",
+        rootfs:{type:"layers",diff_ids:[$s.digest]}}' | fixture_blob application/vnd.oci.image.config.v1+json)
+    attestation=$(jq -cn --arg t "$mt" --argjson c "$ac" --argjson s "$statement" \
+        '{schemaVersion:2,mediaType:$t,config:$c,layers:[$s]}' | fixture_blob "$mt" |
+        jq -c --argjson m "$manifest" '.platform={os:"unknown",architecture:"unknown"} |
+        .annotations={"vnd.docker.reference.type":"attestation-manifest","vnd.docker.reference.digest":$m.digest}')
+    jq -n --argjson a "$attestation" --argjson m "$manifest" --arg f "$fault" \
+        '{schemaVersion:2,mediaType:"application/vnd.oci.image.index.v1+json",manifests:[$a,$m]} |
+        if $f=="size" then .manifests[1].size+=1
+        elif $f=="digest" then .manifests[1].digest="sha256:../bad"
+        elif $f=="missing-provenance" then .manifests=[$m]
+        elif $f=="fake-unknown" then del(.manifests[0].annotations)
+        elif $f=="extra-runnable" then .manifests+=[$m] else . end' > "$layout/index.json"
+}
+
+record() { bash "$CI_SCRIPTS/oci.sh" record "$layout" "${2:-latest}" "${1:-amd64}"; }

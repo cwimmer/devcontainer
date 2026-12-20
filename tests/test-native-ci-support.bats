@@ -36,3 +36,21 @@ setup() {
         [[ $stderr == *UPDATECLI_VERSION* ]]
     done
 }
+
+@test "record selects runnable descriptor not first entry" {
+    for arch in amd64 arm64; do
+        oci_fixture "$arch"
+        run record "$arch"
+        assert_success
+        jq -e --arg a "$arch" '.manifest.platform.architecture==$a and
+          (.attestations|length)==1 and .config.digest != .manifest.digest' <<< "$output"
+    done
+}
+
+@test "reject untrusted graph" {
+    for fault in size digest wrong-os wrong-arch extra-runnable wrong-config layer-order missing-provenance foreign-subject fake-unknown; do
+        oci_fixture amd64 "$fault"
+        run record
+        assert_failure
+    done
+}
