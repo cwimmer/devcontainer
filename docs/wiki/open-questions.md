@@ -1,7 +1,7 @@
 ---
 title: Open Questions
 type: open-questions
-updated: 2026-12-19
+updated: 2026-12-20
 confidence: high
 ---
 

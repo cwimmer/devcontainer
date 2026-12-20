@@ -1,7 +1,7 @@
 ---
 title: Roadmap
 type: operations
-updated: 2026-12-19
+updated: 2026-12-20
 confidence: high
 ---
 
@@ -9,9 +9,10 @@ confidence: high
 
 ## BATS-first refactoring program
 
-**Next eligible project: [RM-007 — Simplify image command assertions](#rm-007).**
-It is planned and has no delivery prerequisite. It is the first image-build
-project and precedes [RM-008](#rm-008)'s Docker stub replacement.
+**Next eligible project: [RM-008 — Replace the image Docker stub](#rm-008).**
+It is planned and its prerequisite, [RM-007](#rm-007), is delivered. The image
+scenarios now assert complete argument traces independently of the stub
+implementation, so the recorder can be replaced without changing those checks.
 [RM-004](#rm-004)–[RM-006](#rm-006) delivered the developer workflow checks.
 The migration workstream is complete:
 [RM-002](#rm-002) separated the devcontainer checks, and [RM-003](#rm-003)
@@ -22,7 +23,7 @@ RM-001 tracks the outcome; it is not a change request to implement in one go.
 | --- | --- | --- |
 | Retire migration | [Storage](#rm-002) → [Remove copy command](#rm-003) | Both delivered |
 | Developer workflow | [Hooks](#rm-004), [Startup](#rm-005), [Remote updates](#rm-006) | All delivered |
-| Image builds | [Command assertions](#rm-007) → [Docker stub](#rm-008) → [Full validation](#rm-009) | RM-007 eligible |
+| Image builds | [Command assertions](#rm-007) → [Docker stub](#rm-008) → [Full validation](#rm-009) | RM-007 delivered; RM-008 eligible |
 | Image runtime | [Package identity](#rm-010) → [Server readiness](#rm-011) | Now |
 | CI policy | [Source gate](#rm-012) → [Publication](#rm-013) | Now |
 | Setup | [BATS setup](#rm-014), [Runner behavior](#rm-015) | Independently |
@@ -267,15 +268,42 @@ update, image build, remote CI run, or publication was verified for this change.
 
 **Kind:** feature
 
-**Status:** planned
+**Status:** delivered
 
-**Intent:** TODO: Keep the existing Docker stub and replace its Python log analyzer
+**Intent:** Keep the existing Docker stub and replace its Python log analyzer
 with BATS and jq checks on recorded argument arrays. Fold duplicate Make greps into behavior checks.
 
 **Basis:** [RM-001](#rm-001), 2026-12-18. Protect image identity and order, not parser internals.
+The owner approved the [design](../superpowers/specs/2026-12-20-rm-007-image-command-assertions-design.md)
+and [plan](../superpowers/plans/2026-12-20-rm-007-image-command-assertions.md) on 2026-12-20.
 
 **Finish:** Wrong platform, tag, premature verification and forbidden calls after
 failure are detected. Builder fallback and cleanup still work; spaced arguments survive.
+
+**Delivery:** Verified on local `main` on 2026-12-20 at merge commit `eaac5ac`
+(migration `c430ddb`, review fix `a2eedeb`). The
+[OpenCode suite](../../tests/test-opencode-support.bats) and
+[Bash/jq comparator](../../tests/test_helper/image-build.bash) compare complete
+Docker argument traces for the six Make targets and standalone verifier. The
+Python analyzer was removed, and its replaced cases were retired from the
+[Python helper tests](../../tests/test_opencode_helpers.py). The
+[Docker stub](../../tests/test_helper/image-docker.py) and
+[full-validation consumers](../../tests/test_validation_contracts.py) are unchanged.
+See the [contributor guide](../../CONTRIBUTING.md#source-testing) and
+[testing wiki](testing.md).
+
+Before removing overlap, disposable Makefile probes rejected wrong Dockerfiles,
+tags, platforms, missing load/pull flags, premature v2 verification, missing
+v1 version and cleanup calls, and a Docker call after a failed runtime suite.
+The wrong default `HOST_ARCH` failed with no Make override while the 18 explicit
+target/architecture runs passed. The review fix for inherited `GNUMAKEFLAGS`
+went from a failing host-detection check to a passing one. The restored checks
+passed with no unmocked Docker, curl, or wget calls.
+
+A clean archive of `eaac5ac` passed
+`bash tests/run-bats.sh tests/test-opencode-support.bats` (92 cases) and
+`make test_source` (Ruff, 69 Python tests, 122 BATS cases). This is local source
+verification; no real image, CI, or publication was verified for this change.
 
 ### RM-008
 
@@ -469,6 +497,8 @@ Record `make test_all` evidence separately from actual CI and publication.
 - `docs/superpowers/plans/2026-12-19-rm-005-container-startup.md` — startup scenarios, image checks, and delivery gate
 - `docs/superpowers/specs/2026-12-19-rm-006-remote-update-design.md` — approved remote update scope and test dispositions
 - `docs/superpowers/plans/2026-12-19-rm-006-remote-update.md` — offline probes, suite migration, and delivery gate
+- `docs/superpowers/specs/2026-12-20-rm-007-image-command-assertions-design.md` — approved image trace scope and test dispositions
+- `docs/superpowers/plans/2026-12-20-rm-007-image-command-assertions.md` — migration, disposable probes, and delivery gate
 - `CONTRIBUTING.md` — focused validation command
 - `tests/run-source-tests.sh` — current source selection and guards
 - `tests/test-devcontainer-support.bats` — live configuration and lock scenarios
@@ -477,10 +507,12 @@ Record `make test_all` evidence separately from actual CI and publication.
 - `tests/test-validation-hooks-support.bats` — disposable-repository commit protection
 - `tests/test-container-startup-support.bats` — startup stages and isolated checkout scenarios
 - `tests/runtime/test-base-runtime.bats` — built-base startup prerequisite and cache checks
-- `tests/test-opencode-support.bats` — surviving updater, Make, and verifier contracts
+- `tests/test-opencode-support.bats` — updater, Make, and ordered image verifier contracts
+- `tests/test_helper/image-build.bash` — Docker fixture and jq comparison of complete argument traces
+- `tests/test_helper/image-docker.py` — recording Docker stub kept for source and full-validation fixtures
 - `tests/test-remote-update-support.bats` — exact remote sequence and failure propagation
 - `scripts/update-devcontainer.sh` — remote update orchestration under test
-- `tests/test_opencode_helpers.py` — remaining workflow type checks
+- `tests/test_opencode_helpers.py` — remaining workflow and wrapper regressions
 - `Dockerfile` — existing tools and image setup
 - `.devcontainer/post-start.sh` — startup sequence
 - `.github/workflows/image-build.yaml` — validation and publication order
@@ -488,5 +520,5 @@ Record `make test_all` evidence separately from actual CI and publication.
 ## Confidence / gaps
 
 - Solid: the owner selected this direction on 2026-12-18.
-- Verified: RM-002 through RM-006 are delivered on local `main`; see their Delivery records.
+- Verified: RM-002 through RM-007 are delivered on local `main`; see their Delivery records.
 - Uncertain: remaining program implementation and image verification are pending.
