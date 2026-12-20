@@ -60,3 +60,43 @@ oci_fixture() {
 }
 
 record() { bash "$CI_SCRIPTS/oci.sh" record "$layout" "${2:-latest}" "${1:-amd64}"; }
+
+identity_fixture() {
+    export STORE="$BATS_TEST_TMPDIR/store" BASE_RECORD="$BATS_TEST_TMPDIR/base.json"
+    mkdir -p "$STORE/bin"
+    oci_fixture amd64
+    record > "$BASE_RECORD"
+    cat > "$STORE/bin/docker" <<'SH'
+#!/usr/bin/env bash
+set -eu
+case $1 in
+    load) tar -xf - -C "$STORE" index.json ;;
+    image) cat "$STORE/inspect" ;;
+    *) exit 42 ;;
+esac
+SH
+    cat > "$STORE/bin/sudo" <<'SH'
+#!/usr/bin/env bash
+cat "$STORE/index"
+SH
+    chmod +x "$STORE/bin/"*
+    export PATH="$STORE/bin:$PATH"
+}
+
+load_id() {
+    local id
+    jq --arg k "$1" '{schemaVersion:2,mediaType:"application/vnd.oci.image.index.v1+json",
+        manifests:(if $k=="duplicate-native" then [.manifest,.manifest] else [.manifest] end)}' \
+        "$BASE_RECORD" > "$STORE/index"
+    case $1 in
+        config|manifest) id=$(jq -r ".$1.digest" "$BASE_RECORD") ;;
+        *) id=sha256:$(sha256sum < "$STORE/index" | cut -c1-64) ;;
+    esac
+    [[ $1 != unknown-id ]] || id=sha256:bad
+    [[ $1 != missing-index-bytes ]] || rm "$STORE/index"
+    jq --arg id "$id" --arg k "$1" '[{Id:$id,Os:"linux",
+        Architecture:(if $k=="wrong-platform" then "arm64" else .arch end),
+        RootFS:{Layers:(if $k=="wrong-diff-ids" then [] else .diff_ids end)}}]' \
+        "$BASE_RECORD" > "$STORE/inspect"
+    bash "$CI_SCRIPTS/identity.sh" load "$layout" "$BASE_RECORD"
+}

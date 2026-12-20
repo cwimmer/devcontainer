@@ -54,3 +54,31 @@ setup() {
         assert_failure
     done
 }
+
+@test "load binds config manifest and index IDs and rejects uncertain selections" {
+    identity_fixture
+    for kind in config manifest store-index; do
+        run load_id "$kind"
+        assert_success
+        assert_output "$(jq -r '.[0].Id' "$STORE/inspect")"
+    done
+    for kind in unknown-id duplicate-native wrong-platform wrong-diff-ids missing-index-bytes; do
+        run load_id "$kind"
+        assert_failure
+    done
+}
+
+@test "children require both the verified base context and its ordered layers" {
+    identity_fixture
+    parent=$(jq -r .manifest.digest "$BASE_RECORD")
+    oci_fixture amd64 ok opencode "$parent"
+    record amd64 opencode > "$STORE/child"
+    local -a check=(bash "$CI_SCRIPTS/identity.sh" ancestry "$BASE_RECORD" "$STORE/child")
+    run "${check[@]}" "$parent"
+    assert_success
+    run "${check[@]}" sha256:other
+    assert_failure
+    jq '.layers |= reverse' "$STORE/child" > "$STORE/wrong"
+    run bash "$CI_SCRIPTS/identity.sh" ancestry "$BASE_RECORD" "$STORE/wrong" "$parent"
+    assert_failure
+}
