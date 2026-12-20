@@ -1,6 +1,34 @@
 pin_fixture() { printf '%s\n' "$1" > "$BATS_TEST_TMPDIR/Dockerfile"; }
 pin() { (cd "$BATS_TEST_TMPDIR" && bash "$CI_SCRIPTS/updatecli-version.sh" Dockerfile); }
 
+native_fixture() {
+    local tag id
+    export F ARCH=$1 FAULT=$2 EVENTS OUT PARENT V1 V2 V1_PIN V2_PIN
+    F=$(mktemp -d "$BATS_TEST_TMPDIR/native.XXXX")
+    OUT="$F/out"
+    EVENTS="$F/events"
+    mkdir "$F/bin"
+    cp "$REPO_ROOT/tests/test_helper/native-docker.bash" "$F/bin/docker"
+    chmod +x "$F/bin/docker"
+    export PATH="$F/bin:$PATH" GITHUB_WORKSPACE="$REPO_ROOT"
+    V1_PIN=$(sed -n 's/^ARG OPENCODE_VERSION=//p' "$REPO_ROOT/Dockerfile.OpenCode")
+    V2_PIN=$(sed -n 's/^ARG OPENCODE_VERSION=//p' "$REPO_ROOT/Dockerfile.OpenCode2")
+    for tag in latest opencode opencode2; do
+        oci_fixture "$ARCH" ok "$tag" "${PARENT:-}"
+        id=$(jq -r '.manifests[1].digest' "$layout/index.json")
+        record "$ARCH" "$tag" | jq '[{Id:.manifest.digest,Os:"linux",Architecture:.arch,
+            RootFS:{Layers:.diff_ids}}]' > "$F/$id.json"
+        mv "$layout" "$F/$tag"
+        case $tag in
+            latest) PARENT=$id ;;
+            opencode) V1=$id ;;
+            opencode2) V2=$id ;;
+        esac
+    done
+}
+
+native() { bash "$CI_SCRIPTS/native.sh" "$ARCH" "$OUT" "$1"; }
+
 # Write actual bytes, then construct their descriptor. Mutations below therefore
 # exercise the graph checks, not just the outermost checksum.
 fixture_blob() {

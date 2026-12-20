@@ -82,3 +82,31 @@ setup() {
     run bash "$CI_SCRIPTS/identity.sh" ancestry "$BASE_RECORD" "$STORE/wrong" "$parent"
     assert_failure
 }
+
+@test "native children overlap only after base success; cache hits never skip v1" {
+    for arch in amd64 arm64; do
+        native_fixture "$arch" cache-hit
+        run native read
+        assert_success
+        jq -es --arg id "$V1" 'any(.[]; .argv==["run","--rm","--pull=never",$id,"opencode","--version"])
+          and all(.[]; .argv|all(.[]; startswith("--cache-to")|not))' "$EVENTS"
+        [[ -s $OUT/opencode2/record.json ]]
+    done
+}
+
+@test "a failed base blocks variants and either failed worker fails the job" {
+    native_fixture arm64 base-failed
+    run native fresh
+    assert_failure
+    [[ ! -e $F/opencode.started ]]
+    for FAULT in child-build-failed v1-wrong-version v2-failed; do
+        OUT="$F/out-$FAULT"
+        run native write
+        assert_failure
+        [[ -f $F/base-pass ]]
+    done
+    for FAULT in v1-missing v1-nonzero v1-empty; do
+        run bash "$CI_SCRIPTS/verify-v1.sh" "$V1" "$REPO_ROOT/Dockerfile.OpenCode"
+        assert_failure
+    done
+}
