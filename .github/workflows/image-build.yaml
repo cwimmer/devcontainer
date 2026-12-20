@@ -34,9 +34,7 @@ jobs:
             -m pip install pre-commit==4.7.0
           echo "$RUNNER_TEMP/devcontainer-precommit/bin" >> "$GITHUB_PATH"
           # The installer expects a v-prefixed release tag, unlike asdf.
-          awk -F= '$1 == "ARG UPDATECLI_VERSION" {
-            print "updatecli=v" $2
-          }' Dockerfile >> "$GITHUB_OUTPUT"
+          bash scripts/ci/updatecli-version.sh Dockerfile >> "$GITHUB_OUTPUT"
 
       - name: Install Updatecli for source tests
         uses: updatecli/updatecli-action@v3.14.0
