@@ -952,16 +952,6 @@ ARGS
     grep -Fx 'Runner.Server is installed but is not started automatically.' "$REPO_ROOT/README.md"
 }
 
-@test "make test_opencode target is available" {
-    run make -s -n -C "$REPO_ROOT" test_opencode
-    assert_success
-}
-
-@test "make test_native_opencode target is available" {
-    run make -s -n -C "$REPO_ROOT" test_native_opencode
-    assert_success
-}
-
 @test "make upgrade-nodejs target is available" {
     run make -s -n -C "$REPO_ROOT" upgrade-nodejs
     assert_success
@@ -983,16 +973,6 @@ ARGS
     refute_output --partial '--tool opencode2'
 }
 
-@test "Makefile runs opencode --version in container" {
-    run grep -Fq -- "docker run --rm \$(CONTAINER_NAME):\$(OPENCODE_TAG) opencode --version" "$REPO_ROOT/Makefile"
-    assert_success
-}
-
-@test "clean target removes OpenCode image" {
-    run grep -Fq -- "docker rmi \$(CONTAINER_NAME):\$(OPENCODE_TAG)" "$REPO_ROOT/Makefile"
-    assert_success
-}
-
 @test "image-build workflow tags the opencode image" {
     run grep -Fq -- 'ghcr.io/cwimmer/devcontainer:opencode' "$REPO_ROOT/.github/workflows/image-build.yaml"
     assert_success
@@ -1008,225 +988,352 @@ ARGS
     assert_success
 }
 
-@test "v2 verifier reads the Dockerfile pin and uses a local ID" {
-    setup_image_build
-    local image_ref=example/opencode-v2:test
-    local image_id=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-    local pin
-    pin="$(sed -n 's/^ARG OPENCODE_VERSION=//p' "$IMAGE_REPO/Dockerfile.OpenCode2")"
-
-    IMAGE_ID="$image_id" IMAGE_VERSION_OUTPUT="$pin" \
-        run sh "$IMAGE_REPO/scripts/verify-opencode2.sh" "$image_ref"
-    assert_success
-    assert_output --partial "$pin"
-    assert_image_calls "[[\"image\",\"inspect\",\"--format\",\"{{.Id}}\",\"$image_ref\"],[\"run\",\"--rm\",\"--pull=never\",\"$image_id\",\"cat\",\"/usr/local/share/asdf-tool-versions\"],[\"run\",\"--rm\",\"--pull=never\",\"$image_id\",\"opencode\",\"--version\"]]"
-
-    : > "$IMAGE_LOG"
-    sed -i 's/^ARG OPENCODE_VERSION=.*/ARG OPENCODE_VERSION=2.8.14/' "$IMAGE_REPO/Dockerfile.OpenCode2"
-    IMAGE_ID="$image_id" IMAGE_VERSION_OUTPUT="OpenCode v2.8.14" \
-        run sh "$IMAGE_REPO/scripts/verify-opencode2.sh" "$image_ref"
-    assert_success
-    assert_output --partial '2.8.14'
-    assert_image_calls "[[\"image\",\"inspect\",\"--format\",\"{{.Id}}\",\"$image_ref\"],[\"run\",\"--rm\",\"--pull=never\",\"$image_id\",\"cat\",\"/usr/local/share/asdf-tool-versions\"],[\"run\",\"--rm\",\"--pull=never\",\"$image_id\",\"opencode\",\"--version\"]]"
+image_call() {
+    # shellcheck disable=SC2016 # jq receives the arguments after --.
+    jq -cn --args '$ARGS.positional' -- "$@"
 }
 
-@test "v2 verifier works outside the repository with spaced paths" {
+@test "image trace rejects invalid JSONL and incorrect calls" {
     setup_image_build
-    local image_ref=example/opencode-v2:spaced
-    local image_id=sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
-    local pin
-    pin="$(sed -n 's/^ARG OPENCODE_VERSION=//p' "$IMAGE_REPO/Dockerfile.OpenCode2")"
+    local expected="$BATS_TEST_TMPDIR/expected.jsonl" record
+    : > "$expected"
+    assert_image_trace "$expected"
 
-    cd "$BATS_TEST_TMPDIR"
-    IMAGE_ID="$image_id" IMAGE_VERSION_OUTPUT="v$pin" \
-        run sh "$IMAGE_REPO/scripts/verify-opencode2.sh" "$image_ref"
-    assert_success
-    assert_output --partial "$pin"
-    assert_image_calls "[[\"image\",\"inspect\",\"--format\",\"{{.Id}}\",\"$image_ref\"],[\"run\",\"--rm\",\"--pull=never\",\"$image_id\",\"cat\",\"/usr/local/share/asdf-tool-versions\"],[\"run\",\"--rm\",\"--pull=never\",\"$image_id\",\"opencode\",\"--version\"]]"
-}
+    image_call run -v '/copied repo:/repo' 'repo:latest' > "$expected"
+    cp -- "$expected" "$IMAGE_LOG"
+    assert_image_trace "$expected"
 
-@test "v2 verifier rejects invalid pins and runtime failures" {
-    setup_image_build
-    local image_ref=example/opencode-v2:failure
-    local pin
-    pin="$(sed -n 's/^ARG OPENCODE_VERSION=//p' "$IMAGE_REPO/Dockerfile.OpenCode2")"
-
-    rm "$IMAGE_REPO/Dockerfile.OpenCode2"
-    run sh "$IMAGE_REPO/scripts/verify-opencode2.sh" "$image_ref"
+    for record in '' 'not-json' '{}' '[]' '[""]' '["run",1]' \
+        '["run"] ["run"]' $'["run",\n"repo:latest"]' $'\357\273\277["run"]'; do
+        cat -- "$expected" > "$IMAGE_LOG"
+        printf '%s\n' "$record" >> "$IMAGE_LOG"
+        run assert_image_trace "$expected"
+        assert_failure
+        assert_output --partial 'record 2'
+    done
+    cat -- "$expected" > "$IMAGE_LOG"
+    printf '["\377"]\n' >> "$IMAGE_LOG"
+    run assert_image_trace "$expected"
     assert_failure
-    assert_no_image_calls
+    assert_output --partial 'UTF-8'
 
-    cp "$REPO_ROOT/Dockerfile.OpenCode2" "$IMAGE_REPO/Dockerfile.OpenCode2"
-    for pin_case in absent empty duplicate; do
-        case "$pin_case" in
-            absent) sed -i '/^ARG OPENCODE_VERSION=/d' "$IMAGE_REPO/Dockerfile.OpenCode2" ;;
-            empty) sed -i 's/^ARG OPENCODE_VERSION=.*/ARG OPENCODE_VERSION=/' "$IMAGE_REPO/Dockerfile.OpenCode2" ;;
-            duplicate) printf '\nARG OPENCODE_VERSION=%s\n' "$pin" >> "$IMAGE_REPO/Dockerfile.OpenCode2" ;;
+    image_call run -v /copied repo:/repo 'repo:latest' > "$IMAGE_LOG"
+    run assert_image_trace "$expected"
+    assert_failure
+    assert_output --partial 'image traces differ'
+
+    cp -- "$expected" "$IMAGE_LOG"
+    image_call unknown >> "$IMAGE_LOG"
+    run assert_image_trace "$expected"
+    assert_failure
+    assert_output --partial 'image traces differ'
+
+    image_call buildx build --tag 'repo:latest' --platform linux/amd64 . > "$expected"
+    for record in '["buildx","build","--tag"]' \
+        '["buildx","build","--tag","repo:latest","--platform"]'; do
+        printf '%s\n' "$record" > "$IMAGE_LOG"
+        run assert_image_trace "$expected"
+        assert_failure
+        assert_output --partial 'image traces differ'
+    done
+}
+
+@test "image Docker stub records the runtime suite and rejects decoys" {
+    setup_image_build
+    local expected="$BATS_TEST_TMPDIR/expected.jsonl"
+    local image=ghcr.io/cwimmer/devcontainer:latest runner=/repo/tests/run-image-tests.sh
+    local scenario
+    local -a prefix=(run --rm -e ASDF_BATS_VERSION=1.14.0 -v '/copied repo:/repo' -w /repo/tests "$image")
+    local -a arguments
+
+    for scenario in success injected environment mount trailing unsupported; do
+        : > "$IMAGE_LOG"
+        case "$scenario" in
+            success|injected) arguments=("${prefix[@]}" bash "$runner") ;;
+            environment) arguments=(run --rm -e "TEST=$runner" "$image" not-a-command) ;;
+            mount) arguments=(run --rm -v "$runner:/data" "$image" not-a-command) ;;
+            trailing) arguments=("${prefix[@]}" bash "$runner" unexpected.bats) ;;
+            unsupported) arguments=("${prefix[@]}" bash /repo/tests/run-bats.sh) ;;
         esac
-        : > "$IMAGE_LOG"
-        run sh "$IMAGE_REPO/scripts/verify-opencode2.sh" "$image_ref"
-        assert_failure
-        assert_no_image_calls
-        cp "$REPO_ROOT/Dockerfile.OpenCode2" "$IMAGE_REPO/Dockerfile.OpenCode2"
-    done
-
-    run sh "$IMAGE_REPO/scripts/verify-opencode2.sh"
-    assert_failure
-    assert_output --partial 'Usage:'
-    run sh "$IMAGE_REPO/scripts/verify-opencode2.sh" "$image_ref" extra
-    assert_failure
-    assert_output --partial 'Usage:'
-
-    for failure in missing-image metadata version; do
-        : > "$IMAGE_LOG"
-        if [[ "$failure" == version ]]; then
-            IMAGE_FAIL=version IMAGE_VERSION_OUTPUT="$pin" \
-                run sh "$IMAGE_REPO/scripts/verify-opencode2.sh" "$image_ref"
+        if [[ "$scenario" == injected ]]; then
+            run env IMAGE_BATS_STATUS=17 docker "${arguments[@]}"
+            assert_failure 17
         else
-            IMAGE_FAIL="$failure" run sh "$IMAGE_REPO/scripts/verify-opencode2.sh" "$image_ref"
+            run docker "${arguments[@]}"
+            if [[ "$scenario" == success ]]; then assert_success; else assert_failure 1; fi
         fi
-        assert_failure
-        assert_runtime_failure_stops_at_expected_stage "$failure"
+        image_call "${arguments[@]}" > "$expected"
+        assert_image_trace "$expected"
     done
-
-    : > "$IMAGE_LOG"
-    IMAGE_ID='' run sh "$IMAGE_REPO/scripts/verify-opencode2.sh" "$image_ref"
-    assert_failure
-    assert_output --partial 'image ID'
-    : > "$IMAGE_LOG"
-    IMAGE_VERSION_OUTPUT="$pin" IMAGE_VERSION_STATUS=9 \
-        run sh "$IMAGE_REPO/scripts/verify-opencode2.sh" "$image_ref"
-    assert_failure
-    : > "$IMAGE_LOG"
-    IMAGE_VERSION_OUTPUT='' run sh "$IMAGE_REPO/scripts/verify-opencode2.sh" "$image_ref"
-    assert_failure
-    : > "$IMAGE_LOG"
-    IMAGE_VERSION_OUTPUT=0.0.0 run sh "$IMAGE_REPO/scripts/verify-opencode2.sh" "$image_ref"
-    assert_failure
-    assert_output --partial "expected $pin"
-    assert_output --partial 'actual 0.0.0'
 }
 
-@test "image targets select their Dockerfiles tags and native platforms" {
+@test "image traces cover all six Make targets" {
     setup_image_build
-    local arch target expected
+    local expected="$BATS_TEST_TMPDIR/expected.jsonl" arch platform target
     for arch in x86_64 arm64 aarch64; do
-        if [[ "$arch" == x86_64 ]]; then
-            expected=linux/amd64
-        else
-            expected=linux/arm64
-        fi
+        platform=linux/arm64
+        [[ "$arch" != x86_64 ]] || platform=linux/amd64
         for target in test test_native test_opencode test_native_opencode test_opencode2 test_native_opencode2; do
-            : > "$IMAGE_LOG"
-            run make -s -C "$IMAGE_REPO" "HOST_ARCH=$arch" "$target"
+            echo "# image target: $target, HOST_ARCH=$arch" >&3
+            run run_image_make "HOST_ARCH=$arch" "$target"
             assert_success
-            case "$target" in
-                test)
-                    assert_image_builds "[[\"Dockerfile\",\"ghcr.io/cwimmer/devcontainer:latest\",\"linux/amd64,linux/arm64\",false,false],[\"Dockerfile\",\"ghcr.io/cwimmer/devcontainer:latest\",\"$expected\",true,false]]"
-                    ;;
-                test_native)
-                    assert_image_builds '[["Dockerfile","ghcr.io/cwimmer/devcontainer:latest","",true,false]]'
-                    ;;
-                test_opencode)
-                    assert_image_builds "[[\"Dockerfile\",\"ghcr.io/cwimmer/devcontainer:latest\",\"linux/amd64,linux/arm64\",false,false],[\"Dockerfile\",\"ghcr.io/cwimmer/devcontainer:latest\",\"$expected\",true,false],[\"Dockerfile.OpenCode\",\"ghcr.io/cwimmer/devcontainer:opencode\",\"linux/amd64,linux/arm64\",false,false],[\"Dockerfile.OpenCode\",\"ghcr.io/cwimmer/devcontainer:opencode\",\"$expected\",true,false]]"
-                    ;;
-                test_native_opencode)
-                    assert_image_builds '[["Dockerfile","ghcr.io/cwimmer/devcontainer:latest","",true,false],["Dockerfile.OpenCode","ghcr.io/cwimmer/devcontainer:opencode","",true,false]]'
-                    ;;
-                test_opencode2)
-                    assert_image_builds "[[\"Dockerfile\",\"ghcr.io/cwimmer/devcontainer:latest\",\"linux/amd64,linux/arm64\",false,false],[\"Dockerfile\",\"ghcr.io/cwimmer/devcontainer:latest\",\"$expected\",true,false],[\"Dockerfile.OpenCode2\",\"ghcr.io/cwimmer/devcontainer:opencode2\",\"linux/amd64,linux/arm64\",false,true],[\"Dockerfile.OpenCode2\",\"ghcr.io/cwimmer/devcontainer:opencode2\",\"$expected\",true,true]]"
-                    ;;
-                test_native_opencode2)
-                    assert_image_builds "[[\"Dockerfile\",\"ghcr.io/cwimmer/devcontainer:latest\",\"\",true,false],[\"Dockerfile.OpenCode2\",\"ghcr.io/cwimmer/devcontainer:opencode2\",\"$expected\",true,true]]"
-                    ;;
-            esac
+            expected_make_image_calls "$target" "$platform" > "$expected"
+            assert_image_trace "$expected"
         done
     done
 }
 
-@test "all Make test targets stop after a failed BATS suite" {
+@test "image trace selects the detected host platform" {
     setup_image_build
-    local target
+    local expected="$BATS_TEST_TMPDIR/expected.jsonl" platform other_arch
+    case "$(uname -m)" in
+        aarch64|arm64) platform=linux/arm64; other_arch=x86_64 ;;
+        *) platform=linux/amd64; other_arch=arm64 ;;
+    esac
+    # A caller's GNU Make flags must not override the fixture's detection.
+    GNUMAKEFLAGS="HOST_ARCH=$other_arch" run run_image_make test_native_opencode2
+    assert_success
+    expected_make_image_calls test_native_opencode2 "$platform" > "$expected"
+    assert_image_trace "$expected"
+}
+
+TRACE_IMAGE_ID=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+
+run_image_make() {
+    : > "$IMAGE_LOG" || return
+    env -u MAKEFLAGS -u GNUMAKEFLAGS -u MFLAGS -u MAKELEVEL -u MAKEOVERRIDES -u MAKEFILES \
+        -u HOST_ARCH -u NATIVE_PLATFORM IMAGE_ID="$TRACE_IMAGE_ID" \
+        make -s -C "$IMAGE_REPO" "$@"
+}
+
+expected_v2_verifier_calls() {
+    local image_ref=$1 image_id=$2
+    image_call image inspect --format '{{.Id}}' "$image_ref"
+    image_call run --rm --pull=never "$image_id" cat /usr/local/share/asdf-tool-versions
+    image_call run --rm --pull=never "$image_id" opencode --version
+}
+
+expected_make_image_calls() {
+    local target=$1 platform=$2 image=ghcr.io/cwimmer/devcontainer
+    local both=linux/amd64,linux/arm64 bats_pin
+    local -a native_platform=()
+    bats_pin=$(sed -n 's/^ARG BATS_VERSION=//p' "$IMAGE_REPO/Dockerfile")
+
+    image_call buildx inspect builder
+    image_call buildx use builder
+    image_call buildx inspect --bootstrap
+    case "$target" in
+        test|test_opencode|test_opencode2)
+            image_call buildx build --platform "$both" --tag "$image:latest" .
+            native_platform=(--platform "$platform")
+            ;;
+    esac
+    image_call buildx build --load "${native_platform[@]}" --tag "$image:latest" .
+    image_call run --rm "$image:latest" cat /usr/local/share/asdf-tool-versions
+    image_call run --rm "$image:latest" sh -lc \
+        'ln -sf /usr/local/share/asdf-tool-versions ~/.tool-versions && bats --version'
+    image_call run --rm "$image:latest" gh --version
+    image_call run --rm -e "ASDF_BATS_VERSION=$bats_pin" -v "$IMAGE_REPO:/repo" -w /repo/tests \
+        "$image:latest" bash /repo/tests/run-image-tests.sh
+
+    case "$target" in
+        test_opencode|test_native_opencode)
+            if [[ "$target" == test_opencode ]]; then
+                image_call buildx build --platform "$both" --tag "$image:opencode" -f Dockerfile.OpenCode .
+            fi
+            image_call buildx build --load "${native_platform[@]}" --tag "$image:opencode" -f Dockerfile.OpenCode .
+            image_call run --rm "$image:opencode" cat /usr/local/share/asdf-tool-versions
+            image_call run --rm "$image:opencode" opencode --version
+            ;;
+        test_opencode2|test_native_opencode2)
+            if [[ "$target" == test_opencode2 ]]; then
+                image_call buildx build --platform "$both" --pull --tag "$image:opencode2" -f Dockerfile.OpenCode2 .
+            fi
+            image_call buildx build --load --platform "$platform" --pull --tag "$image:opencode2" -f Dockerfile.OpenCode2 .
+            expected_v2_verifier_calls "$image:opencode2" "$TRACE_IMAGE_ID"
+            ;;
+    esac
+}
+
+assert_image_prefix() {
+    local expected=$1 count=$2 prefix_file="$BATS_TEST_TMPDIR/expected-prefix.jsonl"
+    head -n "$count" -- "$expected" > "$prefix_file" || return
+    assert_image_trace "$prefix_file"
+}
+
+@test "image traces stop at the failing Make call" {
+    setup_image_build
+    local expected="$BATS_TEST_TMPDIR/expected.jsonl" target count stage diagnostic
     for target in test test_native test_opencode test_native_opencode test_opencode2 test_native_opencode2; do
-        : > "$IMAGE_LOG"
-        run env IMAGE_BATS_STATUS=17 make -s -C "$IMAGE_REPO" "$target"
+        echo "# failed runtime suite: $target" >&3
+        IMAGE_BATS_STATUS=17 run run_image_make HOST_ARCH=x86_64 "$target"
         assert_failure
-        assert_suite_failure_stops_followup_builds
-    done
-}
-
-@test "v2 multi target builds both platforms before loading native" {
-    setup_image_build
-    local native=linux/amd64
-    [[ "$(uname -m)" == arm64 || "$(uname -m)" == aarch64 ]] && native=linux/arm64
-    run make -s -C "$IMAGE_REPO" test_opencode2
-    assert_success
-    assert_image_builds "[[\"Dockerfile\",\"ghcr.io/cwimmer/devcontainer:latest\",\"linux/amd64,linux/arm64\",false,false],[\"Dockerfile\",\"ghcr.io/cwimmer/devcontainer:latest\",\"$native\",true,false],[\"Dockerfile.OpenCode2\",\"ghcr.io/cwimmer/devcontainer:opencode2\",\"linux/amd64,linux/arm64\",false,true],[\"Dockerfile.OpenCode2\",\"ghcr.io/cwimmer/devcontainer:opencode2\",\"$native\",true,true]]"
-    assert_image_commands '[["image","inspect","--format","{{.Id}}","ghcr.io/cwimmer/devcontainer:opencode2"],["run","--rm","--pull=never","sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","cat","/usr/local/share/asdf-tool-versions"],["run","--rm","--pull=never","sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opencode","--version"]]'
-    assert_v2_builds_precede_verification
-}
-
-@test "v2 native target builds only native" {
-    setup_image_build
-    local native=linux/amd64
-    [[ "$(uname -m)" == arm64 || "$(uname -m)" == aarch64 ]] && native=linux/arm64
-    run make -s -C "$IMAGE_REPO" test_native_opencode2
-    assert_success
-    assert_image_builds "[[\"Dockerfile\",\"ghcr.io/cwimmer/devcontainer:latest\",\"\",true,false],[\"Dockerfile.OpenCode2\",\"ghcr.io/cwimmer/devcontainer:opencode2\",\"$native\",true,true]]"
-    assert_image_commands '[["image","inspect","--format","{{.Id}}","ghcr.io/cwimmer/devcontainer:opencode2"],["run","--rm","--pull=never","sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","cat","/usr/local/share/asdf-tool-versions"],["run","--rm","--pull=never","sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","opencode","--version"]]'
-    assert_v2_builds_precede_verification
-}
-
-@test "v2 Make targets propagate failures instead of checking stale images" {
-    setup_image_build
-    local target failure
-    for target in test_opencode2 test_native_opencode2; do
-        for failure in base-build v2-native-build; do
-            : > "$IMAGE_LOG"
-            run env IMAGE_FAIL="$failure" IMAGE_ID=sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb \
-                IMAGE_VERSION_OUTPUT=2.10.0 make -s -C "$IMAGE_REPO" "$target"
-            assert_failure
-            case "$failure" in
-                base-build) assert_build_failure_stops_verification base-build ;;
-                v2-native-build) assert_build_failure_stops_verification v2-native-build ;;
-            esac
-        done
-        if [[ "$target" == test_opencode2 ]]; then
-            : > "$IMAGE_LOG"
-            run env IMAGE_FAIL=v2-multi-build IMAGE_ID=sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb \
-                IMAGE_VERSION_OUTPUT=2.10.0 make -s -C "$IMAGE_REPO" "$target"
-            assert_failure
-            assert_build_failure_stops_verification v2-multi-build
-        fi
+        assert_output --partial 'Error 17'
+        expected_make_image_calls "$target" linux/amd64 > "$expected"
+        count=9
+        [[ "$target" != test_native* ]] || count=8
+        assert_image_prefix "$expected" "$count"
     done
 
-    for failure in missing-image version mismatch; do
-        : > "$IMAGE_LOG"
-        case "$failure" in
-            missing-image) run env IMAGE_FAIL=missing-image make -s -C "$IMAGE_REPO" test_native_opencode2 ;;
-            version) run env IMAGE_FAIL=version IMAGE_VERSION_OUTPUT=2.10.0 make -s -C "$IMAGE_REPO" test_native_opencode2 ;;
-            mismatch) run env IMAGE_VERSION_OUTPUT=0.0.0 make -s -C "$IMAGE_REPO" test_native_opencode2 ;;
+    while read -r target stage count; do
+        echo "# failed build: $target, $stage" >&3
+        IMAGE_FAIL="$stage" run run_image_make HOST_ARCH=x86_64 "$target"
+        assert_failure
+        assert_output --partial "stubbed $stage failure"
+        expected_make_image_calls "$target" linux/amd64 > "$expected"
+        assert_image_prefix "$expected" "$count"
+    done <<'CASES'
+test_opencode2 base-build 4
+test_native_opencode2 base-build 4
+test_opencode2 v2-multi-build 10
+test_opencode2 v2-native-build 11
+test_native_opencode2 v2-native-build 9
+test_opencode v1-build 10
+test_native_opencode v1-build 9
+CASES
+
+    expected_make_image_calls test_native_opencode2 linux/amd64 > "$expected"
+    for stage in missing-image version mismatch; do
+        echo "# failed Make verifier: $stage" >&3
+        case "$stage" in
+            missing-image)
+                IMAGE_FAIL=missing-image run run_image_make HOST_ARCH=x86_64 test_native_opencode2
+                count=10 diagnostic='failed to inspect local image'
+                ;;
+            version)
+                IMAGE_FAIL=version run run_image_make HOST_ARCH=x86_64 test_native_opencode2
+                count=12 diagnostic='version check failed'
+                ;;
+            mismatch)
+                IMAGE_VERSION_OUTPUT=0.0.0 run run_image_make HOST_ARCH=x86_64 test_native_opencode2
+                count=12 diagnostic='version mismatch'
+                ;;
         esac
         assert_failure
-        assert_runtime_failure_stops_at_expected_stage "$failure"
+        assert_output --partial "$diagnostic"
+        assert_image_prefix "$expected" "$count"
     done
 }
 
-@test "builder fallback preserves failure propagation" {
+@test "image verifier uses the inspected ID and the checkout pin outside its directory" {
     setup_image_build
-    run env IMAGE_FAIL=builder-inspect make -s -C "$IMAGE_REPO" test_native_opencode2
-    assert_success
-    assert_builder_fallback_behavior builder-inspect
+    local expected="$BATS_TEST_TMPDIR/expected.jsonl" pin version
+    local image_ref=example/opencode-v2:spaced script="$IMAGE_REPO/scripts/verify-opencode2.sh"
+    pin=$(sed -n 's/^ARG OPENCODE_VERSION=//p' "$IMAGE_REPO/Dockerfile.OpenCode2")
+    expected_v2_verifier_calls "$image_ref" "$TRACE_IMAGE_ID" > "$expected"
+    cd -- "$BATS_TEST_TMPDIR"
+    for version in "$pin" "v$pin"; do
+        : > "$IMAGE_LOG"
+        run env IMAGE_ID="$TRACE_IMAGE_ID" IMAGE_VERSION_OUTPUT="$version" sh "$script" "$image_ref"
+        assert_success
+        assert_output --partial "OpenCode v2 image verified: $pin"
+        assert_image_trace "$expected"
+    done
 
+    sed -i 's/^ARG OPENCODE_VERSION=.*/ARG OPENCODE_VERSION=2.8.14/' "$IMAGE_REPO/Dockerfile.OpenCode2"
     : > "$IMAGE_LOG"
-    run env IMAGE_FAIL=builder-create make -s -C "$IMAGE_REPO" test_native_opencode2
-    assert_failure
-    assert_builder_fallback_behavior builder-create
+    run env IMAGE_ID="$TRACE_IMAGE_ID" IMAGE_VERSION_OUTPUT='OpenCode v2.8.14' sh "$script" "$image_ref"
+    assert_success
+    assert_output --partial 'OpenCode v2 image verified: 2.8.14'
+    assert_image_trace "$expected"
 }
 
-@test "clean attempts all three images despite removal failure" {
+@test "image verifier rejects invalid input before touching Docker" {
     setup_image_build
-    run env IMAGE_FAIL=remove make -s -k -C "$IMAGE_REPO" clean
+    local expected="$BATS_TEST_TMPDIR/expected.jsonl" pin_case pin diagnostic arguments
+    local image_ref=example/opencode-v2:failure script="$IMAGE_REPO/scripts/verify-opencode2.sh"
+    local dockerfile="$IMAGE_REPO/Dockerfile.OpenCode2"
+    pin=$(sed -n 's/^ARG OPENCODE_VERSION=//p' "$dockerfile")
+    : > "$expected"
+
+    for arguments in missing empty extra; do
+        case "$arguments" in
+            missing) run sh "$script" ;;
+            empty) run sh "$script" '' ;;
+            extra) run sh "$script" "$image_ref" extra ;;
+        esac
+        assert_failure 2
+        assert_output --partial 'Usage:'
+        assert_image_trace "$expected"
+    done
+
+    for pin_case in missing-file absent empty duplicate; do
+        diagnostic='expected exactly one non-empty OPENCODE_VERSION pin'
+        case "$pin_case" in
+            missing-file) rm -- "$dockerfile"; diagnostic='Dockerfile not found' ;;
+            absent) sed -i '/^ARG OPENCODE_VERSION=/d' "$dockerfile" ;;
+            empty) sed -i 's/^ARG OPENCODE_VERSION=.*/ARG OPENCODE_VERSION=/' "$dockerfile" ;;
+            duplicate) printf '\nARG OPENCODE_VERSION=%s\n' "$pin" >> "$dockerfile" ;;
+        esac
+        run sh "$script" "$image_ref"
+        assert_failure 1
+        assert_output --partial "$diagnostic"
+        assert_image_trace "$expected"
+        cp -- "$REPO_ROOT/Dockerfile.OpenCode2" "$dockerfile"
+    done
+}
+
+@test "image verifier stops at the failing Docker or version check" {
+    setup_image_build
+    local expected="$BATS_TEST_TMPDIR/expected.jsonl" pin stage count diagnostic
+    local image_ref=example/opencode-v2:failure script="$IMAGE_REPO/scripts/verify-opencode2.sh"
+    local -a settings
+    pin=$(sed -n 's/^ARG OPENCODE_VERSION=//p' "$IMAGE_REPO/Dockerfile.OpenCode2")
+    expected_v2_verifier_calls "$image_ref" "$TRACE_IMAGE_ID" > "$expected"
+
+    for stage in missing-image invalid-id metadata version empty-output mismatch; do
+        : > "$IMAGE_LOG"
+        case "$stage" in
+            missing-image) settings=(IMAGE_FAIL=missing-image); count=1 diagnostic='failed to inspect local image' ;;
+            invalid-id) settings=(IMAGE_ID=); count=1 diagnostic='invalid or empty image ID' ;;
+            metadata) settings=(IMAGE_FAIL=metadata); count=2 diagnostic='metadata check failed' ;;
+            version) settings=(IMAGE_VERSION_STATUS=9 "IMAGE_VERSION_OUTPUT=$pin"); count=3 diagnostic='version check failed' ;;
+            empty-output) settings=(IMAGE_VERSION_OUTPUT=); count=3 diagnostic='version output was empty' ;;
+            mismatch) settings=(IMAGE_VERSION_OUTPUT=0.0.0); count=3 diagnostic="version mismatch: expected $pin, actual 0.0.0" ;;
+        esac
+        run env IMAGE_ID="$TRACE_IMAGE_ID" "${settings[@]}" sh "$script" "$image_ref"
+        assert_failure 1
+        assert_output --partial "$diagnostic"
+        assert_image_prefix "$expected" "$count"
+    done
+}
+
+@test "image builder falls back to creation and stops if creation fails" {
+    setup_image_build
+    local normal="$BATS_TEST_TMPDIR/normal.jsonl" fallback="$BATS_TEST_TMPDIR/fallback.jsonl"
+    expected_make_image_calls test_native_opencode2 linux/amd64 > "$normal"
+    {
+        head -n 1 -- "$normal"
+        image_call buildx create --name builder
+        tail -n +2 -- "$normal"
+    } > "$fallback"
+
+    IMAGE_FAIL=builder-inspect run run_image_make HOST_ARCH=x86_64 test_native_opencode2
     assert_success
-    assert_cleanup_attempts_all_removals
+    assert_output --partial 'stubbed builder inspection failure'
+    assert_image_trace "$fallback"
+
+    IMAGE_FAIL=builder-create run run_image_make HOST_ARCH=x86_64 test_native_opencode2
+    assert_failure
+    assert_output --partial 'stubbed builder creation failure'
+    assert_image_prefix "$fallback" 2
+}
+
+@test "image cleanup continues after failed removals" {
+    setup_image_build
+    local expected="$BATS_TEST_TMPDIR/expected.jsonl" failure diagnostic
+    {
+        image_call buildx rm builder
+        image_call rmi ghcr.io/cwimmer/devcontainer:latest
+        image_call rmi ghcr.io/cwimmer/devcontainer:opencode
+        image_call rmi ghcr.io/cwimmer/devcontainer:opencode2
+    } > "$expected"
+    for failure in remove-builder remove; do
+        diagnostic='stubbed image removal failure'
+        [[ "$failure" != remove-builder ]] || diagnostic='stubbed builder removal failure'
+        IMAGE_FAIL="$failure" run run_image_make clean
+        assert_success
+        assert_output --partial "$diagnostic"
+        assert_image_trace "$expected"
+    done
 }

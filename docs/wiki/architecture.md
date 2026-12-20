@@ -1,7 +1,7 @@
 ---
 title: Architecture
 type: architecture
-updated: 2026-12-19
+updated: 2026-12-20
 confidence: high
 ---
 
@@ -57,6 +57,8 @@ exercises the local pre-commit hook in disposable Git repositories with a small
 Make target that prevents recursive source runs. The startup suite checks
 failure handling and workspace ownership with isolated Git and pre-commit state.
 Docker operations and network responses are mocked for source-level scenarios.
+The OpenCode suite checks the Make targets' Docker argument order, including
+that v2 verification runs after its builds and uses the inspected local image ID.
 `make test_source` runs these source contracts and Python regressions without
 real image operations or live discovery. Runtime BATS checks live under `tests/runtime`.
 Pre-commit and an early CI step share the source gate. The Make routing tests
@@ -83,7 +85,7 @@ Each multi-platform stage pushes only on `main`.
 - `tests/test_helper/test_environment.py` — shared seeded and checkout cache provisioning
 - `tests/requirements.txt` — Python test dependency pins
 - `.github/workflows/image-build.yaml` — CI build, test, verify, and conditional push stages
-- `tests/test-opencode-support.bats` — updater and image-build checks
+- `tests/test-opencode-support.bats` — updater and ordered image-build and v2 verifier checks
 - `tests/test_helper/aggregate-updatecli.bash` — offline aggregate upgrade fixtures
 - `tests/test-devcontainer-support.bats` — devcontainer configuration, storage mount, and feature lock checks
 - `tests/test-validation-hooks-support.bats` — local source hook and staged content checks

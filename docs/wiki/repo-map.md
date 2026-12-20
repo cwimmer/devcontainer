@@ -1,7 +1,7 @@
 ---
 title: Repo Map
 type: repo-map
-updated: 2026-12-19
+updated: 2026-12-20
 confidence: high
 ---
 
@@ -62,16 +62,15 @@ The image and version-management relationships are summarized in
 - `tests/test-bats-support.bats` — BATS wiring checks
 - `tests/test-gh-support.bats` — GitHub CLI installation checks
 - `tests/test-file-support.bats` — file-command README contract
-- `tests/test-opencode-support.bats` — updater, image, and verifier integration checks
+- `tests/test-opencode-support.bats` — updater checks and ordered image and verifier call traces
 - `tests/test-devcontainer-support.bats` — dedicated devcontainer configuration and lock suite
 - `tests/test_helper/devcontainer-contract.jq` — v2 configuration and lock contract
 - `tests/test_opencode_helpers.py` — Python helper regressions
 - `tests/test_helper/common.bash` — shared repository-root setup
 - `tests/test_helper/github-latest-updatecli.bash` — native GitHub release fixtures and CLI/fallback sentinels
 - `tests/test_helper/aggregate-updatecli.bash` — sequential aggregate upgrade fixtures
-- `tests/test_helper/image-build.bash` — image-build fixture setup and assertion entry points
+- `tests/test_helper/image-build.bash` — image-build fixture setup and jq comparison of Docker JSONL argument arrays
 - `tests/test_helper/image-docker.py` — image-check Docker mock
-- `tests/test_helper/image_assertions.py` — image-check semantic assertions
 - `tests/test_helper/workflow_assertions.py` — CI workflow semantic assertions
 - `docs/requests/additional-tools.md` — example project request record
 - `docs/superpowers/specs/2026-10-15-opencode-v2-devcontainer-design.md` — v2 devcontainer design record
