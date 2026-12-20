@@ -226,6 +226,18 @@ SH
     done
 }
 
+@test "record accepts BuildKit OCI artifact provenance only for the selected image and empty config" {
+    oci_fixture arm64 artifact
+    run record arm64
+    assert_success
+    jq -e '.attestations[0].annotations["vnd.docker.reference.digest"] == .manifest.digest' <<< "$output"
+    for fault in artifact-foreign artifact-nonempty; do
+        oci_fixture arm64 "$fault"
+        run record arm64
+        assert_failure
+    done
+}
+
 @test "reject untrusted graph" {
     for fault in size digest wrong-os wrong-arch extra-runnable wrong-config layer-order missing-provenance foreign-subject fake-unknown; do
         oci_fixture amd64 "$fault"

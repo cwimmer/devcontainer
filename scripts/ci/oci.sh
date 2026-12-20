@@ -39,7 +39,7 @@ walk() {
             while IFS= read -r child; do walk "$child"; done <<< "$children"
             jq -c --arg d "$digest" '{($d):.}' "$path"
             ;;
-        application/vnd.oci.image.config.v1+json|application/vnd.in-toto+json)
+        application/vnd.oci.image.config.v1+json|application/vnd.oci.empty.v1+json|application/vnd.in-toto+json)
             jq -ec --arg d "$digest" '{($d):.}' "$path"
             ;;
         *) echo "Unsupported OCI descriptor: $type" >&2; exit 1 ;;

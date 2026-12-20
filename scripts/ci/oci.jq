@@ -1,4 +1,13 @@
 def require($ok; $message): if $ok then . else error($message) end;
+def valid_attestation_config($objects; $target):
+  # BuildKit emits either a legacy image config or an OCI artifact with {}.
+  if .config.mediaType=="application/vnd.oci.empty.v1+json" then
+    .artifactType=="application/vnd.docker.attestation.manifest.v1+json" and
+    .config.size==2 and $objects[.config.digest]=={} and
+    (.config.data==null or .config.data=="e30=") and
+    (.subject | [.mediaType,.digest,.size])==($target | [.mediaType,.digest,.size])
+  else .config.mediaType=="application/vnd.oci.image.config.v1+json" end;
+
 def flatten_index($objects):
   if .mediaType=="application/vnd.oci.image.index.v1+json" then
     $objects[.digest].manifests[] | flatten_index($objects)
@@ -21,7 +30,7 @@ require(($att|length)>0 and ($all|length)==1+($att|length) and
   all($att[]; .platform.os=="unknown" and .platform.architecture=="unknown" and
     .annotations["vnd.docker.reference.type"]=="attestation-manifest" and
     .annotations["vnd.docker.reference.digest"]==$m.digest and
-    ($objects[.digest] | .config.mediaType=="application/vnd.oci.image.config.v1+json" and
+    ($objects[.digest] | valid_attestation_config($objects; $m) and
       (.layers|length)>0 and all(.layers[]; .mediaType=="application/vnd.in-toto+json")));
   "missing or unrelated attestation") |
 [$att[] | $objects[.digest].layers[] | $objects[.digest]] as $statements |

@@ -161,10 +161,20 @@ oci_fixture() {
           predicateType:"https://slsa.dev/provenance/v1",
           predicate:{buildDefinition:{resolvedDependencies:[{uri:"pkg:oci/base",digest:{sha256:$p}}]}}}' |
         fixture_blob application/vnd.in-toto+json)
-    ac=$(jq -cn --argjson s "$statement" '{os:"unknown",architecture:"unknown",
-        rootfs:{type:"layers",diff_ids:[$s.digest]}}' | fixture_blob application/vnd.oci.image.config.v1+json)
-    attestation=$(jq -cn --arg t "$mt" --argjson c "$ac" --argjson s "$statement" \
-        '{schemaVersion:2,mediaType:$t,config:$c,layers:[$s]}' | fixture_blob "$mt" |
+    local artifact='{}' payload='{}'
+    if [[ $fault == artifact* ]]; then
+        [[ $fault != artifact-nonempty ]] || payload='[]'
+        ac=$(printf %s "$payload" | fixture_blob application/vnd.oci.empty.v1+json)
+        artifact=$(jq -cn --argjson m "$manifest" --arg f "$fault" \
+            '{artifactType:"application/vnd.docker.attestation.manifest.v1+json",
+              subject:($m | del(.platform))} |
+             if $f=="artifact-foreign" then .subject.size+=1 else . end')
+    else
+        ac=$(jq -cn --argjson s "$statement" '{os:"unknown",architecture:"unknown",
+            rootfs:{type:"layers",diff_ids:[$s.digest]}}' | fixture_blob application/vnd.oci.image.config.v1+json)
+    fi
+    attestation=$(jq -cn --arg t "$mt" --argjson c "$ac" --argjson s "$statement" --argjson a "$artifact" \
+        '{schemaVersion:2,mediaType:$t,config:$c,layers:[$s]} + $a' | fixture_blob "$mt" |
         jq -c --argjson m "$manifest" '.platform={os:"unknown",architecture:"unknown"} |
         .annotations={"vnd.docker.reference.type":"attestation-manifest","vnd.docker.reference.digest":$m.digest}')
     jq -n --argjson a "$attestation" --argjson m "$manifest" --arg f "$fault" \
