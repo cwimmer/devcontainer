@@ -1230,3 +1230,82 @@ ARGS
     assert_success
     assert_cleanup_attempts_all_removals
 }
+
+image_call() {
+    # shellcheck disable=SC2016 # jq receives the arguments after --.
+    jq -cn --args '$ARGS.positional' -- "$@"
+}
+
+@test "image trace rejects invalid JSONL and incorrect calls" {
+    setup_image_build
+    local expected="$BATS_TEST_TMPDIR/expected.jsonl" record
+    : > "$expected"
+    assert_image_trace "$expected"
+
+    image_call run -v '/copied repo:/repo' 'repo:latest' > "$expected"
+    cp -- "$expected" "$IMAGE_LOG"
+    assert_image_trace "$expected"
+
+    for record in '' 'not-json' '{}' '[]' '[""]' '["run",1]' \
+        '["run"] ["run"]' $'["run",\n"repo:latest"]'; do
+        cat -- "$expected" > "$IMAGE_LOG"
+        printf '%s\n' "$record" >> "$IMAGE_LOG"
+        run assert_image_trace "$expected"
+        assert_failure
+        assert_output --partial 'record 2'
+    done
+    cat -- "$expected" > "$IMAGE_LOG"
+    printf '["\377"]\n' >> "$IMAGE_LOG"
+    run assert_image_trace "$expected"
+    assert_failure
+    assert_output --partial 'UTF-8'
+
+    image_call run -v /copied repo:/repo 'repo:latest' > "$IMAGE_LOG"
+    run assert_image_trace "$expected"
+    assert_failure
+    assert_output --partial 'image traces differ'
+
+    cp -- "$expected" "$IMAGE_LOG"
+    image_call unknown >> "$IMAGE_LOG"
+    run assert_image_trace "$expected"
+    assert_failure
+    assert_output --partial 'image traces differ'
+
+    image_call buildx build --tag 'repo:latest' --platform linux/amd64 . > "$expected"
+    for record in '["buildx","build","--tag"]' \
+        '["buildx","build","--tag","repo:latest","--platform"]'; do
+        printf '%s\n' "$record" > "$IMAGE_LOG"
+        run assert_image_trace "$expected"
+        assert_failure
+        assert_output --partial 'image traces differ'
+    done
+}
+
+@test "image Docker stub records the runtime suite and rejects decoys" {
+    setup_image_build
+    local expected="$BATS_TEST_TMPDIR/expected.jsonl"
+    local image=ghcr.io/cwimmer/devcontainer:latest runner=/repo/tests/run-image-tests.sh
+    local scenario
+    local -a prefix=(run --rm -e ASDF_BATS_VERSION=1.14.0 -v '/copied repo:/repo' -w /repo/tests "$image")
+    local -a arguments
+
+    for scenario in success injected environment mount trailing unsupported; do
+        : > "$IMAGE_LOG"
+        case "$scenario" in
+            success|injected) arguments=("${prefix[@]}" bash "$runner") ;;
+            environment) arguments=(run --rm -e "TEST=$runner" "$image" not-a-command) ;;
+            mount) arguments=(run --rm -v "$runner:/data" "$image" not-a-command) ;;
+            trailing) arguments=("${prefix[@]}" bash "$runner" unexpected.bats) ;;
+            unsupported) arguments=("${prefix[@]}" bash /repo/tests/run-bats.sh) ;;
+        esac
+        if [[ "$scenario" == injected ]]; then
+            run env IMAGE_BATS_STATUS=17 docker "${arguments[@]}"
+            assert_failure 17
+        else
+            run docker "${arguments[@]}"
+            if [[ "$scenario" == success ]]; then assert_success; else assert_failure 1; fi
+        fi
+        image_call "${arguments[@]}" > "$expected"
+        assert_image_trace "$expected"
+    done
+}
