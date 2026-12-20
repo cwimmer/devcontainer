@@ -2,7 +2,18 @@
 # Offline Docker recorder for the OpenCode Make and verifier fixtures.
 set -euo pipefail
 
-jq -cn --args '$ARGS.positional' -- "$@" >> "$IMAGE_LOG"
+fail() {
+    printf '%s\n' "$1" >&2
+    exit 1
+}
+
+record=$(jq -cn --args '$ARGS.positional' -- "$@")
+# jq replaces invalid UTF-8 bytes. Compare NUL-delimited arguments before logging.
+if (( $# )) && ! cmp -s \
+    <(printf '%s\0' "$@") <(jq -j '.[] | ., "\u0000"' <<< "$record"); then
+    fail 'cannot record Docker arguments losslessly as UTF-8 JSONL'
+fi
+printf '%s\n' "$record" >> "$IMAGE_LOG"
 
 arguments=("$@")
 failure=${IMAGE_FAIL-}
@@ -17,11 +28,6 @@ matches() {
         [[ "$argument" == "${arguments[index]}" ]] || return 1
         index=$((index + 1))
     done
-}
-
-fail() {
-    printf '%s\n' "$1" >&2
-    exit 1
 }
 
 finish_operation() {

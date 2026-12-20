@@ -1031,6 +1031,15 @@ image_call() {
     jq -e -s '. == [["image","inspect","--format"]]' "$IMAGE_LOG"
 }
 
+@test "image Docker recorder rejects a lossy argument record before dispatch" {
+    setup_image_build
+    run env IMAGE_ID="$TRACE_IMAGE_ID" "$IMAGE_BIN/docker" \
+        image inspect --format '{{.Id}}' $'example/opencode-v2:\377'
+    assert_failure 1
+    refute_output --partial "$TRACE_IMAGE_ID"
+    [[ ! -s "$IMAGE_LOG" ]]
+}
+
 @test "image Docker stub records the runtime suite and rejects decoys" {
     setup_image_build
     local expected="$BATS_TEST_TMPDIR/expected.jsonl"
