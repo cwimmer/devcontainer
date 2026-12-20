@@ -66,12 +66,13 @@ execution after repeated starts. The built-base suite checks the startup
 prerequisites and seeded dependencies separately. The remote-update suite runs
 the driver from outside a disposable checkout with recording Make and Git
 stubs. It checks that the driver validates unchanged pins and stops on a failure. Its
-stubbed `test_all` checks invocation only. Follow the
-[testing philosophy](AGENTS.md#testing-philosophy) for new checks. Existing
-Python command-log checks live in
-`tests/test_helper/image_assertions.py`, semantic workflow checks in
-`tests/test_helper/workflow_assertions.py`, and their Python regressions in
-`tests/test_opencode_helpers.py`.
+stubbed `test_all` checks invocation only. The OpenCode suite uses jq to compare
+the Docker stub's ordered JSONL argument arrays for all six Make image targets
+and the v2 verifier. These checks cover image identity, native platform selection,
+and where commands stop after a failure. Follow the
+[testing philosophy](AGENTS.md#testing-philosophy) for new checks. Semantic
+workflow checks remain in `tests/test_helper/workflow_assertions.py`, with
+Python regressions in `tests/test_opencode_helpers.py`.
 
 Source BATS files are explicitly selected from `tests/test-*-support.bats`;
 Python regression discovery covers `tests/test_*.py`. Image-only checks live in

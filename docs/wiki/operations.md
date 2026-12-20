@@ -1,7 +1,7 @@
 ---
 title: Operations
 type: operations
-updated: 2026-12-19
+updated: 2026-12-20
 confidence: high
 ---
 
@@ -15,6 +15,8 @@ Multi-platform targets build both supported platforms but runtime-check only the
 locally loaded host-native image. Derived-image targets independently build/check
 the base as a prerequisite but resolve their base from the published `latest`
 image. Full validation clears inherited pre-commit skips and never publishes.
+The focused OpenCode source suite checks the six targets' recorded arguments
+and failure boundaries with an offline Docker stub.
 
 ## Upgrade pinned tools
 
@@ -56,7 +58,7 @@ manifest for that evidence.
 - `Makefile` — image build/check and upgrade commands
 - `Dockerfile.OpenCode2` — v2 version pin used for runtime verification
 - `updatecli.d/` — direct tool pin upgrade manifests
-- `tests/test-opencode-support.bats` — pin-only aggregate and individual routing and failure contracts
+- `tests/test-opencode-support.bats` — pin-only routing and image command traces on success and failure
 - `tests/test_helper/aggregate-updatecli.bash` — offline aggregate fixtures
 - `scripts/update-devcontainer.sh` — remote update and mandatory full validation
 - `tests/test-remote-update-support.bats` — offline remote sequence and failure propagation

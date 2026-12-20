@@ -44,7 +44,8 @@ assert_image_trace() {
             | if .[-1] == "" then .[:-1] else . end
             | to_entries
             | map((.key + 1) as $record
-                | try (.value | fromjson
+                | try (.value
+                    | if startswith("\uFEFF") then error("unexpected UTF-8 byte order mark") else fromjson end
                     | if type == "array" and length > 0 and
                         all(.[]; type == "string" and length > 0)
                       then .
@@ -57,54 +58,4 @@ assert_image_trace() {
         | if $want == $got then empty
           else error("image traces differ\nexpected: \($want | tojson)\nactual:   \($got | tojson)")
           end'
-}
-
-assert_image_calls() {
-    python3 "$REPO_ROOT/tests/test_helper/image_assertions.py" "$IMAGE_LOG" calls "$1"
-}
-
-assert_no_image_calls() {
-    if [[ ! -f "$IMAGE_LOG" ]]; then
-        printf 'expected image log to exist: %s\n' "$IMAGE_LOG" >&2
-        return 1
-    fi
-    if test ! -s "$IMAGE_LOG"; then
-        return 0
-    else
-        printf 'expected no image calls in %s; log contents:\n' "$IMAGE_LOG" >&2
-        cat "$IMAGE_LOG" >&2
-        return 1
-    fi
-}
-
-assert_image_builds() {
-    python3 "$REPO_ROOT/tests/test_helper/image_assertions.py" "$IMAGE_LOG" builds "$1"
-}
-
-assert_image_commands() {
-    python3 "$REPO_ROOT/tests/test_helper/image_assertions.py" "$IMAGE_LOG" verifier "$1"
-}
-
-assert_v2_builds_precede_verification() {
-    python3 "$REPO_ROOT/tests/test_helper/image_assertions.py" "$IMAGE_LOG" v2-order
-}
-
-assert_build_failure_stops_verification() {
-    python3 "$REPO_ROOT/tests/test_helper/image_assertions.py" "$IMAGE_LOG" build-failure "$1"
-}
-
-assert_runtime_failure_stops_at_expected_stage() {
-    python3 "$REPO_ROOT/tests/test_helper/image_assertions.py" "$IMAGE_LOG" runtime-failure "$1"
-}
-
-assert_builder_fallback_behavior() {
-    python3 "$REPO_ROOT/tests/test_helper/image_assertions.py" "$IMAGE_LOG" builder-fallback "$1"
-}
-
-assert_cleanup_attempts_all_removals() {
-    python3 "$REPO_ROOT/tests/test_helper/image_assertions.py" "$IMAGE_LOG" cleanup
-}
-
-assert_suite_failure_stops_followup_builds() {
-    python3 "$REPO_ROOT/tests/test_helper/image_assertions.py" "$IMAGE_LOG" suite-failure
 }
