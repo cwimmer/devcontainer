@@ -1085,12 +1085,13 @@ image_call() {
 
 @test "image trace selects the detected host platform" {
     setup_image_build
-    local expected="$BATS_TEST_TMPDIR/expected.jsonl" platform
+    local expected="$BATS_TEST_TMPDIR/expected.jsonl" platform other_arch
     case "$(uname -m)" in
-        aarch64|arm64) platform=linux/arm64 ;;
-        *) platform=linux/amd64 ;;
+        aarch64|arm64) platform=linux/arm64; other_arch=x86_64 ;;
+        *) platform=linux/amd64; other_arch=arm64 ;;
     esac
-    run run_image_make test_native_opencode2
+    # A caller's GNU Make flags must not override the fixture's detection.
+    GNUMAKEFLAGS="HOST_ARCH=$other_arch" run run_image_make test_native_opencode2
     assert_success
     expected_make_image_calls test_native_opencode2 "$platform" > "$expected"
     assert_image_trace "$expected"
@@ -1100,7 +1101,7 @@ TRACE_IMAGE_ID=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789
 
 run_image_make() {
     : > "$IMAGE_LOG" || return
-    env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL -u MAKEOVERRIDES -u MAKEFILES \
+    env -u MAKEFLAGS -u GNUMAKEFLAGS -u MFLAGS -u MAKELEVEL -u MAKEOVERRIDES -u MAKEFILES \
         -u HOST_ARCH -u NATIVE_PLATFORM IMAGE_ID="$TRACE_IMAGE_ID" \
         make -s -C "$IMAGE_REPO" "$@"
 }
