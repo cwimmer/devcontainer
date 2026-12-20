@@ -9,10 +9,11 @@ confidence: high
 
 ## BATS-first refactoring program
 
-**Next eligible project: [RM-008 — Replace the image Docker stub](#rm-008).**
-It is planned and its prerequisite, [RM-007](#rm-007), is delivered. The image
-scenarios now assert complete argument traces independently of the stub
-implementation, so the recorder can be replaced without changing those checks.
+**Next eligible project: [RM-009 — Verify the full Make build graph in BATS](#rm-009).**
+It is planned and its prerequisite, [RM-008](#rm-008), is delivered on local
+`main`. The OpenCode BATS scenarios use a Bash Docker recorder and assert
+complete argument traces. The Python full-validation fixtures still use the
+Python Docker stub; replacing that remaining use belongs to RM-009.
 [RM-004](#rm-004)–[RM-006](#rm-006) delivered the developer workflow checks.
 The migration workstream is complete:
 [RM-002](#rm-002) separated the devcontainer checks, and [RM-003](#rm-003)
@@ -23,7 +24,7 @@ RM-001 tracks the outcome; it is not a change request to implement in one go.
 | --- | --- | --- |
 | Retire migration | [Storage](#rm-002) → [Remove copy command](#rm-003) | Both delivered |
 | Developer workflow | [Hooks](#rm-004), [Startup](#rm-005), [Remote updates](#rm-006) | All delivered |
-| Image builds | [Command assertions](#rm-007) → [Docker stub](#rm-008) → [Full validation](#rm-009) | RM-007 delivered; RM-008 eligible |
+| Image builds | [Command assertions](#rm-007) → [Docker stub](#rm-008) → [Full validation](#rm-009) | RM-007 and RM-008 delivered; RM-009 eligible |
 | Image runtime | [Package identity](#rm-010) → [Server readiness](#rm-011) | Now |
 | CI policy | [Source gate](#rm-012) → [Publication](#rm-013) | Reconcile with native CI before starting |
 | Setup | [BATS setup](#rm-014), [Runner behavior](#rm-015) | Independently |
@@ -311,9 +312,9 @@ verification; no real image, CI, or publication was verified for this change.
 
 **Kind:** feature
 
-**Status:** planned
+**Status:** delivered
 
-**Intent:** TODO: After [RM-007](#rm-007), use a recording Bash executable for
+**Intent:** After [RM-007](#rm-007), use a recording Bash executable for
 image scenarios. Keep the old stub only for any remaining full-validation caller.
 
 **Basis:** [RM-001](#rm-001), 2026-12-18. A simulated Docker command must never run real Docker.
@@ -322,6 +323,30 @@ and [plan](../superpowers/plans/2026-12-20-rm-008-image-docker-recorder.md) on 2
 
 **Finish:** Only recognized argument vectors succeed, injected failures propagate,
 and a failed runtime suite prevents subsequent image work.
+
+**Delivery:** Verified on local `main` on 2026-12-20 at integrated commit
+`6e7245846fc07dca6a5f2188a93ff51f499a85bb` (recorder implementation `faed416`,
+review fix `6e72458`). GitHub reports `main` as the default branch. The
+[Bash recorder](../../tests/test_helper/image-docker.bash),
+[fixture](../../tests/test_helper/image-build.bash), and
+[OpenCode suite](../../tests/test-opencode-support.bats) cover the six Make
+targets and standalone v2 verifier. The
+[Python stub](../../tests/test_helper/image-docker.py) remains in use by the
+[Python full-validation tests](../../tests/test_validation_contracts.py).
+See the [contributor guide](../../CONTRIBUTING.md#source-testing) and
+[testing wiki](testing.md).
+
+The isolated incomplete-inspect check failed because Python returned success,
+then passed with Bash. The logging-failure test detected a disposable mutation
+that emitted the configured image ID before the failed append. Review also
+reproduced silent UTF-8 substitution; its regression passed after the recorder
+started rejecting lossy argument records before dispatch.
+
+On the integrated commit, `bash tests/run-bats.sh tests/test-opencode-support.bats`
+passed 92/92, including all six `Error 17` failure traces. `make test_source`
+passed Ruff, 52 Python tests (including all four full-validation and fixture
+isolation methods), and 144 BATS cases. This is local source evidence; no real
+Docker image operation, hosted CI run, or publication was verified for RM-008.
 
 ### RM-009
 
@@ -539,5 +564,5 @@ Record `make test_all` evidence separately from actual CI and publication.
 ## Confidence / gaps
 
 - Solid: the owner selected this direction on 2026-12-18.
-- Verified: RM-002 through RM-007 are delivered on local `main`; see their Delivery records.
+- Verified: RM-002 through RM-008 are delivered on local `main`; see their Delivery records.
 - Uncertain: remaining program implementation and image verification are pending.
