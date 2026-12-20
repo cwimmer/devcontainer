@@ -88,6 +88,23 @@ native CI suite checks the workflow gates, immutable image graph, cache
 choices, readback and partial retry offline. Hosted runner timings, queue
 behavior and GHCR publication still require independent hosted evidence.
 
+## Native CI verification — 2026-12-20
+
+At `673bb51`, a fresh local ARM64 container from `localhost/rm-005-base:verify`
+completed post-start setup with no global yq. With external networking
+disconnected, all 52 unit tests and 138 BATS cases passed. Removing the host
+parser caused the offline check to reject it. Restarting online repaired it;
+a second offline startup and source run passed. The older local December 9
+OpenCode image lacked Updatecli and failed 52 existing native updater cases.
+
+The separate `gh` 2.108.0 update on main passed the previous multi-architecture
+build in [run 50573287703](https://github.com/cwimmer/devcontainer/actions/runs/50573287703).
+This is not a run of the new workflow. Fork isolation, hosted queue overlap,
+live registry promotion and retry, and same-SHA cold/warm timings remain
+unverified. Compare the two dispatch modes using per-architecture staging
+and readback summaries and the release preflight, promotion and verification
+summaries. Measure wall time separately from parallel step durations.
+
 ## Source map
 - `CONTRIBUTING.md` — setup, commands, dependency and evidence boundaries
 - `Makefile` — setup/source/full and native/multi-platform image targets
