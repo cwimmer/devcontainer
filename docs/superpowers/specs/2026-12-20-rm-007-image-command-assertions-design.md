@@ -30,7 +30,8 @@ roadmap projects out of this change.
 | --- | --- |
 | A target builds the wrong image, omits an architecture, or changes load or pull behavior. | Run all six targets in the existing offline fixture with `HOST_ARCH` set to `x86_64`, `arm64`, and `aarch64`. Check complete traces against the build matrix below. Require the base's metadata, BATS and gh smoke calls and exact runtime suite invocation before any derived build. Fold the two image-target availability checks into these successful executions. |
 | OpenCode v1 is never checked or the check uses the wrong image. | For both v1 targets, require metadata and `opencode --version` on the loaded `opencode` image after its builds. Retire the duplicate Makefile grep once the trace detects the missing or wrong call. |
-| OpenCode v2 verifies a stale tag, pulls from a registry, or starts verification before the native load. | For both v2 targets, require all expected builds before `image inspect --format '{{.Id}}'` on `opencode2`, then metadata and `opencode --version` on the ID returned by the stub, both with `--pull=never`. Use a fixture-controlled ID rather than relying on the stub's default. Combine the two existing v2 success cases with the six-target matrix. |
+| OpenCode v2 verifies a stale tag, pulls from a registry, or starts verification before the native load. | For both v2 targets, require all expected builds before `image inspect --format '{{.Id}}'` on `opencode2`, then metadata and `opencode --version` on the ID returned by the stub, both with `--pull=never`. Use a fixture-controlled ID rather than relying on the stub's default. Fold the v2 build and verifier checks into the six-target matrix. |
+| Make's default host architecture selects the wrong native platform. | Preserve this check from the existing v2 success cases with one successful v2 invocation without a `HOST_ARCH` override; reuse a suitable scenario. Map the test host's `uname -m` to the expected platform independently of Make, and compare the complete trace including that `--platform` on the v2 `--load` build. Keep the explicit architecture matrix. |
 | The standalone verifier assumes the caller's directory, ignores a changed pin, or proceeds on invalid input. | Keep direct execution outside the fixture checkout, including spaced paths, a changed pin, and supported version output forms. Require exact inspect and runtime vectors. Missing Dockerfile, missing/empty/duplicate pin, and missing, empty, or extra image arguments must fail before Docker runs. |
 | A build or base runtime-suite failure is skipped, swallowed, or followed by more Docker work. | On the v2 targets inject the base and v2 native-load failures, plus the failed multi-platform build on `test_opencode2`. Exercise the v1 build failure on the v1 targets. Inject the base suite failure across all six targets. Require Make failure and the exact trace ending with the failing build or suite call, including the spaced bind-mount argument and all preceding calls. |
 | A verifier failure is swallowed or a later Docker call runs. | In direct verifier cases check missing local image, invalid ID, metadata failure, failed version command even with matching output, empty output, and mismatch. Require failure and the trace through the relevant stage: inspect only, inspect plus metadata, or inspect plus both runtime calls. Keep the Make-to-verifier failure checks for missing image, version failure, and mismatch, with the build prefix and the exact verifier suffix. |
@@ -77,11 +78,14 @@ Keep the scenarios in `tests/test-opencode-support.bats`, already registered in
 proves necessary, update both registry and selection check in the same change.
 
 Run the new checks against the unmodified fixture while the old tests are still
-present. Use a disposable Makefile that verifies v2 before the successful native
-load and show that the replacement fails on the changed call order. Also prove
-the recorded-call checks used to retire the v1 version and cleanup greps detect
-their corresponding omissions. Restore the fixture, pass the replacement
-checks, then remove the analyzer and overlapping tests. Run:
+present. In a disposable Makefile, change only the default `HOST_ARCH` to a
+value that selects the other platform. Show that the no-override v2 check fails
+on the recorded native platform while the explicit architecture matrix still
+passes with that same Makefile. In a separate mutation, verify v2 before the
+successful native load and show that the replacement fails on the changed call
+order. Also prove the recorded-call checks used to retire the v1 version and
+cleanup greps detect their corresponding omissions. Restore the fixture, pass
+the replacement checks, then remove the analyzer and overlapping tests. Run:
 
 ```sh
 bash tests/run-bats.sh tests/test-opencode-support.bats
