@@ -2,6 +2,17 @@
 set -euo pipefail
 
 awk '
+/^[[:space:]]*(#|$)/ { next }
+{
+    # Count declarations in logical instructions, including continued ARGs.
+    sub(/\r$/, "")
+    if (sub(/\\[ \t]*$/, "")) {
+        pending = pending $0
+        next
+    }
+    $0 = pending $0
+    pending = ""
+}
 toupper($1) == "ARG" {
     for (i=2; i<=NF; i++) {
         if ($i ~ /^UPDATECLI_VERSION(=|$)/) {
@@ -12,7 +23,7 @@ toupper($1) == "ARG" {
     }
 }
 END {
-    if (count != 1 || !length(version)) {
+    if (length(pending) || count != 1 || !length(version)) {
         print "Expected one literal ARG UPDATECLI_VERSION=major.minor.patch" > "/dev/stderr"
         exit 1
     }

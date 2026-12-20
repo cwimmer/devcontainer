@@ -45,8 +45,11 @@ if ! jq -e --arg id "$id" '.manifest.digest==$id or .config.digest==$id' "$recor
         sudo ctr --address "$socket" --namespace moby content get "$id" > "$tmp/index.json"
     fi
     [[ $(sha256sum < "$tmp/index.json") == "${id#*:}  -" ]]
+    # This import contains only the selected manifest. A second entry,
+    # even without platform metadata, could select a different image.
     jq -e --slurpfile r "$record" '
       $r[0] as $x | .schemaVersion==2 and .mediaType=="application/vnd.oci.image.index.v1+json" and
+      (.manifests|length)==1 and
       ([.manifests[] | select(.platform.os=="linux" and .platform.architecture==$x.arch) |
         [.digest,.size,.mediaType]] == [($x.manifest|[.digest,.size,.mediaType])])' "$tmp/index.json" >/dev/null
 fi

@@ -59,7 +59,12 @@ release_fixture() {
     cat > "$REG/bin/gh" <<'SH'
 #!/usr/bin/env bash
 [[ $* == "api repos/cwimmer/devcontainer/commits/main --jq .sha" ]] || exit 2
-echo "$HEAD_SHA"
+if [[ -e $REG/first-head ]]; then
+    echo "${NEXT_SHA:-$HEAD_SHA}"
+else
+    touch "$REG/first-head"
+    echo "$HEAD_SHA"
+fi
 SH
     chmod +x "$REG/bin/gh"
     for arch in amd64 arm64; do
@@ -71,6 +76,15 @@ SH
 }
 
 promote() { bash "$CI_SCRIPTS/release.sh" "$REG"; }
+
+older_same_sha() {
+    local arch
+    mkdir "$REG/old"
+    for arch in amd64 arm64; do
+        jq 'map(.run_id="90"|.run_number="9")' "$REG/records-$arch.json" > "$REG/old/records-$arch.json"
+    done
+    GITHUB_RUN_ID=90 GITHUB_RUN_NUMBER=9 bash "$CI_SCRIPTS/release.sh" "$REG/old"
+}
 
 # workflow_yq is checked and exported by the suite's setup_file.
 # shellcheck disable=SC2154
@@ -189,7 +203,9 @@ SH
 load_id() {
     local id
     jq --arg k "$1" '{schemaVersion:2,mediaType:"application/vnd.oci.image.index.v1+json",
-        manifests:(if $k=="duplicate-native" then [.manifest,.manifest] else [.manifest] end)}' \
+        manifests:(if $k=="duplicate-native" then [.manifest,.manifest]
+          elif $k=="platformless" then [.manifest,(.manifest|del(.platform))]
+          elif $k=="nested-index" then [.manifest,.root] else [.manifest] end)}' \
         "$BASE_RECORD" > "$STORE/index"
     case $1 in
         config|manifest) id=$(jq -r ".$1.digest" "$BASE_RECORD") ;;

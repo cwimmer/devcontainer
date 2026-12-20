@@ -203,6 +203,8 @@ SH
         'ARG UPDATECLI_VERSION=v1.2.3' 'ARG UPDATECLI_VERSION=1.2' \
         'ARG UPDATECLI_VERSION=1.b.3' 'ARG UPDATECLI_VERSION=01.2.3' \
         'ARG UPDATECLI_VERSION=1.2.3 junk' \
+        $'ARG UPDATECLI_VERSION=1.2.3\nARG OTHER=1 \\\n  UPDATECLI_VERSION=broken' \
+        $'ARG UPDATECLI_VERSION=1.2.3\nARG \\\n# comment\n  UPDATECLI_VERSION' \
         $'ARG UPDATECLI_VERSION=1.2.3\nARG UPDATECLI_VERSION=bad' \
         $'ARG UPDATECLI_VERSION=1.2.3\nARG UPDATECLI_VERSION=1.2.3' \
         $'ARG UPDATECLI_VERSION=1.2.3\nARG UPDATECLI_VERSION=1.2.4'; do
@@ -239,7 +241,7 @@ SH
         assert_success
         assert_output "$(jq -r '.[0].Id' "$STORE/inspect")"
     done
-    for kind in unknown-id duplicate-native wrong-platform wrong-diff-ids missing-index-bytes; do
+    for kind in unknown-id duplicate-native platformless nested-index wrong-platform wrong-diff-ids missing-index-bytes; do
         run load_id "$kind"
         assert_failure
     done
@@ -378,4 +380,40 @@ SH
     assert_success
     [[ ! -s $REG/tags ]]
     grep -q release_verification "$GITHUB_STEP_SUMMARY"
+}
+
+@test "main moving during preflight stops promotion before the first tag" {
+    release_fixture
+    NEXT_SHA=1111111111111111111111111111111111111111 run promote
+    assert_success
+    [[ -e $REG/first-head && ! -s $REG/tags ]]
+}
+
+@test "current release survives both queue orders and a stale retry after a partial write" {
+    local older=1111111111111111111111111111111111111111 order tag
+    for order in stale-first current-first; do
+        release_fixture
+        if [[ $order == stale-first ]]; then
+            GITHUB_SHA=$older run promote
+            assert_success
+            [[ ! -s $REG/tags ]]
+        fi
+        FAIL_TAG=opencode run promote
+        assert_failure
+        assert_equal "$(cat "$REG/tags")" latest
+        if [[ $order == current-first ]]; then
+            GITHUB_SHA=$older run promote
+            assert_success
+        fi
+        run older_same_sha
+        assert_success
+        assert_equal "$(cat "$REG/tags")" latest
+        run promote
+        assert_success
+        assert_equal "$(cat "$REG/tags")" $'latest\nopencode\nopencode2'
+        for tag in latest opencode opencode2; do
+            jq -e '.annotations["org.opencontainers.image.revision"]==$ENV.GITHUB_SHA and
+              .annotations["io.cwimmer.run-number"]==$ENV.GITHUB_RUN_NUMBER' "$REG/$tag"
+        done
+    done
 }
