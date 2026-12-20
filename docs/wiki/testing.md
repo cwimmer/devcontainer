@@ -54,7 +54,7 @@ The focused wrapper accepts only explicit source BATS filenames. The
 [contributor source-testing guide](../../CONTRIBUTING.md#source-testing)
 owns the commands; its [setup and hooks section](../../CONTRIBUTING.md#development-setup-and-git-hooks)
 explains hook installation and the autoupdate warning. Hooks can be bypassed
-locally; CI reruns source validation before image builds.
+locally; CI reruns source validation alongside the image builds.
 
 ## Image and complete remote checks
 
@@ -83,9 +83,10 @@ inspects staged and unstaged changes, explicitly refreshes setup, and runs full
 validation even for unchanged pins. The remote-update BATS suite records exact
 Make and Git arguments and working directories, verifying that each failed stage
 stops later work. Its recorded `test_all` call establishes invocation only.
-CI provisions source dependencies and fails before image builds if source
-tests fail. Local full-validation evidence does
-not establish CI/publication.
+CI requires source validation and both architectures before tagging. The
+native CI suite checks the workflow gates, immutable image graph, cache
+choices, readback and partial retry offline. Hosted runner timings, queue
+behavior and GHCR publication still require independent hosted evidence.
 
 ## Source map
 - `CONTRIBUTING.md` — setup, commands, dependency and evidence boundaries
@@ -115,11 +116,15 @@ not establish CI/publication.
 - `tests/test_helper/aggregate-updatecli.bash` — sequential aggregate fixtures and retained-edit assertions
 - `tests/test-devcontainer-support.bats` — standalone configuration and lock scenarios
 - `tests/test_helper/devcontainer-contract.jq` — configuration and lock expectations
-- `tests/test_opencode_helpers.py` — semantic helper regressions
+- `tests/test_opencode_helpers.py` — focused runner argument and status regression
 - `tests/test_validation_contracts.py` — source runner and full validation contracts
 - `tests/test_validation_environment.py` — cache, setup, and helper regressions
 - `tests/test-validation-hooks-support.bats` — disposable-repository commit isolation and Make arguments
-- `tests/test_helper/workflow_assertions.py` — source gate and publication semantics
+- `tests/test-native-ci-support.bats` — native CI and release behavior
+- `tests/test_helper/native-workflow.jq` — source and publication gates
+- `tests/test_helper/native-ci.bash` — OCI and workflow fixtures
+- `tests/test_helper/native-docker.bash` — offline native command recorder
+- `tests/test_helper/native-oras.bash` — offline registry fixture
 - `scripts/update-devcontainer.sh` — remote update-and-validation driver
 - `tests/test-remote-update-support.bats` — offline remote sequence and failure propagation
 - `scripts/verify-opencode2.sh` — actual v2 pin/runtime verification

@@ -19,7 +19,124 @@ setup_file() {
 setup() {
     bats_require_minimum_version 1.5.0
     export CI_SCRIPTS="$REPO_ROOT/scripts/ci"
+    export WORKFLOW="$REPO_ROOT/.github/workflows/image-build.yaml"
     export GITHUB_RUN_ID=100 GITHUB_RUN_NUMBER=10 GITHUB_SHA=0123456789012345678901234567890123456789
+}
+
+@test "source and both native lanes start independently; publication requires every validation" {
+    run workflow_check "$WORKFLOW"
+    assert_success
+    local original="$BATS_TEST_TMPDIR/original.json" candidate edit
+    "$workflow_yq" '.' "$WORKFLOW" > "$original" || return 1
+    local mutations=()
+    for edit in '.jobs.source.needs="native"' '.jobs.release.needs=["source"]' \
+        '.jobs.native.permissions.packages="write"' '.jobs.source.steps[0]["continue-on-error"]=true' \
+        '.jobs.trusted.strategy.matrix.include[1].runner="ubuntu-24.04"' \
+        '.jobs.release.if="always()"' 'del(.jobs.trusted.permissions.contents)' \
+        'del(.jobs.release.permissions.packages)' 'del(.jobs.release.steps[-1].env.GH_TOKEN)' \
+        '.jobs.release.steps[0].with.ref="main"' 'del(.jobs.release.steps[0])' \
+        '.jobs.release.steps[1].with.name="other"' 'del(.jobs.release.concurrency.queue)' \
+        '.jobs.release.concurrency.queue="single"' '.jobs.release.concurrency.group="other"' \
+        '.jobs.release.concurrency["cancel-in-progress"]=true' '.jobs.source.steps[4].if="false"' \
+        'del(.jobs.source.steps[4])' '.jobs.source.steps[4]["continue-on-error"]=true' \
+        '.jobs.source.steps[1].id=[]' '.jobs.source.steps[5].run=[]' \
+        '.jobs.release.if|=sub("!cancelled\\(\\) && ";"")' \
+        '.jobs.release.if|=sub("needs.source.result == .success. && ";"")' \
+        '.jobs.release.if|=sub("&&";"||")'; do
+        candidate="$BATS_TEST_TMPDIR/bad ${#mutations[@]}.yml"
+        "$workflow_yq" "$edit" "$WORKFLOW" > "$candidate" || return 1
+        jq -se 'length==2 and (.[1]|type=="object") and .[0]!=.[1]' "$original" "$candidate" >/dev/null || return 1
+        mutations+=("$candidate")
+    done
+    assert_equal "${#mutations[@]}" 24
+    for candidate in "${mutations[@]}"; do
+        run workflow_check "$candidate"
+        assert_failure
+        assert_output --partial 'jq: error'
+    done
+}
+
+@test "only selected matrix may satisfy build; actual cancellation-aware release guard" {
+    workflow_check "$WORKFLOW"
+    export GATES="$BATS_TEST_TMPDIR/gates"
+    "$workflow_yq" . "$WORKFLOW" > "$GATES"
+    local ref=refs/heads/main event result native trusted expected
+    for event in push workflow_dispatch pull_request workflow_dispatch; do
+        if [[ $event == pull_request ]]; then ref=refs/heads/feature; fi
+        expected=false native=success trusted=skipped
+        if [[ $ref == refs/heads/main ]]; then expected=true native=skipped trusted=success; fi
+        assert_equal "$(gate trusted "$event" "$ref" success success success false)" "$expected"
+        assert_equal "$(gate native "$event" "$ref" success success success false)" "$([[ $expected == true ]] && echo false || echo true)"
+        bash "$CI_SCRIPTS/aggregate.sh" "$event" "$ref" success "$native" "$trusted"
+        assert_equal "$(gate release "$event" "$ref" success success success false)" "$expected"
+        assert_equal "$(gate release "$event" "$ref" success success success true)" false
+        for result in failure skipped cancelled; do
+            assert_equal "$(gate build "$event" "$ref" "$result" "$trusted" failure false)" true
+            assert_equal "$(gate release "$event" "$ref" "$result" success success false)" false
+            assert_equal "$(gate release "$event" "$ref" success "$result" success false)" false
+            assert_equal "$(gate release "$event" "$ref" success success "$result" false)" false
+            run bash "$CI_SCRIPTS/aggregate.sh" "$event" "$ref" "$result" "$native" "$trusted"
+            assert_failure
+            run bash "$CI_SCRIPTS/aggregate.sh" "$event" "$ref" success skipped "$result"
+            assert_failure
+            run bash "$CI_SCRIPTS/aggregate.sh" "$event" "$ref" success "$result" skipped
+            assert_failure
+        done
+        run bash "$CI_SCRIPTS/aggregate.sh" "$event" "$ref" success success success
+        assert_failure
+    done
+    assert_equal "$(gate release schedule refs/heads/main success success success false)" false
+}
+
+@test "composite selects production Buildx flags from trust and fresh inputs" {
+    local step trusted fresh
+    step=$(composite_run)
+    for trusted in false true; do
+        for fresh in true false; do
+            native_fixture arm64 cache-miss
+            run env TRUSTED="$trusted" FRESH="$fresh" ARCH=arm64 OUT="$OUT" bash -eo pipefail -c "$step"
+            assert_success
+            jq -es --argjson trusted "$trusted" --argjson fresh "$fresh" '
+              map(select(.argv[:2]==["buildx","build"])) | length==3 and all(.[];
+                (.argv|index("--no-cache")!=null)==$fresh and
+                (.argv|index("--cache-from")!=null)==($fresh|not) and
+                (.argv|index("--cache-to")!=null)==$trusted)' "$EVENTS"
+        done
+    done
+    run bash "$CI_SCRIPTS/select-cache.sh" other true
+    assert_failure
+}
+
+@test "only trusted composite runs can stage and upload records after verification" {
+    local action="$REPO_ROOT/.github/actions/native-image/action.yml"
+    "$workflow_yq" '.' "$action" > "$BATS_TEST_TMPDIR/action"
+    local contract
+    contract=$(cat <<'JQ'
+      .runs.steps as $s |
+      $s[2].id=="build_native" and $s[2].env=={
+        TRUSTED:"${{ inputs.trusted }}", FRESH:"${{ inputs.fresh }}",
+        ARCH:"${{ inputs.arch }}", OUT:"${{ runner.temp }}/native"} and
+      ($s[2].run|contains("select-cache.sh \"$TRUSTED\" \"$FRESH\"")) and
+      ($s|length)==7 and all($s[]; (has("continue-on-error")|not)) and
+      all($s[:3][]; has("if")|not) and
+      all($s[3:][]; .if=="inputs.trusted == 'true'") and
+      $s[4].uses=="docker/login-action@v4" and
+      $s[5].run=="bash scripts/ci/registry.sh stage \"$ARCH\" \"$RUNNER_TEMP/native\"" and
+      $s[6].uses=="actions/upload-artifact@v4" and
+      $s[6].with.name=="native-${{ github.run_id }}-${{ inputs.arch }}" and
+      $s[6].with["if-no-files-found"]=="error"
+JQ
+    )
+    jq -e "$contract" "$BATS_TEST_TMPDIR/action"
+    for edit in 'del(.runs.steps[4].if)' '.runs.steps[2].env.TRUSTED="true"' \
+        '.runs.steps[2].run|=sub("TRUSTED";"FRESH")' 'del(.runs.steps[2])'; do
+        jq "$edit" "$BATS_TEST_TMPDIR/action" > "$BATS_TEST_TMPDIR/mutated"
+        run jq -e "$contract" "$BATS_TEST_TMPDIR/mutated"
+        assert_failure 1
+    done
+    "$workflow_yq" . "$REPO_ROOT/.github/actionlint.yaml" |
+        jq -e --arg pattern '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$' \
+            '.=={paths:{".github/workflows/image-build.yaml":{ignore:[$pattern]}}}'
 }
 
 @test "host pin ignores image symlink" {

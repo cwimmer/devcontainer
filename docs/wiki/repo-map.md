@@ -71,7 +71,8 @@ The image and version-management relationships are summarized in
 - `tests/test_helper/aggregate-updatecli.bash` — sequential aggregate upgrade fixtures
 - `tests/test_helper/image-build.bash` — image-build fixture setup and jq comparison of Docker JSONL argument arrays
 - `tests/test_helper/image-docker.py` — image-check Docker mock
-- `tests/test_helper/workflow_assertions.py` — CI workflow semantic assertions
+- `tests/test_helper/native-workflow.jq` — CI workflow semantic assertions
+- `tests/test-native-ci-support.bats` — native build, verification and release scenarios
 - `docs/requests/additional-tools.md` — example project request record
 - `docs/superpowers/specs/2026-10-15-opencode-v2-devcontainer-design.md` — v2 devcontainer design record
 - `docs/superpowers/plans/2026-10-15-opencode-v2-devcontainer.md` — corresponding implementation plan

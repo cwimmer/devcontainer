@@ -36,7 +36,8 @@ path offline. Source checks never install it or use a global `yq`.
 Normal commits run the entire source suite once, even for configuration-only or
 deletion-only changes, plus the existing linters. Pre-commit checks staged
 changes using its normal unstaged-change isolation. Hooks are locally
-bypassable; CI reruns the source gate before any image build.
+bypassable; CI runs source tests alongside native builds and requires both
+before updating any release tag.
 
 `make pre-commit` is a separate setup/refresh command that installs and
 **autoupdates** hooks; do not use it as a check-only command.
@@ -84,8 +85,9 @@ the Docker stub's ordered JSONL argument arrays for all six Make image targets
 and the v2 verifier. These checks cover image identity, native platform selection,
 and where commands stop after a failure. Follow the
 [testing philosophy](AGENTS.md#testing-philosophy) for new checks. Semantic
-workflow checks remain in `tests/test_helper/workflow_assertions.py`, with
-Python regressions in `tests/test_opencode_helpers.py`.
+workflow checks use `tests/test_helper/native-workflow.jq` and the native CI
+BATS suite. The suite exercises OCI identity, release gates and recovery
+using local fixtures and command recorders.
 
 Source BATS files are explicitly selected from `tests/test-*-support.bats`;
 Python regression discovery covers `tests/test_*.py`. Image-only checks live in
@@ -95,6 +97,15 @@ Direct provisioned BATS usage needs the cache's tools and Python on `PATH` and
 `DEVCONTAINER_BATS_LIB_PATH` set to the cache environment directory.
 
 ## Image builds and full validation
+
+On GitHub, the AMD64 and ARM64 runners each test their own base and then
+build both OpenCode variants in parallel from its verified OCI manifest.
+PRs stay read-only. On main, successful runners stage untagged content
+in GHCR. The release job checks both sets of digests after source and image
+checks pass. Re-run just a failed release to reuse its tested artifacts;
+check the job summary for any tags already updated. A newer main commit
+supersedes older releases. Manual dispatch defaults to a fresh build;
+clear `fresh` to reuse the architecture-specific caches.
 
 The verification targets cover the base image, OpenCode v1, and OpenCode v2.
 The `test*` targets build both `linux/amd64` and `linux/arm64`; the

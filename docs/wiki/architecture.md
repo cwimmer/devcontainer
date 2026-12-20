@@ -68,10 +68,12 @@ updates when earlier stages succeed. The driver suite checks that handoff
 offline; real `test_all` adds both-architecture builds and host-native runtime
 checks.
 
-The GitHub Actions workflow gates image builds on the host source suite. It
-builds and tests the base image before the base and v1 multi-platform stages.
-It verifies the v2 image's runtime version before the v2 multi-platform stage.
-Each multi-platform stage pushes only on `main`.
+On GitHub Actions, host source validation and native AMD64 and ARM64 builds
+start independently. Each runner verifies its base, then supplies that exact
+manifest as the local build context for both parallel variants. Each image
+must pass its runtime check. The aggregate `build` check requires the source
+job and selected matrix. Only trusted main runs stage digests, then one
+serialized release job checks provenance and promotes all three indexes.
 
 ## Source map
 - `Dockerfile` — base-image layer and asdf version-file generation
@@ -85,6 +87,11 @@ Each multi-platform stage pushes only on `main`.
 - `tests/test_helper/test_environment.py` — shared seeded and checkout cache provisioning
 - `tests/requirements.txt` — Python test dependency pins
 - `.github/workflows/image-build.yaml` — CI build, test, verify, and conditional push stages
+- `.github/actions/native-image/action.yml` — native setup, validation and staging
+- `scripts/ci/native.sh` — per-architecture builds and parallel checks
+- `scripts/ci/identity.sh` — local image identity and base ancestry
+- `scripts/ci/oci.sh` — descriptor and layer verification
+- `scripts/ci/oci.jq` — platform and provenance selection
 - `tests/test-opencode-support.bats` — updater and ordered image-build and v2 verifier checks
 - `tests/test_helper/aggregate-updatecli.bash` — offline aggregate upgrade fixtures
 - `tests/test-devcontainer-support.bats` — devcontainer configuration, storage mount, and feature lock checks

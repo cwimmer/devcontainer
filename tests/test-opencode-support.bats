@@ -973,21 +973,6 @@ ARGS
     refute_output --partial '--tool opencode2'
 }
 
-@test "image-build workflow tags the opencode image" {
-    run grep -Fq -- 'ghcr.io/cwimmer/devcontainer:opencode' "$REPO_ROOT/.github/workflows/image-build.yaml"
-    assert_success
-}
-
-@test "workflow verifies v2 before conditional multiarch publication" {
-    run python3 "$REPO_ROOT/tests/test_helper/workflow_assertions.py" "$REPO_ROOT/.github/workflows/image-build.yaml" v2
-    assert_success
-}
-
-@test "workflow preserves base v1 and failure gates" {
-    run python3 "$REPO_ROOT/tests/test_helper/workflow_assertions.py" "$REPO_ROOT/.github/workflows/image-build.yaml" existing
-    assert_success
-}
-
 image_call() {
     # shellcheck disable=SC2016 # jq receives the arguments after --.
     jq -cn --args '$ARGS.positional' -- "$@"

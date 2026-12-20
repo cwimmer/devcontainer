@@ -72,6 +72,38 @@ SH
 
 promote() { bash "$CI_SCRIPTS/release.sh" "$REG"; }
 
+# workflow_yq is checked and exported by the suite's setup_file.
+# shellcheck disable=SC2154
+workflow_check() (
+    set -o pipefail
+    "$workflow_yq" '.' "$1" | jq -e -f "$REPO_ROOT/tests/test_helper/native-workflow.jq"
+)
+
+composite_run() {
+    "$workflow_yq" -er '[.runs.steps[]|select(.id=="build_native")] |
+      if length==1 then .[0].run else error("expected one build_native step") end' \
+      "$REPO_ROOT/.github/actions/native-image/action.yml"
+}
+
+# Interpret only the previously allowlisted expressions, without shell eval.
+gate() {
+    local job=$1 event=$2 ref=$3 source=$4 trusted=$5 build=$6 cancelled=$7 condition
+    condition=$(jq -er --arg key "$job" '.jobs[$key].if' "$GATES") || return 1
+    condition=${condition:4:${#condition}-7}
+    condition=${condition//'!cancelled()'/'(.cancelled|not)'}
+    condition=${condition//'always()'/true}
+    if [[ $condition == '!('* ]]; then condition="(${condition:1}|not)"; fi
+    condition=${condition//github./.github.}
+    condition=${condition//needs./.needs.}
+    condition=${condition//\'/\"}
+    condition=${condition//'&&'/and}
+    condition=${condition//"||"/or}
+    jq -nr --arg ev "$event" --arg ref "$ref" --arg src "$source" --arg tr "$trusted" \
+        --arg b "$build" --argjson c "$cancelled" \
+        '{github:{event_name:$ev,ref:$ref},needs:{source:{result:$src},trusted:{result:$tr},
+          build:{result:$b}},cancelled:$c} | '"$condition"
+}
+
 # Write actual bytes, then construct their descriptor. Mutations below therefore
 # exercise the graph checks, not just the outermost checksum.
 fixture_blob() {

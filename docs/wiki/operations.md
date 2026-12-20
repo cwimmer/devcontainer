@@ -48,10 +48,13 @@ before it runs later commands.
 ## CI and publication
 
 The GitHub Actions workflow runs on pushes and pull requests targeting `main`,
-and supports manual dispatch. It provisions and runs host source tests before
-any image build. A native base-image test gates the base and v1
-multi-platform build stages; a separate native v2 pin check gates the v2
-multi-platform build stage. Each multi-platform stage pushes on `main` only.
+and supports manual dispatch. Source tests overlap native builds. PRs and
+non-main dispatches do not write packages. Manual runs bypass cache imports
+by default; set `fresh=false` for a warm run. On main, each architecture
+stages verified content without updating tags. After all checks pass, the
+queued release job verifies the digests and checks the current main head.
+The three tag updates are not atomic. On failure, inspect the job summary
+and retry the release with the same records while its commit is current.
 A configured push destination is
 not proof of a completed publication; inspect the workflow run and registry
 manifest for that evidence.
@@ -69,6 +72,10 @@ manifest for that evidence.
 - `.pre-commit-config.yaml` — normal commit validation gate
 - `scripts/verify-opencode2.sh` — v2 image runtime verification
 - `.github/workflows/image-build.yaml` — CI triggers and conditional publication
+- `scripts/ci/select-cache.sh` — trust and freshness decisions
+- `scripts/ci/registry.sh` — digest staging and readback
+- `scripts/ci/release.sh` — serialized promotion, retry and verification
+- `scripts/ci/release.jq` — run binding and index assembly
 - `.devcontainer/devcontainer.json` — current v2 recipe and startup lifecycle
 - `.devcontainer/post-start.sh` — automatic development setup
 - `scripts/ci/workflow-parser.sh` — host-only parser recovery
