@@ -17,8 +17,10 @@ confidence: high
 | `CONTRIBUTING.md` | Image development setup, validation, and maintenance |
 | `.devcontainer/` | Devcontainer build, automatic startup setup, extensions, mounts, and feature lock |
 | `.github/workflows/` | GitHub Actions image build, verification, and publication workflow |
+| `.github/actions/native-image/` | Composite action for one architecture: build, verify, and stage trusted results |
 | `.opencode/` | OpenCode command configuration |
 | `scripts/` | Remote update-and-test driver and v2 image verification |
+| `scripts/ci/` | Native image builds, OCI identity checks, registry staging, and release promotion |
 | `updatecli.d/` | Native tool-version discovery and pin-update manifests |
 | `tests/` | BATS integration tests and Python/Bash test helpers |
 | `docs/` | Design records, requests, plans, and the repository wiki |
@@ -43,6 +45,11 @@ The image and version-management relationships are summarized in
 - `.devcontainer/post-start.sh` — startup prerequisite, dependency, and hook setup
 - `.devcontainer/devcontainer-lock.json` — locked devcontainer feature resolution
 - `.github/workflows/image-build.yaml` — automated image build and publication workflow
+- `.github/actions/native-image/action.yml` — per-architecture validation and trusted staging
+- `scripts/ci/native.sh` — verifies the base before building both variants in parallel
+- `scripts/ci/identity.sh` — local image identity and base ancestry checks
+- `scripts/ci/registry.sh` — digest-only staging and registry readback
+- `scripts/ci/release.sh` — release preflight, tag promotion, and verification
 - `.opencode/commands/update-devcontainer.md` — OpenCode version-update workflow instructions
 - `updatecli.d/` — native tool-version discovery and pin updates through Make, including `yq.yaml` for stable v4
 - `scripts/verify-opencode2.sh` — local v2 image verification

@@ -31,6 +31,10 @@ tests do not build/run/pull images or access real version APIs.
 Unmocked Docker/curl/wget calls are denied and logged; even swallowed failures
 fail the outer runner.
 
+The runner selects all nine suites, but its selection regression names only
+eight. It would miss removal of `test-native-ci-support.bats` from the default
+run. See [RM-019](roadmap.md#rm-019).
+
 Routine checks do not install dependencies. Restart the container to repair
 missing/stale caches. The cache parent defaults to
 `${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-tests` and is overridable with
@@ -102,9 +106,17 @@ OpenCode image lacked Updatecli and failed 52 existing native updater cases.
 
 The separate `gh` 2.108.0 update on main passed the previous multi-architecture
 build in [run 50573287703](https://github.com/cwimmer/devcontainer/actions/runs/50573287703).
-This is not a run of the new workflow. Fork isolation, hosted queue overlap,
-live registry promotion and retry, and same-SHA cold/warm timings remain
-unverified. Compare the two dispatch modes using per-architecture staging
+That run predates native CI.
+
+The native workflow subsequently passed on `main` at `6666e0e`
+([run 50584381463](https://github.com/cwimmer/devcontainer/actions/runs/50584381463))
+and `06f4517` ([run 50639520551](https://github.com/cwimmer/devcontainer/actions/runs/50639520551)).
+Both runs passed source validation, the trusted AMD64 and ARM64 jobs, the
+aggregate `build` check, and the `Promote verified indexes` release step.
+These results do not establish which tags changed or the current GHCR contents.
+
+Fork isolation, hosted queue overlap, partial release retry, and same-SHA
+cold/warm timings remain unverified. Compare the two dispatch modes using per-architecture staging
 and readback summaries and the release preflight, promotion and verification
 summaries. Measure wall time separately from parallel step durations.
 
@@ -151,6 +163,10 @@ summaries. Measure wall time separately from parallel step durations.
 - `tests/test-remote-update-support.bats` — offline remote sequence and failure propagation
 - `scripts/verify-opencode2.sh` — actual v2 pin/runtime verification
 - `.github/workflows/image-build.yaml` — host source gate, image tests/publication
+- `scripts/ci/release.sh` — promotion, skip conditions, and registry readback
+- [Run 50573287703](https://github.com/cwimmer/devcontainer/actions/runs/50573287703) — previous workflow at `08b1231`
+- [Run 50584381463](https://github.com/cwimmer/devcontainer/actions/runs/50584381463) — native CI job and release results at `6666e0e`
+- [Run 50639520551](https://github.com/cwimmer/devcontainer/actions/runs/50639520551) — native CI job and release results at `06f4517`
 - `Dockerfile` — dependency pins and known amd64-only doctl archive
 
 ## Confidence / gaps
@@ -158,6 +174,7 @@ summaries. Measure wall time separately from parallel step durations.
   test coverage was retained when runtime/Python-wrapper cases were relocated.
 - Inferred: warm source validation is suitable for routine commits; timing has
   not been measured.
-- Uncertain: full image results and remote CI/publication require their own
-  observed evidence. See [resolved questions](open-questions.md#recently-resolved)
+- Solid: the linked hosted results apply to the cited commits only.
+- Uncertain: current registry manifests were not independently inspected.
+  See [resolved questions](open-questions.md#recently-resolved)
   for the historical ARM64 `doctl` smoke check; it does not verify a new image.

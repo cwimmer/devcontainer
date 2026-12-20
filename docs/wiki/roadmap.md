@@ -33,7 +33,8 @@ RM-001 tracks the outcome; it is not a change request to implement in one go.
 **Working agreement:** one project per reviewable change. Plan just that
 project when selected. Each must leave the checkout usable without the next
 one. Register new suites in the explicit source runner and adjust its selection
-tests in the same change. Demonstrate a relevant failure, run the focused suite
+tests in the same change (see the [native CI coverage gap](#rm-019)).
+Demonstrate a relevant failure, run the focused suite
 and `make test_source`, and update affected guides and wiki references. Verify
 runtime changes in the built image. Keep remaining Python checks active until
 their replacements work or their purpose disappears. Do not add Python glue.
@@ -523,6 +524,28 @@ check the contributor instructions and reconcile the final inventory.
 **Finish:** No first-party Python in tracked files, generated fixtures or inline scripts.
 Record `make test_all` evidence separately from actual CI and publication.
 
+### RM-019
+
+**Title:** Detect omission of native CI from the default source run
+
+**Kind:** fix
+
+**Status:** idea
+
+**Intent:** TODO: Cover native CI in the source-suite selection regression.
+Coordinate with [RM-015](#rm-015) so the BATS replacement retains this check.
+
+**Basis:** Agent-proposed during the 2026-12-20 wiki audit, recorded at the
+owner's request for follow-up items. The [working agreement](#bats-first-refactoring-program)
+requires selection coverage for each registered suite. The
+[source runner](../../tests/run-source-tests.sh) includes the
+[native CI suite](../../tests/test-native-ci-support.bats) among nine suites,
+but the [selection regression](../../tests/test_validation_contracts.py)
+asserts only the other eight.
+
+**Finish:** Removing only the native CI suite from a disposable runner fails
+the selection regression. Restoring it passes the regression and `make test_source`.
+
 ## Source map
 
 - `AGENTS.md` — testing policy
@@ -554,7 +577,7 @@ Record `make test_all` evidence separately from actual CI and publication.
 - `tests/test_helper/image-docker.py` — Docker stub kept for Python full-validation fixtures
 - `tests/test-remote-update-support.bats` — exact remote sequence and failure propagation
 - `scripts/update-devcontainer.sh` — remote update orchestration under test
-- `tests/test_opencode_helpers.py` — remaining workflow and wrapper regressions
+- `tests/test_opencode_helpers.py` — focused BATS wrapper argument and exit-status regression
 - `Dockerfile` — base tools, including developer-facing asdf yq, and image setup
 - `.devcontainer/post-start.sh` — startup sequence
 - `.github/workflows/image-build.yaml` — validation and publication order
