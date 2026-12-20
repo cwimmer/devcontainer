@@ -28,7 +28,7 @@ end_phase() {
     phase=
 }
 cleanup_registry() {
-    local code=$?
+    local code=${1:-$?}
     if [[ -n ${phase:-} ]]; then end_phase "$code"; fi
     rm -rf -- "$tmp"
 }
@@ -95,7 +95,7 @@ upload_graph() {
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     trusted_run
     tmp=$(mktemp -d)
-    trap cleanup_registry EXIT
+    trap 'cleanup_registry "$?"' EXIT
     if [[ $1 == verify ]]; then
         platform=$(jq -er .arch "$2")
         begin_phase registry_readback

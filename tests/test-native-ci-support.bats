@@ -149,3 +149,56 @@ setup() {
         [[ ! -e $OUT/records-amd64.json ]]
     done
 }
+
+@test "six records or zero tags; corrupted content prevents all promotion" {
+    release_fixture
+    local records=$REG/records-amd64.json
+    for edit in '.[0].run_id="old"' '.[1].sha="foreign"' 'del(.[0])' '.+=[.[0]]' \
+        '.[2].arch="arm64"' '.[1].manifest.platform.os="windows"' \
+        '.[0].attestations=[]' '.[1].attestations=.[0].attestations' \
+        '.[1].layers[0].size+=1'; do
+        jq "$edit" "$REG/amd64/records-amd64.json" > "$records"
+        run promote
+        assert_failure
+        [[ ! -s $REG/tags ]]
+    done
+    cp "$REG/amd64/records-amd64.json" "$records"
+    GH_TOKEN='' run promote
+    assert_failure
+    CORRUPT=$(jq -r '.[2].manifest.digest' "$records") run promote
+    assert_failure
+    [[ ! -s $REG/tags ]]
+}
+
+@test "partial retry only promotes missing tags and stale releases cannot displace main" {
+    release_fixture
+    HEAD_SHA=1111111111111111111111111111111111111111 run promote
+    assert_success
+    [[ ! -s $REG/tags ]]
+    FAIL_TAG=opencode run promote
+    assert_failure
+    assert_equal "$(cat "$REG/tags")" latest
+    : > "$REG/tags"
+    : > "$REG/blob.reads"
+    run promote
+    assert_success
+    assert_equal "$(cat "$REG/tags")" $'opencode\nopencode2'
+    [[ -z $(sort "$REG/blob.reads" | uniq -d) ]]
+    for tag in latest opencode opencode2; do
+        jq -e '(.manifests|length)==4 and
+          ([.manifests[]|select(.platform.os=="linux")|.platform.architecture]==["amd64","arm64"])
+          and .annotations["io.cwimmer.run-number"]=="10"' "$REG/$tag"
+    done
+    : > "$REG/tags"
+    run promote
+    assert_success
+    [[ ! -s $REG/tags ]]
+    CORRUPT=latest run promote
+    assert_failure
+    : > "$REG/tags"
+    jq '.annotations["io.cwimmer.run-number"]="11"' "$REG/latest" > "$REG/opencode"
+    run promote
+    assert_success
+    [[ ! -s $REG/tags ]]
+    grep -q release_verification "$GITHUB_STEP_SUMMARY"
+}

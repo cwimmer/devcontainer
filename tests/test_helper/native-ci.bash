@@ -52,6 +52,26 @@ family_fixture() {
 
 stage() { bash "$CI_SCRIPTS/registry.sh" stage "$ARCH" "$OUT"; }
 
+release_fixture() {
+    local arch
+    registry_fixture
+    export GH_TOKEN=test HEAD_SHA=$GITHUB_SHA
+    cat > "$REG/bin/gh" <<'SH'
+#!/usr/bin/env bash
+[[ $* == "api repos/cwimmer/devcontainer/commits/main --jq .sha" ]] || exit 2
+echo "$HEAD_SHA"
+SH
+    chmod +x "$REG/bin/gh"
+    for arch in amd64 arm64; do
+        family_fixture "$arch"
+        stage
+        cp "$OUT/records-$arch.json" "$REG/"
+    done
+    : > "$REG/blob.reads"
+}
+
+promote() { bash "$CI_SCRIPTS/release.sh" "$REG"; }
+
 # Write actual bytes, then construct their descriptor. Mutations below therefore
 # exercise the graph checks, not just the outermost checksum.
 fixture_blob() {
