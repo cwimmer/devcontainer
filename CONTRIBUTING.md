@@ -67,6 +67,7 @@ bash tests/run-bats.sh tests/test-devcontainer-support.bats
 bash tests/run-bats.sh tests/test-validation-hooks-support.bats
 bash tests/run-bats.sh tests/test-container-startup-support.bats
 bash tests/run-bats.sh tests/test-remote-update-support.bats
+bash tests/run-bats.sh tests/test-full-validation-support.bats
 bash tests/run-bats.sh tests/test-native-ci-support.bats
 ```
 
@@ -86,11 +87,14 @@ recorder for all six Make image targets and the standalone v2 verifier. It
 records each attempted call as a JSONL argument array and rejects unrecognized
 calls. The suite compares the ordered trace with jq to check image identity,
 native platform selection, and where commands stop after a failure. The
-separate Python full-validation tests still use their Python Docker stub. Follow the
-[testing philosophy](AGENTS.md#testing-philosophy) for new checks. Semantic
-workflow checks use `tests/test_helper/native-workflow.jq` and the native CI
-BATS suite. The suite exercises OCI identity, release gates and recovery
-using local fixtures and command recorders.
+full-validation suite runs real serial and parallel `make test_all` in a
+disposable checkout with recording pre-commit and Docker stubs. It checks that
+source success gates all Docker work, the shared base runs once, and both
+variants build and verify. It also checks image references and failure
+propagation. Follow the [testing philosophy](AGENTS.md#testing-philosophy) for
+new checks. The native CI suite uses `tests/test_helper/native-workflow.jq`,
+local fixtures and command recorders to check workflow policy, OCI identity,
+release gates and recovery.
 
 Source BATS files are explicitly selected from `tests/test-*-support.bats`;
 Python regression discovery covers `tests/test_*.py`. Image-only checks live in

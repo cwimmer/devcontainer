@@ -1,7 +1,7 @@
 ---
 title: Roadmap
 type: operations
-updated: 2026-12-20
+updated: 2026-12-21
 confidence: high
 ---
 
@@ -12,8 +12,8 @@ confidence: high
 **Next eligible project: [RM-009 — Verify the full Make build graph in BATS](#rm-009).**
 It is planned and its prerequisite, [RM-008](#rm-008), is delivered on local
 `main`. The OpenCode BATS scenarios use a Bash Docker recorder and assert
-complete argument traces. The Python full-validation fixtures still use the
-Python Docker stub; replacing that remaining use belongs to RM-009.
+complete argument traces. RM-009 remains planned pending verification of the
+replacement full-validation checks on the default branch.
 [RM-004](#rm-004)–[RM-006](#rm-006) delivered the developer workflow checks.
 The migration workstream is complete:
 [RM-002](#rm-002) separated the devcontainer checks, and [RM-003](#rm-003)
@@ -289,8 +289,8 @@ failure are detected. Builder fallback and cleanup still work; spaced arguments 
 Docker argument traces for the six Make targets and standalone verifier. The
 Python analyzer was removed, and its replaced cases were retired from the
 [Python helper tests](../../tests/test_opencode_helpers.py). The
-[Docker stub](../../tests/test_helper/image-docker.py) and
-[full-validation consumers](../../tests/test_validation_contracts.py) are unchanged.
+[Python Docker stub](https://github.com/cwimmer/devcontainer/blob/eaac5acab5828f7863f157a23e81dbcca932fa04/tests/test_helper/image-docker.py)
+and its full-validation consumers were unchanged by RM-007.
 See the [contributor guide](../../CONTRIBUTING.md#source-testing) and
 [testing wiki](testing.md).
 
@@ -331,9 +331,9 @@ review fix `6e72458`). GitHub reports `main` as the default branch. The
 [Bash recorder](../../tests/test_helper/image-docker.bash),
 [fixture](../../tests/test_helper/image-build.bash), and
 [OpenCode suite](../../tests/test-opencode-support.bats) cover the six Make
-targets and standalone v2 verifier. The
-[Python stub](../../tests/test_helper/image-docker.py) remains in use by the
-[Python full-validation tests](../../tests/test_validation_contracts.py).
+targets and standalone v2 verifier. At RM-008 delivery, the
+[Python stub](https://github.com/cwimmer/devcontainer/blob/6e7245846fc07dca6a5f2188a93ff51f499a85bb/tests/test_helper/image-docker.py)
+was still used by the Python full-validation tests.
 See the [contributor guide](../../CONTRIBUTING.md#source-testing) and
 [testing wiki](testing.md).
 
@@ -361,9 +361,14 @@ Docker image operation, hosted CI run, or publication was verified for RM-008.
 last Python Docker stub consumer and the stub.
 
 **Basis:** [RM-001](#rm-001), 2026-12-18. Source failure must prevent expensive builds.
+The owner approved the [design](../superpowers/specs/2026-12-21-rm-009-full-make-validation-design.md)
+and [plan](../superpowers/plans/2026-12-21-rm-009-full-make-validation.md) on 2026-12-21.
 
-**Finish:** Parallel Make builds the shared base once, runs both variants,
-ignores inherited overrides and starts zero builds after failed source checks.
+**Finish:** Serial and parallel Make build the shared base once, run both variants,
+ignore inherited overrides and start zero builds after failed source checks.
+
+**Verification gap:** Verification of the replacement checks on the default
+branch is pending.
 
 ### RM-010
 
@@ -539,9 +544,9 @@ Coordinate with [RM-015](#rm-015) so the BATS replacement retains this check.
 owner's request for follow-up items. The [working agreement](#bats-first-refactoring-program)
 requires selection coverage for each registered suite. The
 [source runner](../../tests/run-source-tests.sh) includes the
-[native CI suite](../../tests/test-native-ci-support.bats) among nine suites,
+[native CI suite](../../tests/test-native-ci-support.bats) among ten suites,
 but the [selection regression](../../tests/test_validation_contracts.py)
-asserts only the other eight.
+asserts only the other nine.
 
 **Finish:** Removing only the native CI suite from a disposable runner fails
 the selection regression. Restoring it passes the regression and `make test_source`.
@@ -563,6 +568,8 @@ the selection regression. Restoring it passes the regression and `make test_sour
 - `docs/superpowers/plans/2026-12-20-rm-007-image-command-assertions.md` — migration, disposable probes, and delivery gate
 - `docs/superpowers/specs/2026-12-20-rm-008-image-docker-recorder-design.md` — approved recorder scope and retained coverage
 - `docs/superpowers/plans/2026-12-20-rm-008-image-docker-recorder.md` — offline probes, implementation, and delivery gate
+- `docs/superpowers/specs/2026-12-21-rm-009-full-make-validation-design.md` — approved full-graph coverage and retirement scope
+- `docs/superpowers/plans/2026-12-21-rm-009-full-make-validation.md` — replacement checks, mutation probes, and delivery gate
 - `CONTRIBUTING.md` — focused validation command
 - `tests/run-source-tests.sh` — current source selection and guards
 - `tests/test-devcontainer-support.bats` — live configuration and lock scenarios
@@ -572,9 +579,9 @@ the selection regression. Restoring it passes the regression and `make test_sour
 - `tests/test-container-startup-support.bats` — startup stages and isolated checkout scenarios
 - `tests/runtime/test-base-runtime.bats` — built-base startup prerequisite, cache, and asdf tool checks
 - `tests/test-opencode-support.bats` — updater, Make, and ordered image verifier contracts
+- `tests/test-full-validation-support.bats` — full Make graph and source failure contract
 - `tests/test_helper/image-build.bash` — Docker fixture and jq comparison of complete argument traces
-- `tests/test_helper/image-docker.bash` — recording Docker executable for OpenCode BATS
-- `tests/test_helper/image-docker.py` — Docker stub kept for Python full-validation fixtures
+- `tests/test_helper/image-docker.bash` — recording Docker executable for OpenCode and full-validation BATS
 - `tests/test-remote-update-support.bats` — exact remote sequence and failure propagation
 - `scripts/update-devcontainer.sh` — remote update orchestration under test
 - `tests/test_opencode_helpers.py` — focused BATS wrapper argument and exit-status regression

@@ -1,7 +1,7 @@
 ---
 title: Testing
 type: testing
-updated: 2026-12-20
+updated: 2026-12-21
 confidence: high
 ---
 
@@ -18,7 +18,7 @@ YAML parser before hook installation. Run `bash scripts/ci/workflow-parser.sh
 check` for an offline check and replace `check` with `setup` to repair it.
 
 `make test_source` runs Ruff, all `tests/test_*.py` regressions, and the explicit
-nine source BATS suites. The dedicated devcontainer suite checks the config,
+ten source BATS suites. The dedicated devcontainer suite checks the config,
 including the OpenCode v2 storage mount, and the feature lock with jq. Other
 checks include workflow contracts, native Updatecli manifests with local release
 fixtures, pin-only Make routing on success and failure, and mocked Docker
@@ -26,13 +26,14 @@ orchestration. A Bash recorder logs every attempted OpenCode fixture call as a
 JSONL argument array and rejects unrecognized calls. The suite compares the
 complete traces with jq for the six Make image targets and the v2 verifier,
 including default host architecture selection and the last attempted call on
-failure. The Python full-validation tests still use their Python stub. These
-tests do not build/run/pull images or access real version APIs.
+failure. Full-validation BATS cases reuse the recorder with a stubbed
+pre-commit and real Make. These tests do not build/run/pull images or access
+real version APIs.
 Unmocked Docker/curl/wget calls are denied and logged; even swallowed failures
 fail the outer runner.
 
-The runner selects all nine suites, but its selection regression names only
-eight. It would miss removal of `test-native-ci-support.bats` from the default
+The runner selects all ten suites, but its selection regression names only
+nine. It would miss removal of `test-native-ci-support.bats` from the default
 run. See [RM-019](roadmap.md#rm-019).
 
 Routine checks do not install dependencies. Restart the container to repair
@@ -75,7 +76,10 @@ v1 `opencode --version`, and the v2 pin/runtime verifier.
 The full validation target first runs all pre-commit checks with inherited
 `SKIP` cleared, then invokes both derived multi-platform Make targets in one graph.
 Their common base prerequisite runs once. Source/lint failure prevents any
-image build, including under parallel Make.
+image build, including under parallel Make. The offline full-validation suite
+checks both modes in a disposable checkout. It verifies the shared base's
+builds and runtime calls, each variant's build and verification order, image
+references despite inherited Make settings, and where work stops on failure.
 
 The multi-platform targets build both linux/amd64 and linux/arm64, load native
 images, and runtime-check native only. Host-native alternatives are not the
@@ -142,16 +146,16 @@ summaries. Measure wall time separately from parallel step durations.
 - `tests/test-gh-support.bats` — gh installation, documentation and Make availability contracts
 - `tests/test-file-support.bats` — README contract only
 - `tests/test-opencode-support.bats` — native Updatecli, pin-only Make routing, ordered image and verifier traces
+- `tests/test-full-validation-support.bats` — offline serial and parallel Make graph, source gate, image identity, and failure propagation
 - `tests/test_helper/image-build.bash` — Docker fixture and UTF-8 JSONL argument-array comparison
-- `tests/test_helper/image-docker.bash` — strict Bash Docker recorder for OpenCode BATS scenarios
-- `tests/test_helper/image-docker.py` — Docker stub retained for Python full-validation tests
+- `tests/test_helper/image-docker.bash` — strict Bash Docker recorder for OpenCode and full-validation scenarios
 - `tests/test_helper/github-latest-updatecli.bash` — local release fixtures and CLI/fallback sentinels
 - `tests/test_helper/aggregate-updatecli.bash` — sequential aggregate fixtures and retained-edit assertions
 - `updatecli.d/yq.yaml` — manifest exercised with local release fixtures for v4 selection and pin-only updates
 - `tests/test-devcontainer-support.bats` — standalone configuration and lock scenarios
 - `tests/test_helper/devcontainer-contract.jq` — configuration and lock expectations
 - `tests/test_opencode_helpers.py` — focused runner argument and status regression
-- `tests/test_validation_contracts.py` — source runner and full validation contracts
+- `tests/test_validation_contracts.py` — source runner and Ruff pin contracts
 - `tests/test_validation_environment.py` — cache, setup, and helper regressions
 - `tests/test-validation-hooks-support.bats` — disposable-repository commit isolation and Make arguments
 - `tests/test-native-ci-support.bats` — native CI and release behavior
