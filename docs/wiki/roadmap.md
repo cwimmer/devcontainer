@@ -9,11 +9,11 @@ confidence: high
 
 ## BATS-first refactoring program
 
-**Next eligible project: [RM-009 — Verify the full Make build graph in BATS](#rm-009).**
-It is planned and its prerequisite, [RM-008](#rm-008), is delivered on local
-`main`. The OpenCode BATS scenarios use a Bash Docker recorder and assert
-complete argument traces. RM-009 remains planned pending verification of the
-replacement full-validation checks on the default branch.
+**Next eligible project: [RM-010 — Check Runner.Server package identity with jq](#rm-010).**
+It is planned and first in the ready image-runtime workstream; [RM-011](#rm-011)
+follows it. The image-build workstream is delivered on local `main`:
+[RM-009](#rm-009) now checks the complete Make graph in BATS using the
+[RM-008](#rm-008) recorder.
 [RM-004](#rm-004)–[RM-006](#rm-006) delivered the developer workflow checks.
 The migration workstream is complete:
 [RM-002](#rm-002) separated the devcontainer checks, and [RM-003](#rm-003)
@@ -24,8 +24,8 @@ RM-001 tracks the outcome; it is not a change request to implement in one go.
 | --- | --- | --- |
 | Retire migration | [Storage](#rm-002) → [Remove copy command](#rm-003) | Both delivered |
 | Developer workflow | [Hooks](#rm-004), [Startup](#rm-005), [Remote updates](#rm-006) | All delivered |
-| Image builds | [Command assertions](#rm-007) → [Docker stub](#rm-008) → [Full validation](#rm-009) | RM-007 and RM-008 delivered; RM-009 eligible |
-| Image runtime | [Package identity](#rm-010) → [Server readiness](#rm-011) | Now |
+| Image builds | [Command assertions](#rm-007) → [Docker stub](#rm-008) → [Full validation](#rm-009) | All delivered |
+| Image runtime | [Package identity](#rm-010) → [Server readiness](#rm-011) | RM-010 eligible |
 | CI policy | [Source gate](#rm-012) → [Publication](#rm-013) | Reconcile with native CI before starting |
 | Setup | [BATS setup](#rm-014), [Runner behavior](#rm-015) | Independently |
 | Cutover | [Switch runner](#rm-016) → [Remove image seed](#rm-017) → [Remove Ruff](#rm-018) | After replacement checks pass |
@@ -355,20 +355,46 @@ Docker image operation, hosted CI run, or publication was verified for RM-008.
 
 **Kind:** feature
 
-**Status:** planned
+**Status:** delivered
 
-**Intent:** TODO: Reuse [RM-008](#rm-008) in isolated Make fixtures; retire the
+**Intent:** Reuse [RM-008](#rm-008) in isolated Make fixtures; retire the
 last Python Docker stub consumer and the stub.
 
 **Basis:** [RM-001](#rm-001), 2026-12-18. Source failure must prevent expensive builds.
 The owner approved the [design](../superpowers/specs/2026-12-21-rm-009-full-make-validation-design.md)
 and [plan](../superpowers/plans/2026-12-21-rm-009-full-make-validation.md) on 2026-12-21.
 
-**Finish:** Serial and parallel Make build the shared base once, run both variants,
-ignore inherited overrides and start zero builds after failed source checks.
+**Finish:** Serial and parallel Make build the shared base once, run both
+variants, and start zero Docker work after failed source checks. The fixture
+isolates inherited Make overrides and checks the actual image references.
 
-**Verification gap:** Verification of the replacement checks on the default
-branch is pending.
+**Delivery:** Verified on local `main`, GitHub's default branch, on
+2026-12-21 at merge commit `1519d7b7df04ed4b7bf4d1e8220757e767dc10da` (coverage
+`305c1ae`, fixture retirement `bb77fb6`). The
+[full-validation suite](../../tests/test-full-validation-support.bats) uses
+real Make with [shared expectations and fixture setup](../../tests/test_helper/image-build.bash)
+and the [Bash Docker recorder](../../tests/test_helper/image-docker.bash).
+The [OpenCode suite](../../tests/test-opencode-support.bats) retains standalone
+coverage. The [source runner](../../tests/run-source-tests.sh) and its
+[selection regression](../../tests/test_validation_contracts.py) include the
+new suite. The same Python test file lost the two replaced full-validation
+classes, and the old Python Docker stub was deleted.
+
+Before retirement, removing `env -u SKIP` made both success cases fail on
+inherited `SKIP=source-tests`. Ignoring pre-commit failure made both source
+failure cases detect Docker attempts. Restoring the recipes made both pairs
+pass, with zero Docker attempts after a failed source check. An additional
+probe caught v2 starting before the shared base checks when its prerequisite
+was removed. The restored suite verified the shared base once, both variants,
+and six downstream failure points.
+
+On the merge commit, `bash tests/run-bats.sh tests/test-opencode-support.bats`
+passed 95/95, `bash tests/run-bats.sh tests/test-full-validation-support.bats`
+passed 5/5, the focused source selection regression passed, and `make test_source`
+passed Ruff, 48 Python tests, and 152 BATS cases. One warm local source run
+at `05ed42c` took 191.5 s; the feature run at `bb77fb6` took 195.3 s on the
+same host and cache (+3.8 s). These results establish offline source behavior
+only; they do not establish real image behavior, hosted CI timing, or publication.
 
 ### RM-010
 
@@ -594,5 +620,5 @@ the selection regression. Restoring it passes the regression and `make test_sour
 ## Confidence / gaps
 
 - Solid: the owner selected this direction on 2026-12-18.
-- Verified: RM-002 through RM-008 are delivered on local `main`; see their Delivery records.
+- Verified: RM-002 through RM-009 are delivered on local `main`; see their Delivery records.
 - Uncertain: remaining program implementation and image verification are pending.
