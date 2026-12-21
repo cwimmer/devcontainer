@@ -21,7 +21,7 @@ case $1 in
             ((i<200))
             [[ $FAULT != child-build-failed || $tag != opencode ]]
         fi
-        cp -r "$F/$tag" "$dir"
+        cp -R "$F/$tag" "$dir"
         echo CACHED
         ;;
     load)

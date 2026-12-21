@@ -34,11 +34,14 @@ bash scripts/ci/workflow-parser.sh setup
 `bash scripts/ci/workflow-parser.sh check` prints the verified executable
 path offline. Source checks never install it or use a global `yq`.
 
-Normal commits run the entire source suite once, even for configuration-only or
-deletion-only changes, plus the existing linters. Pre-commit checks staged
-changes using its normal unstaged-change isolation. Hooks are locally
-bypassable; CI runs source tests alongside native builds and requires both
-before updating any release tag.
+Normal commits with existing staged files outside `docs/` run the entire source
+suite once, plus the existing linters. The source hook skips docs-only commits.
+Pre-commit filters out deleted files before matching hooks, so a deletion-only
+commit outside `docs/`, or a rename from outside `docs/` into it, also skips
+the source hook. Run `make test_source` explicitly when those changes need
+local validation. Pre-commit checks staged changes using its normal
+unstaged-change isolation. Hooks are locally bypassable; CI runs source tests
+alongside native builds and requires both before updating any release tag.
 
 `make pre-commit` is a separate setup/refresh command that installs and
 **autoupdates** hooks; do not use it as a check-only command.

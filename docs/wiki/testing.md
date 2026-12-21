@@ -43,12 +43,14 @@ missing/stale caches. The cache parent defaults to
 `DEVCONTAINER_TEST_CACHE`. BATS helper lookup uses
 `DEVCONTAINER_BATS_LIB_PATH`; built images use `/usr/local/share`.
 
-The pre-commit `source-tests` hook runs the complete source suite once on every
-normal commit, without changed filenames, including config-only/deletion-only
-changes. Existing yamllint, ShellCheck, actionlint, and Ruff hooks remain.
-Pre-commit supplies staged/unstaged isolation. The BATS hook suite uses real
-Git, pre-commit, and Make in offline, disposable repositories. It checks Make's
-argument list, rejects deletion of required config and missing tools, and
+The pre-commit `source-tests` hook runs the complete source suite once, without
+passing filenames, when a staged existing file outside `docs/` matches. It
+skips docs-only commits. Pre-commit filters deleted files, so deletion-only
+commits outside `docs/` and renames into `docs/` can skip the hook too.
+Existing yamllint, ShellCheck, actionlint, and Ruff hooks remain. Pre-commit
+supplies staged/unstaged isolation. The BATS hook suite uses real Git,
+pre-commit, and Make in offline, disposable repositories. It checks these
+filename boundaries and Make's argument list, rejects missing tools, and
 verifies that an unstaged repair cannot hide a staged regression or be lost
 when the commit is rejected.
 
@@ -131,7 +133,7 @@ summaries. Measure wall time separately from parallel step durations.
 ## Source map
 - `CONTRIBUTING.md` — setup, commands, dependency and evidence boundaries
 - `Makefile` — setup/source/full and native/multi-platform image targets
-- `.pre-commit-config.yaml` — lint and always-run source hook
+- `.pre-commit-config.yaml` — lint and filename-filtered source hook
 - `tests/run-source-tests.sh` — source suite, lint/unit discovery, external guards
 - `tests/run-bats.sh` — focused source wrapper
 - `tests/run-image-tests.sh` — image-only BATS runner

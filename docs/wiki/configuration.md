@@ -1,7 +1,7 @@
 ---
 title: Configuration
 type: configuration
-updated: 2026-12-20
+updated: 2026-12-21
 confidence: high
 ---
 
@@ -65,8 +65,10 @@ the image's developer-facing yq in the host cache under
 `devcontainer-workflow-parser`. The parser is not an image seed dependency.
 
 `DEVCONTAINER_BATS_LIB_PATH` selects portable BATS helper libraries for source
-runs. The built-image fallback remains `/usr/local/share`. Pre-commit adds an
-always-run source test hook alongside its existing lint hooks.
+runs. The built-image fallback remains `/usr/local/share`. Pre-commit adds a
+filename-filtered source test hook alongside its existing lint hooks; see
+[testing](testing.md#source-and-commit-gate) for the `docs/` exception and
+deletion limitation.
 See the [contributor setup guide](../../CONTRIBUTING.md#development-setup-and-git-hooks)
 for the checkout workflow.
 

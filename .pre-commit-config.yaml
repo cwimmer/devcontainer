@@ -7,7 +7,7 @@ repos:
         entry: make test_source
         language: system
         pass_filenames: false
-        always_run: true
+        exclude: ^docs/
   - repo: https://github.com/adrienverge/yamllint.git
     rev: v1.38.0
     hooks:

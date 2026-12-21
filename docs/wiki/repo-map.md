@@ -28,7 +28,7 @@ confidence: high
 | `opencode.json` | OpenCode plugin and skill source configuration |
 | `AGENTS.md` | Repository-wide OpenCode conventions and wiki workflow guidance |
 | `.tool-versions` | asdf versions used when working in the repository |
-| `.pre-commit-config.yaml` | Pinned lint hooks and always-run source test gate |
+| `.pre-commit-config.yaml` | Pinned lint hooks and filename-filtered source test gate |
 
 The image and version-management relationships are summarized in
 [architecture](architecture.md). Test entry points are listed in
