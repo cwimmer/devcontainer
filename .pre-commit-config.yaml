@@ -8,6 +8,7 @@ repos:
         language: system
         pass_filenames: false
         exclude: ^docs/
+        types: []
   - repo: https://github.com/adrienverge/yamllint.git
     rev: v1.38.0
     hooks:

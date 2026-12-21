@@ -18,8 +18,9 @@ unchanged.
 
 ## Behavior and constraints
 
-- Existing staged files outside `docs/`, including root `README.md`, trigger the
-  source suite; mixed commits trigger it when an existing non-doc file matches.
+- Existing staged paths outside `docs/`, including root `README.md`, symlinks,
+  and submodules, trigger the source suite; mixed commits trigger it when an
+  existing non-doc path matches.
 - A docs-only commit skips `source-tests`. Other hooks keep their configuration.
 - Deleted paths do not trigger this hook; in particular, deletion-only source
   commits may skip it. A rename to `docs/` can have the same limitation.

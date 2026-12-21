@@ -44,9 +44,10 @@ missing/stale caches. The cache parent defaults to
 `DEVCONTAINER_BATS_LIB_PATH`; built images use `/usr/local/share`.
 
 The pre-commit `source-tests` hook runs the complete source suite once, without
-passing filenames, when a staged existing file outside `docs/` matches. It
-skips docs-only commits. Pre-commit filters deleted files, so deletion-only
-commits outside `docs/` and renames into `docs/` can skip the hook too.
+passing filenames, when a staged existing path outside `docs/` matches,
+including symlinks and submodules. It skips docs-only commits. Pre-commit
+filters deleted files, so deletion-only commits outside `docs/` and renames
+into `docs/` can skip the hook too.
 Existing yamllint, ShellCheck, actionlint, and Ruff hooks remain. Pre-commit
 supplies staged/unstaged isolation. The BATS hook suite uses real Git,
 pre-commit, and Make in offline, disposable repositories. It checks these

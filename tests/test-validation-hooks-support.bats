@@ -149,6 +149,26 @@ assert_one_source_call() {
     assert_one_source_call
 }
 
+@test "non-doc symlink commit runs the source hook once" {
+    ln -s config.json tool-versions
+    in_fixture git add -- tool-versions
+
+    run in_fixture git commit -qm 'add tool symlink'
+    assert_success
+    assert_one_source_call
+}
+
+@test "non-doc submodule commit runs the source hook once" {
+    local commit
+    commit=$(in_fixture git rev-parse HEAD)
+    mkdir superpowers
+    in_fixture git update-index --add --cacheinfo "160000,$commit,superpowers"
+
+    run in_fixture git commit -qm 'add submodule'
+    assert_success
+    assert_one_source_call
+}
+
 @test "deletion-only commit skips the source hook even outside docs" {
     in_fixture git rm -q config.json
 
