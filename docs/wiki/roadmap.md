@@ -9,9 +9,9 @@ confidence: high
 
 ## BATS-first refactoring program
 
-**Next eligible project: [RM-010 — Check Runner.Server package identity with jq](#rm-010).**
-It is planned and first in the ready image-runtime workstream; [RM-011](#rm-011)
-follows it. The image-build workstream is delivered on local `main`:
+**Next eligible project: [RM-011 — Bound Runner.Server startup and shutdown in Go](#rm-011).**
+It is planned and its prerequisite [RM-010](#rm-010) is delivered on local
+`main`. The image-build workstream is delivered on local `main`:
 [RM-009](#rm-009) now checks the complete Make graph in BATS using the
 [RM-008](#rm-008) recorder.
 [RM-004](#rm-004)–[RM-006](#rm-006) delivered the developer workflow checks.
@@ -25,7 +25,7 @@ RM-001 tracks the outcome; it is not a change request to implement in one go.
 | Retire migration | [Storage](#rm-002) → [Remove copy command](#rm-003) | Both delivered |
 | Developer workflow | [Hooks](#rm-004), [Startup](#rm-005), [Remote updates](#rm-006) | All delivered |
 | Image builds | [Command assertions](#rm-007) → [Docker stub](#rm-008) → [Full validation](#rm-009) | All delivered |
-| Image runtime | [Package identity](#rm-010) → [Server readiness](#rm-011) | RM-010 eligible |
+| Image runtime | [Package identity](#rm-010) → [Server readiness](#rm-011) | RM-010 delivered; RM-011 eligible |
 | CI policy | [Source gate](#rm-012) → [Publication](#rm-013) | Reconcile with native CI before starting |
 | Setup | [BATS setup](#rm-014), [Runner behavior](#rm-015) | Independently |
 | Cutover | [Switch runner](#rm-016) → [Remove image seed](#rm-017) → [Remove Ruff](#rm-018) | After replacement checks pass |
@@ -402,9 +402,9 @@ only; they do not establish real image behavior, hosted CI timing, or publicatio
 
 **Kind:** feature
 
-**Status:** planned
+**Status:** delivered
 
-**Intent:** TODO: Move release and installed-file checks to one BATS helper shared
+**Intent:** Move release and installed-file checks to one BATS helper shared
 by fixture and image suites. Leave startup verification working during the transition.
 
 **Basis:** [RM-001](#rm-001), 2026-12-18. The package can be inspected without
@@ -415,6 +415,40 @@ on 2026-12-21.
 
 **Finish:** x64 and arm64 fixtures pass; wrong version, duplicate project,
 wrong executable and missing runtime files fail before startup.
+
+**Delivery:** Verified from a clean archive of local `main`, GitHub's default
+branch, on 2026-12-21 at merge commit `a900d1c3e1fea1ba8fef65d408ae0b19da269537`
+(coverage `5dae5e7`, runtime wiring `f5336c9`, docs `4df2a03`, review fixes
+`3da674f`). The [shared Bash/jq gate](../../tests/test_helper/runner-server-package.bash)
+is used by the [source fixture suite](../../tests/test-runner-server-support.bats)
+and the [base runtime suite](../../tests/runtime/test-base-runtime.bats).
+The [source runner](../../tests/run-source-tests.sh) and
+[selection regression](../../tests/test_validation_contracts.py) register it.
+The [Python probe](../../tests/test_helper/runner_server_runtime.py) and its
+[eight regressions](../../tests/test_runner_server_runtime.py) keep startup
+verification active. See the [contributor guide](../../CONTRIBUTING.md#source-testing)
+and [testing wiki](testing.md).
+
+Before retiring overlapping tests, disposable mutations caused the duplicate
+project, malformed UTF-8, four non-JSON number, and suite-selection regressions
+to fail. Restoring the checks passed all of them. Review reproduced stale Bash
+command lookup and newline-terminated symlink target errors; both regressions
+passed after the fix, along with nonregular manifest and wrong-type checks.
+On the integrated revision, focused Runner.Server and OpenCode BATS suites
+passed 13/13 and 94/94. The eight startup regressions and the selection
+regression passed; `make test_source` passed Ruff, 42 Python tests, and
+164 BATS cases, including both fixture architectures.
+
+The native `linux/arm64` build produced image
+`sha256:9af973721f34fe8bbbb8799c880c6e90da8d4f4c00bd96331ffcd3d55ab1a8a7`.
+With external networking disabled, `bash /repo/tests/run-image-tests.sh`
+exited 1 for each wrong pin, duplicate project, wrong `PATH` apphost, and
+missing `libhostpolicy.so` probe; no startup sentinel ran. With a valid
+package, the apphost sentinel recorded invocation and exited 23; the BATS
+case reported startup failure and the image runner exited 1. The unmodified
+image passed 8/8, including real loopback readiness and bounded shutdown.
+The x64 fixture was checked offline; no native x64 image run, hosted CI run,
+or publication was verified for this change.
 
 ### RM-011
 
@@ -630,5 +664,5 @@ the selection regression. Restoring it passes the regression and `make test_sour
 ## Confidence / gaps
 
 - Solid: the owner selected this direction on 2026-12-18.
-- Verified: RM-002 through RM-009 are delivered on local `main`; see their Delivery records.
+- Verified: RM-002 through RM-010 are delivered on local `main`; see their Delivery records.
 - Uncertain: remaining program implementation and image verification are pending.
