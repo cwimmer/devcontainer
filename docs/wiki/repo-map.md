@@ -22,7 +22,7 @@ confidence: high
 | `scripts/` | Remote update-and-test driver and v2 image verification |
 | `scripts/ci/` | Native image builds, OCI identity checks, registry staging, and release promotion |
 | `updatecli.d/` | Native tool-version discovery and pin-update manifests |
-| `tests/` | BATS integration tests and Python/Bash test helpers |
+| `tests/` | BATS integration tests and Bash, Go, and Python test helpers |
 | `docs/` | Design records, requests, plans, and the repository wiki |
 | `superpowers` | Git submodule pointing to `obra/superpowers`; its files are maintained in that separate repository |
 | `opencode.json` | OpenCode plugin and skill source configuration |
@@ -57,10 +57,13 @@ The image and version-management relationships are summarized in
 - `tests/run-source-tests.sh` — offline host source/unit/mock gate
 - `tests/run-image-tests.sh` — built-base-image runtime BATS entry point
 - `tests/runtime/test-base-runtime.bats` — startup prerequisites, seeded dependencies, and installed-tool checks including yq and Runner.Server
-- `tests/test-runner-server-support.bats` — Runner.Server package fixtures
+- `tests/test-runner-server-support.bats` — Runner.Server package and probe fixtures
 - `tests/test_helper/runner-server-package.bash` — shared Runner.Server package verification
-- `tests/test_helper/runner_server_runtime.py` — bounded Runner.Server startup and shutdown
-- `tests/test_runner_server_runtime.py` — offline startup probe regressions
+- `tests/test_helper/runner-server-go.bash` — offline native Go commands for Runner.Server
+- `tests/test_helper/runner-server-http.go` — one bounded connection-data request
+- `tests/test_helper/runner-server-http_test.go` — loopback response and deadline fixtures
+- `tests/test_helper/runner-server-probe.go` — Runner.Server command, startup retries, and cleanup
+- `tests/test_helper/runner-server-probe_test.go` — offline lifecycle scenarios with real subprocesses
 - `tests/test_helper/test_environment.py` — pinned test setup and reusable cache
 - `tests/test-container-startup-support.bats` — disposable-checkout startup scenarios
 - `tests/test_validation_contracts.py` — source runner and Ruff pin contracts

@@ -9,7 +9,7 @@ confidence: high
 
 ## Source and commit gate
 
-The base image provides GNU Make, Bash 4+, Python 3.10+ with venv, Git, jq,
+The base image provides GNU Make, Bash 4+, Go, Python 3.10+ with venv, Git, jq,
 GNU sed/coreutils, and pre-commit `4.7.0`. It seeds the reusable pinned
 BATS/helper and Python dependency cache through the shared setup helper.
 Post-start setup automatically verifies or repairs the cache and installs the
@@ -20,7 +20,8 @@ check` for an offline check and replace `check` with `setup` to repair it.
 `make test_source` runs Ruff, all `tests/test_*.py` regressions, and the explicit
 eleven source BATS suites. The dedicated devcontainer suite checks the config,
 including the OpenCode v2 storage mount, and the feature lock with jq. Other
-checks cover Runner.Server package identity with x64 and arm64 fixtures,
+checks cover Runner.Server package identity with x64 and arm64 fixtures and
+its Go probe with local HTTP and child-process fixtures,
 workflow contracts, native Updatecli manifests with local release
 fixtures, pin-only Make routing on success and failure, and mocked Docker
 orchestration. A Bash recorder logs every attempted OpenCode fixture call as a
@@ -70,9 +71,11 @@ locally; CI reruns source validation alongside the image builds.
 seeded dependencies, exercises `file`, verifies the default asdf versions of
 Updatecli and yq, and runs a basic YAML query. The Runner.Server case loads the
 same Bash/jq package gate used by the offline fixtures and applies it to the
-installed manifest, runtime files, and `PATH` apphost. Only then does it run the
-bounded loopback HTTP startup and shutdown probe; failure of either check fails
-the case and the image test runner.
+installed manifest, runtime files, and `PATH` apphost. BATS then builds the Go
+probe offline and runs the exact apphost on an ephemeral loopback port.
+Readiness requires a valid HTTP 200 connection-data response; shutdown
+requires normal exit zero after requested SIGTERM. Failure of either check
+fails the case and the image test runner.
 `tests/run-image-tests.sh` runs only that suite in a built base image without
 host Python dependency setup. Make retains base metadata/BATS/gh smoke checks,
 v1 `opencode --version`, and the v2 pin/runtime verifier.
@@ -136,10 +139,13 @@ summaries. Measure wall time separately from parallel step durations.
 - `tests/run-bats.sh` — focused source wrapper
 - `tests/run-image-tests.sh` — image-only BATS runner
 - `tests/runtime/test-base-runtime.bats` — installed startup prerequisites, seeded dependency check, and tool smoke checks
-- `tests/test-runner-server-support.bats` — offline architecture, identity, metadata, and layout fixtures
+- `tests/test-runner-server-support.bats` — offline package and Go probe scenarios
 - `tests/test_helper/runner-server-package.bash` — shared Runner.Server package gate
-- `tests/test_helper/runner_server_runtime.py` — bounded Runner.Server startup and shutdown
-- `tests/test_runner_server_runtime.py` — offline regressions for the startup probe
+- `tests/test_helper/runner-server-go.bash` — offline build and Go test setup for BATS
+- `tests/test_helper/runner-server-http.go` — strict bounded connection-data response check
+- `tests/test_helper/runner-server-http_test.go` — offline HTTP wire and deadline checks
+- `tests/test_helper/runner-server-probe.go` — apphost startup, readiness retries, and shutdown
+- `tests/test_helper/runner-server-probe_test.go` — offline process and retry scenarios
 - `tests/requirements.txt` — Python dependency pins
 - `tests/test_helper/test_environment.py` — environment setup/check/cache
 - `.devcontainer/post-start.sh` — startup setup and hook installation
