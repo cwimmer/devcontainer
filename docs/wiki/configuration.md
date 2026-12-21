@@ -1,7 +1,7 @@
 ---
 title: Configuration
 type: configuration
-updated: 2026-12-20
+updated: 2026-12-21
 confidence: high
 ---
 
@@ -67,6 +67,8 @@ the image's developer-facing yq in the host cache under
 `DEVCONTAINER_BATS_LIB_PATH` selects portable BATS helper libraries for source
 runs. The built-image fallback remains `/usr/local/share`. Pre-commit adds an
 always-run source test hook alongside its existing lint hooks.
+The Runner.Server source checks use an installed Go toolchain; the built-base
+case uses `/usr/bin/go`. Neither downloads a toolchain or modules.
 See the [contributor setup guide](../../CONTRIBUTING.md#development-setup-and-git-hooks)
 for the checkout workflow.
 
@@ -89,6 +91,8 @@ for the checkout workflow.
 - `.gitmodules` — Superpowers submodule source
 - `tests/test_helper/test_environment.py` — dependency cache configuration
 - `tests/test_helper/common.bash` — helper-library path configuration
+- `tests/test_helper/runner-server-go.bash` — offline Go environment for BATS
+- `tests/runtime/test-base-runtime.bats` — system Go selection for the image probe
 - `tests/requirements.txt` — Python test pins
 - `.pre-commit-config.yaml` — source/lint hook configuration
 

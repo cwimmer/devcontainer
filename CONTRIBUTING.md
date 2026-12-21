@@ -96,7 +96,10 @@ propagation. Follow the [testing philosophy](AGENTS.md#testing-philosophy) for
 new checks. The native CI suite uses `tests/test_helper/native-workflow.jq`,
 local fixtures and command recorders to check workflow policy, OCI identity,
 release gates and recovery. The Runner.Server suite exercises the same Bash/jq
-package checks as the base image, using offline x64 and arm64 fixtures.
+package checks as the base image, using offline x64 and arm64 fixtures. It also
+uses the installed Go compiler to test the startup and shutdown probe with
+disposable processes and loopback HTTP. It does not download modules or a
+toolchain.
 
 Source BATS files are explicitly selected from `tests/test-*-support.bats`;
 Python regression discovery covers `tests/test_*.py`. Image-only checks live in
@@ -298,8 +301,10 @@ and yq with their Dockerfile pins. The yq test also runs a YAML query.
 Before starting Runner.Server, the built-image suite verifies its upstream
 dependency manifest against the checkout's pin and the image architecture,
 checks the required runtime files, and confirms `PATH` resolves to the installed
-apphost. A separate bounded loopback HTTP check verifies startup, readiness, and
-shutdown. Either check can fail image validation. The self-contained 3.14.0
+apphost. The image then builds the Go probe offline and runs the checked apphost
+on an ephemeral loopback port. The probe requires valid connection data within
+the startup deadline and a normal zero exit after requesting shutdown. Either
+check can fail image validation. The self-contained 3.14.0
 release bundles .NET 8.0.23; its runtime updates depend on future upstream releases.
 
 When adding a new asdf-managed tool to this repository, update these together:
