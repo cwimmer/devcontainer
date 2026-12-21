@@ -2,6 +2,7 @@
 
 load '../test_helper/common'
 load '../test_helper/runner-server-package'
+load '../test_helper/runner-server-go'
 load_bats_helpers
 
 @test "file --version succeeds" {
@@ -84,7 +85,7 @@ load_bats_helpers
 }
 
 @test "Runner.Server matches its release pin and serves connection data" {
-    local expected arch
+    local expected arch probe="$BATS_TEST_TMPDIR/runner-server-probe"
     expected="$(sed -n 's/^ARG RUNNER_SERVER_VERSION=//p' "$REPO_ROOT/Dockerfile")"
     case "$(dpkg --print-architecture)" in
         amd64) arch=x64 ;;
@@ -93,6 +94,10 @@ load_bats_helpers
     esac
     run verify_runner_server_package /opt/runner-server "$expected" "$arch"
     assert_success
-    run python3 "$REPO_ROOT/tests/test_helper/runner_server_runtime.py" /opt/runner-server/Runner.Server
+    run runner_server_go /usr/bin/go build -o "$probe" \
+        "$REPO_ROOT/tests/test_helper/runner-server-http.go" \
+        "$REPO_ROOT/tests/test_helper/runner-server-probe.go"
+    assert_success
+    run "$probe" /opt/runner-server/Runner.Server
     assert_success
 }
