@@ -68,6 +68,7 @@ bash tests/run-bats.sh tests/test-validation-hooks-support.bats
 bash tests/run-bats.sh tests/test-container-startup-support.bats
 bash tests/run-bats.sh tests/test-remote-update-support.bats
 bash tests/run-bats.sh tests/test-full-validation-support.bats
+bash tests/run-bats.sh tests/test-runner-server-support.bats
 bash tests/run-bats.sh tests/test-native-ci-support.bats
 ```
 
@@ -94,7 +95,8 @@ variants build and verify. It also checks image references and failure
 propagation. Follow the [testing philosophy](AGENTS.md#testing-philosophy) for
 new checks. The native CI suite uses `tests/test_helper/native-workflow.jq`,
 local fixtures and command recorders to check workflow policy, OCI identity,
-release gates and recovery.
+release gates and recovery. The Runner.Server suite exercises the same Bash/jq
+package checks as the base image, using offline x64 and arm64 fixtures.
 
 Source BATS files are explicitly selected from `tests/test-*-support.bats`;
 Python regression discovery covers `tests/test_*.py`. Image-only checks live in
@@ -293,10 +295,12 @@ coordinate the pins rather than skipping the source-tests hook.
 
 Runtime image tests select the generated asdf defaults and compare Updatecli
 and yq with their Dockerfile pins. The yq test also runs a YAML query.
-Runner.Server's upstream dependency
-manifest is checked against its pin and architecture, followed by a bounded
-loopback HTTP startup check. The self-contained 3.14.0 release bundles .NET
-8.0.23; its runtime updates depend on future upstream releases.
+Before starting Runner.Server, the built-image suite verifies its upstream
+dependency manifest against the checkout's pin and the image architecture,
+checks the required runtime files, and confirms `PATH` resolves to the installed
+apphost. A separate bounded loopback HTTP check verifies startup, readiness, and
+shutdown. Either check can fail image validation. The self-contained 3.14.0
+release bundles .NET 8.0.23; its runtime updates depend on future upstream releases.
 
 When adding a new asdf-managed tool to this repository, update these together:
 `Dockerfile`, the `/usr/local/share/asdf-tool-versions` block in `Dockerfile`,
