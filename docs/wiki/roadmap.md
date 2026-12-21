@@ -9,9 +9,13 @@ confidence: high
 
 ## BATS-first refactoring program
 
-**Current project: [RM-011 — Bound Runner.Server startup and shutdown in Go](#rm-011).**
-Its prerequisite [RM-010](#rm-010) is delivered. Verify RM-011 on local `main`
-before updating its delivery status. The image-build workstream is delivered:
+**Next eligible project: [RM-014 — Provision pinned BATS dependencies independently](#rm-014).**
+It is planned and has no outstanding prerequisite. [RM-012](#rm-012) needs
+reconciliation with native CI's parallel source and build lanes, and
+[RM-013](#rm-013) depends on that reconciliation. The image runtime
+workstream is delivered: [RM-010](#rm-010) verifies package identity and
+[RM-011](#rm-011) verifies real readiness and shutdown.
+The image-build workstream is also delivered:
 [RM-009](#rm-009) now checks the complete Make graph in BATS using the
 [RM-008](#rm-008) recorder.
 [RM-004](#rm-004)–[RM-006](#rm-006) delivered the developer workflow checks.
@@ -25,9 +29,9 @@ RM-001 tracks the outcome; it is not a change request to implement in one go.
 | Retire migration | [Storage](#rm-002) → [Remove copy command](#rm-003) | Both delivered |
 | Developer workflow | [Hooks](#rm-004), [Startup](#rm-005), [Remote updates](#rm-006) | All delivered |
 | Image builds | [Command assertions](#rm-007) → [Docker stub](#rm-008) → [Full validation](#rm-009) | All delivered |
-| Image runtime | [Package identity](#rm-010) → [Server readiness](#rm-011) | RM-010 delivered; RM-011 integration evidence pending |
+| Image runtime | [Package identity](#rm-010) → [Server readiness](#rm-011) | Both delivered |
 | CI policy | [Source gate](#rm-012) → [Publication](#rm-013) | Reconcile with native CI before starting |
-| Setup | [BATS setup](#rm-014), [Runner behavior](#rm-015) | Independently |
+| Setup | [BATS setup](#rm-014), [Runner behavior](#rm-015) | Both independent; RM-014 next |
 | Cutover | [Switch runner](#rm-016) → [Remove image seed](#rm-017) → [Remove Ruff](#rm-018) | After replacement checks pass |
 
 **Working agreement:** one project per reviewable change. Plan just that
@@ -456,9 +460,9 @@ or publication was verified for this change.
 
 **Kind:** feature
 
-**Status:** planned
+**Status:** delivered
 
-**Intent:** TODO: After [RM-010](#rm-010), replace the process probe with a
+**Intent:** After [RM-010](#rm-010), replace the process probe with a
 standard-library Go helper invoked by BATS. Build offline for the executing platform.
 
 **Basis:** [RM-001](#rm-001), 2026-12-18. Readiness, timeouts and child cleanup
@@ -471,12 +475,34 @@ and [plan](../superpowers/plans/2026-12-21-rm-011-runner-server-runtime.md) on
 timeouts and abnormal exits fail with logs and no leaked process. BATS runs the
 focused Go regressions; no Python runtime verifier remains.
 
-**Branch evidence:** The focused BATS suite passed with the Go probe. In a
-disposable copy, accepting direct `SIGTERM` death made the shutdown regression
-fail. The fresh ARM64 image passed all eight runtime cases with external
-networking disabled. The same suite exited 1 for an invalid package without
-launching it and exited 1 after a valid package's sentinel apphost exited 23;
-the latter failure included its captured log. Integrated checks are pending.
+**Delivery:** Verified from a clean archive of local `main`, GitHub's default
+branch, at `4498a0997a4f7179563bd5526f88ecf3e561d9ab` on 2026-12-21.
+The [source BATS suite](../../tests/test-runner-server-support.bats) uses the
+[offline Go wrapper](../../tests/test_helper/runner-server-go.bash) to run
+[wire](../../tests/test_helper/runner-server-http_test.go) and
+[lifecycle](../../tests/test_helper/runner-server-probe_test.go) regressions.
+The [base runtime suite](../../tests/runtime/test-base-runtime.bats) checks
+the package first, then builds the [HTTP check](../../tests/test_helper/runner-server-http.go)
+and [apphost supervisor](../../tests/test_helper/runner-server-probe.go)
+using the installed compiler. The Python probe and its eight tests were
+retired after the replacement was proven.
+
+Before retirement, accepting direct `SIGTERM` death in a disposable copy
+made the shutdown regression fail; restoring the zero-only rule passed.
+The review fix reproduced and corrected compiler-environment contamination
+and rejection of valid HTTP header octets. On the integrated revision, focused
+Runner.Server and OpenCode BATS passed 14/14 and 94/94. `make test_source`
+passed Ruff, 34 Python regressions, and 165 BATS cases.
+
+The fresh native `linux/arm64` build produced image
+`sha256:9a39e0847237eabf56fe89eff3a409c14d3e4ae8f8d5b117a5edf8080cd5a117`.
+With `--network none`, `bash /repo/tests/run-image-tests.sh` passed 8/8
+with the pinned Runner.Server 3.14.0, including valid connection data and
+normal zero exit after requested shutdown. The same runner exited 1 for an
+invalid package without launching it, and exited 1 with captured logs after
+a valid package's sentinel apphost exited 23. This is local source and ARM64
+image evidence. Native AMD64 execution, hosted CI and publication were not
+verified for RM-011.
 
 ### RM-012
 
@@ -710,5 +736,5 @@ release. Preserve the existing source and native-image validation gates.
 ## Confidence / gaps
 
 - Solid: the owner selected this direction on 2026-12-18.
-- Verified: RM-002 through RM-010 are delivered on local `main`; see their Delivery records.
+- Verified: RM-002 through RM-011 are delivered on local `main`; see their Delivery records.
 - Uncertain: remaining program implementation and image verification are pending.
