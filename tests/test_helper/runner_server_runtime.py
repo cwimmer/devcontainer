@@ -1,4 +1,4 @@
-"""Verify a Runner.Server release and its bounded loopback startup."""
+"""Verify bounded loopback startup for the checked Runner.Server executable."""
 
 import http.client
 import io
@@ -6,7 +6,6 @@ import json
 import os
 import re
 import select
-import shutil
 import signal
 import socket
 import subprocess
@@ -83,44 +82,6 @@ def read_connection_data(port: int, deadline: float) -> bool:
         )
     except (OSError, ValueError, http.client.HTTPException):
         return False
-
-
-def verify_release(install_dir: Path, version: str, runtime_arch: str) -> None:
-    if runtime_arch not in ("x64", "arm64"):
-        raise ValueError("unsupported runtime architecture")
-    for name in (
-        "Runner.Server",
-        "Runner.Server.dll",
-        "Runner.Server.runtimeconfig.json",
-        "System.Private.CoreLib.dll",
-        "libcoreclr.so",
-        "libhostfxr.so",
-        "libhostpolicy.so",
-    ):
-        if not (install_dir / name).is_file():
-            raise ValueError(f"missing {name}")
-    if not os.access(install_dir / "Runner.Server", os.X_OK):
-        raise ValueError("Runner.Server is not executable")
-    try:
-        manifest = json.loads((install_dir / "Runner.Server.deps.json").read_text())
-        libraries = manifest["libraries"]
-        matches = [key for key in libraries if key.startswith("Runner.Server/")]
-        target = manifest["runtimeTarget"]["name"]
-        if (
-            matches != [f"Runner.Server/{version}"]
-            or libraries[matches[0]]["type"] != "project"
-            or not target.startswith(".NETCoreApp,Version=")
-            or not target.endswith(f"/linux-{runtime_arch}")
-        ):
-            raise ValueError("release version or architecture mismatch")
-    except (
-        OSError,
-        TypeError,
-        KeyError,
-        AttributeError,
-        json.JSONDecodeError,
-    ) as error:
-        raise ValueError("invalid Runner.Server dependency manifest") from error
 
 
 def smoke_server(executable: str) -> None:
@@ -204,17 +165,9 @@ def smoke_server(executable: str) -> None:
 
 def main() -> int:
     try:
-        if len(sys.argv) != 3:
-            raise ValueError("expected version and runtime architecture")
-        install = Path("/opt/runner-server")
-        verify_release(install, sys.argv[1], sys.argv[2])
-        command = shutil.which("Runner.Server")
-        if (
-            command is None
-            or Path(command).resolve() != (install / "Runner.Server").resolve()
-        ):
-            raise ValueError("Runner.Server PATH does not resolve to installed apphost")
-        smoke_server(command)
+        if len(sys.argv) != 2:
+            raise ValueError("expected Runner.Server executable path")
+        smoke_server(sys.argv[1])
     except (ValueError, RuntimeError) as error:
         print(error, file=sys.stderr)
         return 1

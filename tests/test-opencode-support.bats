@@ -976,11 +976,6 @@ ARGS
     grep -F "test \"\$actual\" = \"\$expected\"" "$runtime"
 }
 
-@test "Runner.Server runtime check compares the checkout pin and bounds startup" {
-    grep -F 'ARG RUNNER_SERVER_VERSION=' "$REPO_ROOT/tests/runtime/test-base-runtime.bats"
-    grep -F 'runner_server_runtime.py' "$REPO_ROOT/tests/runtime/test-base-runtime.bats"
-}
-
 @test "README identifies Updatecli and Runner.Server installation and startup" {
     grep -Fx '| updatecli | asdf |' "$REPO_ROOT/README.md"
     grep -Fx '| Runner.Server | upstream release |' "$REPO_ROOT/README.md"

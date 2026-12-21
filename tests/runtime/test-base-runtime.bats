@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 
 load '../test_helper/common'
+load '../test_helper/runner-server-package'
 load_bats_helpers
 
 @test "file --version succeeds" {
@@ -84,12 +85,14 @@ load_bats_helpers
 
 @test "Runner.Server matches its release pin and serves connection data" {
     local expected arch
-    expected="$(sed -n 's/^ARG RUNNER_SERVER_VERSION=//p' /repo/Dockerfile)"
+    expected="$(sed -n 's/^ARG RUNNER_SERVER_VERSION=//p' "$REPO_ROOT/Dockerfile")"
     case "$(dpkg --print-architecture)" in
         amd64) arch=x64 ;;
         arm64) arch=arm64 ;;
         *) return 1 ;;
     esac
-    run python3 /repo/tests/test_helper/runner_server_runtime.py "$expected" "$arch"
+    run verify_runner_server_package /opt/runner-server "$expected" "$arch"
+    assert_success
+    run python3 "$REPO_ROOT/tests/test_helper/runner_server_runtime.py" /opt/runner-server/Runner.Server
     assert_success
 }
