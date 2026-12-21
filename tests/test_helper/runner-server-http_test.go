@@ -127,3 +127,16 @@ func TestProbeDeadlines(t *testing.T) {
 		}
 	}
 }
+
+func TestProbeRefusedConnection(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	listener.Close()
+	retry, err := probeConnectionData(context.Background(), port, time.Second)
+	if !retry || err == nil {
+		t.Fatalf("connection refusal: retry=%t, err=%v", retry, err)
+	}
+}

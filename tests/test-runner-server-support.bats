@@ -173,6 +173,7 @@ append_raw_metadata() {
 @test "Runner.Server Go probe regressions pass offline" {
     local helpers="$REPO_ROOT/tests/test_helper"
     run runner_server_go go test -count=1 -timeout=30s \
-        "$helpers/runner-server-http.go" "$helpers/runner-server-http_test.go"
+        "$helpers/runner-server-http.go" "$helpers/runner-server-http_test.go" \
+        "$helpers/runner-server-probe.go" "$helpers/runner-server-probe_test.go"
     assert_success
 }
