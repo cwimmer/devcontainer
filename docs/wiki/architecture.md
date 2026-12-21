@@ -1,7 +1,7 @@
 ---
 title: Architecture
 type: architecture
-updated: 2026-12-20
+updated: 2026-12-21
 confidence: high
 ---
 
@@ -60,6 +60,9 @@ failure handling and workspace ownership with isolated Git and pre-commit state.
 Docker operations and network responses are mocked for source-level scenarios.
 The OpenCode suite checks the Make targets' Docker argument order, including
 that v2 verification runs after its builds and uses the inspected local image ID.
+The full-validation suite runs the serial and parallel `test_all` graph with
+recording stubs, checking the source gate, shared base, both variants, and
+failure propagation.
 `make test_source` runs these source contracts and Python regressions without
 real image operations or live discovery. Runtime BATS checks live under `tests/runtime`.
 Pre-commit and an early CI step share the source gate. The Make routing tests
@@ -95,6 +98,7 @@ serialized release job checks provenance and promotes all three indexes.
 - `scripts/ci/oci.sh` — descriptor and layer verification
 - `scripts/ci/oci.jq` — platform and provenance selection
 - `tests/test-opencode-support.bats` — updater and ordered image-build and v2 verifier checks
+- `tests/test-full-validation-support.bats` — offline source gate and shared Make image graph
 - `tests/test_helper/aggregate-updatecli.bash` — offline aggregate upgrade fixtures
 - `tests/test-devcontainer-support.bats` — devcontainer configuration, storage mount, and feature lock checks
 - `tests/test-validation-hooks-support.bats` — local source hook and staged content checks

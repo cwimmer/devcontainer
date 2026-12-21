@@ -1,7 +1,7 @@
 ---
 title: Operations
 type: operations
-updated: 2026-12-20
+updated: 2026-12-21
 confidence: high
 ---
 
@@ -17,7 +17,9 @@ the base as a prerequisite but resolve their base from the published `latest`
 image. Full validation clears inherited pre-commit skips and never publishes.
 The focused OpenCode source suite checks the six targets and the standalone
 v2 verifier with a Bash recorder, including the last attempted Docker call
-after an injected failure.
+after an injected failure. The full-validation suite reuses the recorder to
+check that serial and parallel `test_all` gate Docker work on source success
+and share the base checks between the variants.
 
 ## Upgrade pinned tools
 
@@ -69,7 +71,8 @@ manifest for that evidence.
 - `updatecli.d/` — direct tool pin upgrade manifests
 - `updatecli.d/yq.yaml` — yq stable-v4 selection and Dockerfile target
 - `tests/test-opencode-support.bats` — pin-only routing and image command traces on success and failure
-- `tests/test_helper/image-docker.bash` — offline OpenCode Docker recorder
+- `tests/test-full-validation-support.bats` — offline serial and parallel `test_all` checks
+- `tests/test_helper/image-docker.bash` — offline recorder for OpenCode and full-validation checks
 - `tests/test_helper/aggregate-updatecli.bash` — offline aggregate fixtures
 - `scripts/update-devcontainer.sh` — remote update and mandatory full validation
 - `tests/test-remote-update-support.bats` — offline remote sequence and failure propagation

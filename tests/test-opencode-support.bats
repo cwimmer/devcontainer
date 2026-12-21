@@ -1008,11 +1008,6 @@ ARGS
     refute_output --partial '--tool opencode2'
 }
 
-image_call() {
-    # shellcheck disable=SC2016 # jq receives the arguments after --.
-    jq -cn --args '$ARGS.positional' -- "$@"
-}
-
 @test "image trace rejects invalid JSONL and incorrect calls" {
     setup_image_build
     local expected="$BATS_TEST_TMPDIR/expected.jsonl" record
@@ -1192,62 +1187,11 @@ image_call() {
     assert_image_trace "$expected"
 }
 
-TRACE_IMAGE_ID=sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-
 run_image_make() {
     : > "$IMAGE_LOG" || return
     env -u MAKEFLAGS -u GNUMAKEFLAGS -u MFLAGS -u MAKELEVEL -u MAKEOVERRIDES -u MAKEFILES \
         -u HOST_ARCH -u NATIVE_PLATFORM IMAGE_ID="$TRACE_IMAGE_ID" \
         make -s -C "$IMAGE_REPO" "$@"
-}
-
-expected_v2_verifier_calls() {
-    local image_ref=$1 image_id=$2
-    image_call image inspect --format '{{.Id}}' "$image_ref"
-    image_call run --rm --pull=never "$image_id" cat /usr/local/share/asdf-tool-versions
-    image_call run --rm --pull=never "$image_id" opencode --version
-}
-
-expected_make_image_calls() {
-    local target=$1 platform=$2 image=ghcr.io/cwimmer/devcontainer
-    local both=linux/amd64,linux/arm64 bats_pin
-    local -a native_platform=()
-    bats_pin=$(sed -n 's/^ARG BATS_VERSION=//p' "$IMAGE_REPO/Dockerfile")
-
-    image_call buildx inspect builder
-    image_call buildx use builder
-    image_call buildx inspect --bootstrap
-    case "$target" in
-        test|test_opencode|test_opencode2)
-            image_call buildx build --platform "$both" --tag "$image:latest" .
-            native_platform=(--platform "$platform")
-            ;;
-    esac
-    image_call buildx build --load "${native_platform[@]}" --tag "$image:latest" .
-    image_call run --rm "$image:latest" cat /usr/local/share/asdf-tool-versions
-    image_call run --rm "$image:latest" sh -lc \
-        'ln -sf /usr/local/share/asdf-tool-versions ~/.tool-versions && bats --version'
-    image_call run --rm "$image:latest" gh --version
-    image_call run --rm -e "ASDF_BATS_VERSION=$bats_pin" -v "$IMAGE_REPO:/repo" -w /repo/tests \
-        "$image:latest" bash /repo/tests/run-image-tests.sh
-
-    case "$target" in
-        test_opencode|test_native_opencode)
-            if [[ "$target" == test_opencode ]]; then
-                image_call buildx build --platform "$both" --tag "$image:opencode" -f Dockerfile.OpenCode .
-            fi
-            image_call buildx build --load "${native_platform[@]}" --tag "$image:opencode" -f Dockerfile.OpenCode .
-            image_call run --rm "$image:opencode" cat /usr/local/share/asdf-tool-versions
-            image_call run --rm "$image:opencode" opencode --version
-            ;;
-        test_opencode2|test_native_opencode2)
-            if [[ "$target" == test_opencode2 ]]; then
-                image_call buildx build --platform "$both" --pull --tag "$image:opencode2" -f Dockerfile.OpenCode2 .
-            fi
-            image_call buildx build --load --platform "$platform" --pull --tag "$image:opencode2" -f Dockerfile.OpenCode2 .
-            expected_v2_verifier_calls "$image:opencode2" "$TRACE_IMAGE_ID"
-            ;;
-    esac
 }
 
 assert_image_prefix() {

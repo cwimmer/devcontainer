@@ -1,7 +1,7 @@
 ---
 title: Repo Map
 type: repo-map
-updated: 2026-12-20
+updated: 2026-12-21
 confidence: high
 ---
 
@@ -61,7 +61,7 @@ The image and version-management relationships are summarized in
 - `tests/test_runner_server_runtime.py` — runtime-helper offline regressions
 - `tests/test_helper/test_environment.py` — pinned test setup and reusable cache
 - `tests/test-container-startup-support.bats` — disposable-checkout startup scenarios
-- `tests/test_validation_contracts.py` — source runner and full validation contracts
+- `tests/test_validation_contracts.py` — source runner and Ruff pin contracts
 - `tests/test_validation_environment.py` — dependency setup/cache regressions
 - `tests/test-validation-hooks-support.bats` — staged-change and commit-gate scenarios using real Git and pre-commit
 - `scripts/update-devcontainer.sh` — deterministic remote update-and-test driver
@@ -70,15 +70,15 @@ The image and version-management relationships are summarized in
 - `tests/test-gh-support.bats` — GitHub CLI installation checks
 - `tests/test-file-support.bats` — file-command README contract
 - `tests/test-opencode-support.bats` — updater checks and ordered image and verifier call traces
+- `tests/test-full-validation-support.bats` — full Make dependency and failure checks in an isolated checkout
 - `tests/test-devcontainer-support.bats` — dedicated devcontainer configuration and lock suite
 - `tests/test_helper/devcontainer-contract.jq` — v2 configuration and lock contract
 - `tests/test_opencode_helpers.py` — Python helper regressions
 - `tests/test_helper/common.bash` — shared repository-root setup
 - `tests/test_helper/github-latest-updatecli.bash` — native GitHub release fixtures and CLI/fallback sentinels
 - `tests/test_helper/aggregate-updatecli.bash` — sequential aggregate upgrade fixtures
-- `tests/test_helper/image-build.bash` — image-build fixture setup and jq comparison of Docker JSONL argument arrays
-- `tests/test_helper/image-docker.bash` — OpenCode BATS Docker recorder
-- `tests/test_helper/image-docker.py` — Python full-validation Docker stub
+- `tests/test_helper/image-build.bash` — shared image fixture, expected calls, and jq trace comparison
+- `tests/test_helper/image-docker.bash` — Docker recorder for OpenCode and full-validation BATS
 - `tests/test_helper/native-workflow.jq` — CI workflow semantic assertions
 - `tests/test-native-ci-support.bats` — native build, verification and release scenarios
 - `docs/requests/additional-tools.md` — example project request record
