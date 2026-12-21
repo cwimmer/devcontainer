@@ -23,6 +23,10 @@ verify_runner_server_package() {
         return 1
     fi
 
+    if [[ ! -f "$manifest" || ! -r "$manifest" ]]; then
+        echo 'Runner.Server.deps.json: expected a readable regular file' >&2
+        return 1
+    fi
     # jq replaces invalid UTF-8 when reading raw text. Detect any changed bytes.
     if ! cmp -s -- "$manifest" <(jq -Rsj . "$manifest"); then
         echo 'Runner.Server.deps.json: expected readable UTF-8' >&2
@@ -41,18 +45,21 @@ verify_runner_server_package() {
           then . else error("Runner.Server.deps.json: expected valid JSON literals and numbers") end
         | ($package.libraries
            | if type == "object" then with_entries(select(.key | startswith("Runner.Server/"))) else {} end) as $entries
-        | if ($entries | keys) == [$project] and $entries[$project].type == "project"
+        | if ($entries | keys) == [$project]
+             and ($entries[$project] | type == "object" and .type == "project")
           then . else error("Runner.Server.deps.json: expected one project library \($project)") end
-        | if ($package.runtimeTarget.name
-              | type == "string" and startswith(".NETCoreApp,Version=") and endswith($suffix))
+        | if ($package.runtimeTarget | type == "object" and
+              (.name | type == "string" and startswith(".NETCoreApp,Version=") and endswith($suffix)))
           then true else error("Runner.Server.deps.json: expected .NETCoreApp runtime target ending in \($suffix)") end
     ' >/dev/null; then
         return 1
     fi
 
-    if ! command="$(command -v Runner.Server)" ||
-        ! actual="$(realpath -e -- "$command")" ||
-        ! expected="$(realpath -e -- "$apphost")" ||
+    # Look up PATH afresh, without changing the caller's hash table. Read NUL
+    # terminated paths so a symlink target's trailing newline is significant.
+    if ! command="$(hash -r; type -P Runner.Server)" ||
+        ! IFS= read -r -d '' actual < <(realpath -ez -- "$command") ||
+        ! IFS= read -r -d '' expected < <(realpath -ez -- "$apphost") ||
         [[ "$actual" != "$expected" ]]; then
         echo 'Runner.Server PATH does not resolve to the installed apphost' >&2
         return 1

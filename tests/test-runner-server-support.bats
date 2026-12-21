@@ -70,6 +70,10 @@ append_raw_metadata() {
     reject_package 'runtime target'
     jq '.libraries["Runner.Server/3.14.0"].type = "package"' "$BATS_TEST_TMPDIR/valid.json" > "$manifest"
     reject_package 'project library'
+    jq '.libraries["Runner.Server/3.14.0"] = 1' "$BATS_TEST_TMPDIR/valid.json" > "$manifest"
+    reject_package 'project library'
+    jq '.runtimeTarget = 1' "$BATS_TEST_TMPDIR/valid.json" > "$manifest"
+    reject_package 'runtime target'
     rm "$manifest"
     reject_package 'Runner.Server.deps.json'
     printf '{\n' > "$manifest"
@@ -77,6 +81,18 @@ append_raw_metadata() {
     printf '{}\n' > "$manifest"
     cat "$BATS_TEST_TMPDIR/valid.json" >> "$manifest"
     reject_package 'invalid JSON'
+}
+
+@test "Runner.Server rejects a nonregular dependency manifest without blocking" {
+    rm "$manifest"
+    mkfifo "$manifest"
+    # The child Bash expands its own positional parameters.
+    # shellcheck disable=SC2016
+    run timeout 2s bash -c 'source "$1"; verify_runner_server_package "$2" 3.14.0 x64' \
+        bash "$REPO_ROOT/tests/test_helper/runner-server-package.bash" "$package"
+    assert_failure
+    assert_output --partial 'Runner.Server.deps.json: expected a readable regular file'
+    test ! -e "$STARTUP_MARKER"
 }
 
 @test "Runner.Server rejects invalid UTF-8 in dependency metadata" {
@@ -135,4 +151,20 @@ append_raw_metadata() {
     PATH="$tools" reject_package 'Runner.Server PATH'
     cp "$package/Runner.Server" "$tools/Runner.Server"
     PATH="$tools:$PATH" reject_package 'Runner.Server PATH'
+}
+
+@test "Runner.Server rejects a shadowing apphost even when Bash cached the installed path" {
+    local first="$BATS_TEST_TMPDIR/earlier"
+    mkdir "$first"
+    export PATH="$first:$PATH"
+    hash Runner.Server
+    cp "$package/Runner.Server" "$first/Runner.Server"
+    reject_package 'Runner.Server PATH'
+}
+
+@test "Runner.Server rejects a shadowing symlink whose target ends in a newline" {
+    local other="$package/"$'Runner.Server\n'
+    cp "$package/Runner.Server" "$other"
+    ln -sfn "$other" "$bin/Runner.Server"
+    reject_package 'Runner.Server PATH'
 }
