@@ -278,6 +278,7 @@ class SourceRunnerTests(unittest.TestCase):
             "container-startup",
             "remote-update",
             "full-validation",
+            "runner-server",
         ):
             self.assertIn(f"test-{name}-support.bats", result.stdout)
         self.assertNotIn("runtime/", result.stdout)

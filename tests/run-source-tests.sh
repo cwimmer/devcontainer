@@ -14,6 +14,7 @@ files=(
     "$repo/tests/test-container-startup-support.bats"
     "$repo/tests/test-remote-update-support.bats"
     "$repo/tests/test-full-validation-support.bats"
+    "$repo/tests/test-runner-server-support.bats"
     "$repo/tests/test-native-ci-support.bats"
 )
 focused=false
