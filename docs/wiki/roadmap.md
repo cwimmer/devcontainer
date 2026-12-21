@@ -615,6 +615,33 @@ asserts only the other ten.
 **Finish:** Removing only the native CI suite from a disposable runner fails
 the selection regression. Restoring it passes the regression and `make test_source`.
 
+### RM-020
+
+**Title:** Run all pre-commit checks in CI alongside image tests
+
+**Kind:** feature
+
+**Status:** planned
+
+**Intent:** TODO: Run `pre-commit run --all-files` in CI in parallel with image
+testing, bringing CI closer to the `/update-devcontainer` validation gate.
+Require the pre-commit result for the overall CI and release gates.
+
+**Basis:** Owner request in conversation on 2026-12-21. The current
+[workflow](../../.github/workflows/image-build.yaml) runs the source suite and
+image tests independently, while [pre-commit configuration](../../.pre-commit-config.yaml)
+adds lint hooks to the source suite. The [remote update command](../../.opencode/commands/update-devcontainer.md)
+runs full validation, including all pre-commit checks.
+
+**Scope decision:** The owner is willing to omit separate smoke checks from CI.
+This does not assert that every Codespace smoke command runs in the runtime
+suite: the [Make targets](../../Makefile) include separate `gh --version` and
+asdf-default Bats checks that are not in the [base runtime suite](../../tests/runtime/test-base-runtime.bats).
+
+**Finish:** All configured pre-commit checks run against all files without
+inherited skips, alongside image tests; a failed check fails CI and prevents
+release. Preserve the existing source and native-image validation gates.
+
 ## Source map
 
 - `AGENTS.md` — testing policy
@@ -654,6 +681,9 @@ the selection regression. Restoring it passes the regression and `make test_sour
 - `tests/test_helper/image-docker.bash` — recording Docker executable for OpenCode and full-validation BATS
 - `tests/test-remote-update-support.bats` — exact remote sequence and failure propagation
 - `scripts/update-devcontainer.sh` — remote update orchestration under test
+- `.opencode/commands/update-devcontainer.md` — remote update and validation instructions
+- `.pre-commit-config.yaml` — configured source and lint hooks
+- `Makefile` — full validation and image smoke commands
 - `tests/test_opencode_helpers.py` — focused BATS wrapper argument and exit-status regression
 - `Dockerfile` — base tools, including developer-facing asdf yq, and image setup
 - `.devcontainer/post-start.sh` — startup sequence
