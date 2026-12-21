@@ -407,7 +407,11 @@ only; they do not establish real image behavior, hosted CI timing, or publicatio
 **Intent:** TODO: Move release and installed-file checks to one BATS helper shared
 by fixture and image suites. Leave startup verification working during the transition.
 
-**Basis:** [RM-001](#rm-001), 2026-12-18. The package can be inspected without starting a server.
+**Basis:** [RM-001](#rm-001), 2026-12-18. The package can be inspected without
+starting a server. The owner approved the
+[design](../superpowers/specs/2026-12-21-rm-010-runner-server-package-design.md)
+and [implementation plan](../superpowers/plans/2026-12-21-rm-010-runner-server-package.md)
+on 2026-12-21.
 
 **Finish:** x64 and arm64 fixtures pass; wrong version, duplicate project,
 wrong executable and missing runtime files fail before startup.
@@ -570,9 +574,9 @@ Coordinate with [RM-015](#rm-015) so the BATS replacement retains this check.
 owner's request for follow-up items. The [working agreement](#bats-first-refactoring-program)
 requires selection coverage for each registered suite. The
 [source runner](../../tests/run-source-tests.sh) includes the
-[native CI suite](../../tests/test-native-ci-support.bats) among ten suites,
+[native CI suite](../../tests/test-native-ci-support.bats) among eleven suites,
 but the [selection regression](../../tests/test_validation_contracts.py)
-asserts only the other nine.
+asserts only the other ten.
 
 **Finish:** Removing only the native CI suite from a disposable runner fails
 the selection regression. Restoring it passes the regression and `make test_source`.
@@ -596,6 +600,8 @@ the selection regression. Restoring it passes the regression and `make test_sour
 - `docs/superpowers/plans/2026-12-20-rm-008-image-docker-recorder.md` — offline probes, implementation, and delivery gate
 - `docs/superpowers/specs/2026-12-21-rm-009-full-make-validation-design.md` — approved full-graph coverage and retirement scope
 - `docs/superpowers/plans/2026-12-21-rm-009-full-make-validation.md` — replacement checks, mutation probes, and delivery gate
+- `docs/superpowers/specs/2026-12-21-rm-010-runner-server-package-design.md` — approved Runner.Server package gate and startup boundary
+- `docs/superpowers/plans/2026-12-21-rm-010-runner-server-package.md` — fixture, built-image, and integration verification
 - `CONTRIBUTING.md` — focused validation command
 - `tests/run-source-tests.sh` — current source selection and guards
 - `tests/test-devcontainer-support.bats` — live configuration and lock scenarios
@@ -603,7 +609,11 @@ the selection regression. Restoring it passes the regression and `make test_sour
 - `tests/test_validation_contracts.py` — source-suite selection
 - `tests/test-validation-hooks-support.bats` — disposable-repository commit protection
 - `tests/test-container-startup-support.bats` — startup stages and isolated checkout scenarios
-- `tests/runtime/test-base-runtime.bats` — built-base startup prerequisite, cache, and asdf tool checks
+- `tests/runtime/test-base-runtime.bats` — built-base prerequisite, tool, and Runner.Server checks
+- `tests/test-runner-server-support.bats` — offline Runner.Server package fixtures
+- `tests/test_helper/runner-server-package.bash` — shared Runner.Server package gate
+- `tests/test_helper/runner_server_runtime.py` — bounded Runner.Server startup probe
+- `tests/test_runner_server_runtime.py` — offline startup probe regressions
 - `tests/test-opencode-support.bats` — updater, Make, and ordered image verifier contracts
 - `tests/test-full-validation-support.bats` — full Make graph and source failure contract
 - `tests/test_helper/image-build.bash` — Docker fixture and jq comparison of complete argument traces

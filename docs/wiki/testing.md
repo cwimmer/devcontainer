@@ -18,9 +18,10 @@ YAML parser before hook installation. Run `bash scripts/ci/workflow-parser.sh
 check` for an offline check and replace `check` with `setup` to repair it.
 
 `make test_source` runs Ruff, all `tests/test_*.py` regressions, and the explicit
-ten source BATS suites. The dedicated devcontainer suite checks the config,
+eleven source BATS suites. The dedicated devcontainer suite checks the config,
 including the OpenCode v2 storage mount, and the feature lock with jq. Other
-checks include workflow contracts, native Updatecli manifests with local release
+checks cover Runner.Server package identity with x64 and arm64 fixtures,
+workflow contracts, native Updatecli manifests with local release
 fixtures, pin-only Make routing on success and failure, and mocked Docker
 orchestration. A Bash recorder logs every attempted OpenCode fixture call as a
 JSONL argument array and rejects unrecognized calls. The suite compares the
@@ -32,8 +33,8 @@ real version APIs.
 Unmocked Docker/curl/wget calls are denied and logged; even swallowed failures
 fail the outer runner.
 
-The runner selects all ten suites, but its selection regression names only
-nine. It would miss removal of `test-native-ci-support.bats` from the default
+The runner selects all eleven suites, but its selection regression names only
+ten. It would miss removal of `test-native-ci-support.bats` from the default
 run. See [RM-019](roadmap.md#rm-019).
 
 Routine checks do not install dependencies. Restart the container to repair
@@ -67,8 +68,11 @@ locally; CI reruns source validation alongside the image builds.
 
 `tests/runtime/test-base-runtime.bats` checks the startup prerequisites and
 seeded dependencies, exercises `file`, verifies the default asdf versions of
-Updatecli and yq, runs a basic YAML query, and checks Runner.Server release
-identity and bounded loopback HTTP startup.
+Updatecli and yq, and runs a basic YAML query. The Runner.Server case loads the
+same Bash/jq package gate used by the offline fixtures and applies it to the
+installed manifest, runtime files, and `PATH` apphost. Only then does it run the
+bounded loopback HTTP startup and shutdown probe; failure of either check fails
+the case and the image test runner.
 `tests/run-image-tests.sh` runs only that suite in a built base image without
 host Python dependency setup. Make retains base metadata/BATS/gh smoke checks,
 v1 `opencode --version`, and the v2 pin/runtime verifier.
@@ -132,8 +136,10 @@ summaries. Measure wall time separately from parallel step durations.
 - `tests/run-bats.sh` — focused source wrapper
 - `tests/run-image-tests.sh` — image-only BATS runner
 - `tests/runtime/test-base-runtime.bats` — installed startup prerequisites, seeded dependency check, and tool smoke checks
-- `tests/test_helper/runner_server_runtime.py` — Runner.Server release and bounded startup checks
-- `tests/test_runner_server_runtime.py` — offline runtime-helper regressions
+- `tests/test-runner-server-support.bats` — offline architecture, identity, metadata, and layout fixtures
+- `tests/test_helper/runner-server-package.bash` — shared Runner.Server package gate
+- `tests/test_helper/runner_server_runtime.py` — bounded Runner.Server startup and shutdown
+- `tests/test_runner_server_runtime.py` — offline regressions for the startup probe
 - `tests/requirements.txt` — Python dependency pins
 - `tests/test_helper/test_environment.py` — environment setup/check/cache
 - `.devcontainer/post-start.sh` — startup setup and hook installation
@@ -176,8 +182,8 @@ summaries. Measure wall time separately from parallel step durations.
 ## Confidence / gaps
 - Solid: source/unit/mock suite and lint hooks have run successfully; original
   test coverage was retained when runtime/Python-wrapper cases were relocated.
-- Inferred: warm source validation is suitable for routine commits; timing has
-  not been measured.
+- Verified: [RM-009](roadmap.md#rm-009) records warm local source timings for two
+  specific revisions; they do not establish hosted CI timing.
 - Solid: the linked hosted results apply to the cited commits only.
 - Uncertain: current registry manifests were not independently inspected.
   See [resolved questions](open-questions.md#recently-resolved)

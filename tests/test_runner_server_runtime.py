@@ -1,6 +1,5 @@
-"""Offline tests for Runner.Server package and startup verification."""
+"""Offline tests for Runner.Server startup verification."""
 
-import json
 import os
 import socket
 import subprocess
@@ -13,94 +12,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).parent / "test_helper"))
-from runner_server_runtime import main, smoke_server, verify_release
-
-
-class ReleaseTests(unittest.TestCase):
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
-        for name in (
-            "Runner.Server",
-            "Runner.Server.dll",
-            "Runner.Server.runtimeconfig.json",
-            "System.Private.CoreLib.dll",
-            "libcoreclr.so",
-            "libhostfxr.so",
-            "libhostpolicy.so",
-        ):
-            (self.root / name).write_text("{}")
-        (self.root / "Runner.Server").chmod(0o755)
-
-    def manifest(self, version="3.14.0", arch="x64"):
-        (self.root / "Runner.Server.deps.json").write_text(
-            json.dumps(
-                {
-                    "libraries": {f"Runner.Server/{version}": {"type": "project"}},
-                    "runtimeTarget": {"name": f".NETCoreApp,Version=v8.0/linux-{arch}"},
-                }
-            )
-        )
-
-    def test_manifest_accepts_both_architectures_and_changed_pins(self):
-        for version in ("3.14.0", "9.8.7"):
-            for arch in ("x64", "arm64"):
-                self.manifest(version, arch)
-                verify_release(self.root, version, arch)
-
-    def test_manifest_rejects_wrong_version_architecture_and_incomplete_layout(self):
-        self.manifest()
-        for version, arch in (("9.8.7", "x64"), ("3.14.0", "arm64")):
-            with self.assertRaises(ValueError):
-                verify_release(self.root, version, arch)
-        (self.root / "Runner.Server.deps.json").write_text("not json")
-        with self.assertRaises(ValueError):
-            verify_release(self.root, "3.14.0", "x64")
-        self.manifest()
-        (self.root / "Runner.Server.dll").unlink()
-        with self.assertRaises(ValueError):
-            verify_release(self.root, "3.14.0", "x64")
-
-    def test_manifest_rejects_missing_apphost(self):
-        (self.root / "Runner.Server").unlink()
-        with self.assertRaises(ValueError):
-            verify_release(self.root, "3.14.0", "x64")
-
-    def test_manifest_rejects_missing_self_contained_runtime(self):
-        self.manifest()
-        (self.root / "libhostpolicy.so").unlink()
-        with self.assertRaisesRegex(ValueError, "libhostpolicy"):
-            verify_release(self.root, "3.14.0", "x64")
-
-    def test_manifest_rejects_duplicate_nonproject_and_nonexecutable(self):
-        self.manifest()
-        path = self.root / "Runner.Server.deps.json"
-        data = json.loads(path.read_text())
-        data["libraries"]["Runner.Server/9.9.9"] = {"type": "project"}
-        path.write_text(json.dumps(data))
-        with self.assertRaises(ValueError):
-            verify_release(self.root, "3.14.0", "x64")
-        self.manifest()
-        data = json.loads(path.read_text())
-        data["libraries"]["Runner.Server/3.14.0"]["type"] = "package"
-        path.write_text(json.dumps(data))
-        with self.assertRaises(ValueError):
-            verify_release(self.root, "3.14.0", "x64")
-        self.manifest()
-        (self.root / "Runner.Server").chmod(0o644)
-        with self.assertRaises(ValueError):
-            verify_release(self.root, "3.14.0", "x64")
-
-    def test_cli_requires_path_to_installed_apphost(self):
-        with (
-            patch("sys.argv", ["helper", "3.14.0", "x64"]),
-            patch("runner_server_runtime.verify_release"),
-            patch("runner_server_runtime.shutil.which", return_value="/bin/false"),
-            patch("runner_server_runtime.smoke_server") as smoke,
-        ):
-            self.assertEqual(main(), 1)
-            smoke.assert_not_called()
+from runner_server_runtime import smoke_server
 
 
 class StartupTests(unittest.TestCase):

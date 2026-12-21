@@ -56,9 +56,11 @@ The image and version-management relationships are summarized in
 - `tests/run-bats.sh` — focused source-test wrapper
 - `tests/run-source-tests.sh` — offline host source/unit/mock gate
 - `tests/run-image-tests.sh` — built-base-image runtime BATS entry point
-- `tests/runtime/test-base-runtime.bats` — startup prerequisites, seeded dependencies, and installed-tool checks including the asdf yq smoke
-- `tests/test_helper/runner_server_runtime.py` — Runner.Server release identity and bounded startup checks
-- `tests/test_runner_server_runtime.py` — runtime-helper offline regressions
+- `tests/runtime/test-base-runtime.bats` — startup prerequisites, seeded dependencies, and installed-tool checks including yq and Runner.Server
+- `tests/test-runner-server-support.bats` — Runner.Server package fixtures
+- `tests/test_helper/runner-server-package.bash` — shared Runner.Server package verification
+- `tests/test_helper/runner_server_runtime.py` — bounded Runner.Server startup and shutdown
+- `tests/test_runner_server_runtime.py` — offline startup probe regressions
 - `tests/test_helper/test_environment.py` — pinned test setup and reusable cache
 - `tests/test-container-startup-support.bats` — disposable-checkout startup scenarios
 - `tests/test_validation_contracts.py` — source runner and Ruff pin contracts

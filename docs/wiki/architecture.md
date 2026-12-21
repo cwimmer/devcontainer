@@ -65,6 +65,9 @@ recording stubs, checking the source gate, shared base, both variants, and
 failure propagation.
 `make test_source` runs these source contracts and Python regressions without
 real image operations or live discovery. Runtime BATS checks live under `tests/runtime`.
+Runner.Server's source fixtures and built-base BATS case share a Bash/jq package
+gate. The image case checks the installed package before running the bounded
+startup probe, so a bad installation is rejected without launching the apphost.
 Pre-commit and an early CI step share the source gate. The Make routing tests
 guard aggregate and individual upgrades against side effects beyond pin editing.
 The remote driver stops on failure and runs `make test_all` even for unchanged
@@ -105,8 +108,10 @@ serialized release job checks provenance and promotes all three indexes.
 - `tests/test-container-startup-support.bats` — startup stages and checkout ownership checks
 - `tests/run-source-tests.sh` — source-only gate
 - `tests/run-image-tests.sh` — built-image BATS gate
-- `tests/runtime/test-base-runtime.bats` — built-image prerequisites, seeded dependencies, and tool checks
-- `tests/test_helper/runner_server_runtime.py` — release identity and bounded HTTP startup verification
+- `tests/runtime/test-base-runtime.bats` — built-image prerequisites, seeded dependencies, and package and startup checks
+- `tests/test-runner-server-support.bats` — offline fixtures for the shared package gate
+- `tests/test_helper/runner-server-package.bash` — installed manifest, runtime files, and apphost lookup
+- `tests/test_helper/runner_server_runtime.py` — bounded HTTP startup and shutdown verification
 - `scripts/update-devcontainer.sh` — complete remote update/validation sequence
 - `tests/test-remote-update-support.bats` — remote driver command order and stop-on-failure checks
 - `.pre-commit-config.yaml` — commit-time source/lint gate
