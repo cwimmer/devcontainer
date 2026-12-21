@@ -59,6 +59,7 @@ func TestProbeConnectionData(t *testing.T) {
 		ready, retry bool
 	}{
 		{"length", valid, true, false},
+		{"header_octets", "HTTP/1.1 200 OK \xff\r\nX-Label: \xe9\r\n\r\n" + connectionData, true, false},
 		{"chunked", fmt.Sprintf("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n%x\r\n%s\r\n0\r\n\r\n", len(connectionData), connectionData), true, false},
 		{"close", closeDelimited, true, false},
 		{"exact_limit", exact, true, false},
@@ -69,7 +70,9 @@ func TestProbeConnectionData(t *testing.T) {
 		{"interim", "HTTP/1.1 100 Continue\r\n\r\n" + valid, false, false},
 		{"unsupported_status", response("404 Not Found", ""), false, false},
 		{"bad_status", "HTTP/1.1 0200 OK\r\n\r\n" + connectionData, false, false},
+		{"bad_reason_octet", "HTTP/1.1 200 OK\x7f\r\n\r\n" + connectionData, false, false},
 		{"bad_header", "HTTP/1.1 200 OK\r\nContent-Length : 71\r\n\r\n" + connectionData, false, false},
+		{"bad_header_octet", "HTTP/1.1 200 OK\r\nX-Label: \x01\r\n\r\n" + connectionData, false, false},
 		{"duplicate_length", strings.Replace(valid, "\r\n\r\n", "\r\nContent-Length: 71\r\n\r\n", 1), false, false},
 		{"bad_length", "HTTP/1.1 200 OK\r\nContent-Length: garbage\r\n\r\n" + connectionData, false, false},
 		{"truncated", valid[:len(valid)-1], false, false},

@@ -21,8 +21,8 @@ import (
 const maxWireResponse = 1 << 20
 
 var (
-	statusLine = regexp.MustCompile(`^HTTP/1\.[01] [1-5][0-9]{2}(?: [\x09\x20-\x7e\x80-\xff]*)?$`)
-	headerLine = regexp.MustCompile("^([!#$%&'*+\\-.^_`|~0-9A-Za-z]+):([\\x09\\x20-\\x7e\\x80-\\xff]*)$")
+	statusLine = regexp.MustCompile(`^HTTP/1\.[01] [1-5][0-9]{2}(?: .*)?$`)
+	headerName = regexp.MustCompile("^[!#$%&'*+\\-.^_`|~0-9A-Za-z]+$")
 	digits     = regexp.MustCompile(`^[0-9]+$`)
 )
 
@@ -65,23 +65,23 @@ func probeConnectionData(parent context.Context, port int, requestTimeout time.D
 func checkConnectionData(wire []byte) (bool, error) {
 	headers, _, complete := bytes.Cut(wire, []byte("\r\n\r\n"))
 	lines := bytes.Split(headers, []byte("\r\n"))
-	if !complete || !statusLine.Match(lines[0]) {
+	if !complete || !statusLine.Match(lines[0]) || !validHTTPText(lines[0]) {
 		return false, errors.New("malformed HTTP status or incomplete headers")
 	}
 	hasLength, hasEncoding := false, false
 	for _, line := range lines[1:] {
-		fields := headerLine.FindSubmatch(line)
-		if fields == nil {
+		name, value, found := bytes.Cut(line, []byte(":"))
+		if !found || !headerName.Match(name) || !validHTTPText(value) {
 			return false, errors.New("malformed HTTP header")
 		}
-		switch strings.ToLower(string(fields[1])) {
+		switch strings.ToLower(string(name)) {
 		case "content-length":
-			if hasLength || !digits.Match(bytes.Trim(fields[2], " \t")) {
+			if hasLength || !digits.Match(bytes.Trim(value, " \t")) {
 				return false, errors.New("invalid or duplicate HTTP Content-Length")
 			}
 			hasLength = true
 		case "transfer-encoding":
-			if hasEncoding || !strings.EqualFold(strings.Trim(string(fields[2]), " \t"), "chunked") {
+			if hasEncoding || !strings.EqualFold(strings.Trim(string(value), " \t"), "chunked") {
 				return false, errors.New("invalid or duplicate HTTP Transfer-Encoding")
 			}
 			hasEncoding = true
@@ -132,4 +132,14 @@ func checkConnectionData(wire []byte) (bool, error) {
 		return false, errors.New("connection data requires nonempty instanceId and a serviceDefinitions array")
 	}
 	return false, nil
+}
+
+func validHTTPText(value []byte) bool {
+	// HTTP permits obs-text bytes without requiring a UTF-8 encoding.
+	for _, octet := range value {
+		if (octet < ' ' && octet != '\t') || octet == 0x7f {
+			return false
+		}
+	}
+	return true
 }
