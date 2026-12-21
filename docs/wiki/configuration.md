@@ -69,6 +69,8 @@ runs. The built-image fallback remains `/usr/local/share`. Pre-commit adds a
 filename-filtered source test hook alongside its existing lint hooks; see
 [testing](testing.md#source-and-commit-gate) for the `docs/` exception and
 deletion limitation.
+The Runner.Server source checks use an installed Go toolchain; the built-base
+case uses `/usr/bin/go`. Neither downloads a toolchain or modules.
 See the [contributor setup guide](../../CONTRIBUTING.md#development-setup-and-git-hooks)
 for the checkout workflow.
 
@@ -91,6 +93,8 @@ for the checkout workflow.
 - `.gitmodules` — Superpowers submodule source
 - `tests/test_helper/test_environment.py` — dependency cache configuration
 - `tests/test_helper/common.bash` — helper-library path configuration
+- `tests/test_helper/runner-server-go.bash` — offline Go environment for BATS
+- `tests/runtime/test-base-runtime.bats` — system Go selection for the image probe
 - `tests/requirements.txt` — Python test pins
 - `.pre-commit-config.yaml` — source/lint hook configuration
 

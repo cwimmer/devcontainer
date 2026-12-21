@@ -9,9 +9,13 @@ confidence: high
 
 ## BATS-first refactoring program
 
-**Next eligible project: [RM-011 — Bound Runner.Server startup and shutdown in Go](#rm-011).**
-It is planned and its prerequisite [RM-010](#rm-010) is delivered on local
-`main`. The image-build workstream is delivered on local `main`:
+**Next eligible project: [RM-014 — Provision pinned BATS dependencies independently](#rm-014).**
+It is planned and has no outstanding prerequisite. [RM-012](#rm-012) needs
+reconciliation with native CI's parallel source and build lanes, and
+[RM-013](#rm-013) depends on that reconciliation. The image runtime
+workstream is delivered: [RM-010](#rm-010) verifies package identity and
+[RM-011](#rm-011) verifies real readiness and shutdown.
+The image-build workstream is also delivered:
 [RM-009](#rm-009) now checks the complete Make graph in BATS using the
 [RM-008](#rm-008) recorder.
 [RM-004](#rm-004)–[RM-006](#rm-006) delivered the developer workflow checks.
@@ -25,9 +29,9 @@ RM-001 tracks the outcome; it is not a change request to implement in one go.
 | Retire migration | [Storage](#rm-002) → [Remove copy command](#rm-003) | Both delivered |
 | Developer workflow | [Hooks](#rm-004), [Startup](#rm-005), [Remote updates](#rm-006) | All delivered |
 | Image builds | [Command assertions](#rm-007) → [Docker stub](#rm-008) → [Full validation](#rm-009) | All delivered |
-| Image runtime | [Package identity](#rm-010) → [Server readiness](#rm-011) | RM-010 delivered; RM-011 eligible |
+| Image runtime | [Package identity](#rm-010) → [Server readiness](#rm-011) | Both delivered |
 | CI policy | [Source gate](#rm-012) → [Publication](#rm-013) | Reconcile with native CI before starting |
-| Setup | [BATS setup](#rm-014), [Runner behavior](#rm-015) | Independently |
+| Setup | [BATS setup](#rm-014), [Runner behavior](#rm-015) | Both independent; RM-014 next |
 | Cutover | [Switch runner](#rm-016) → [Remove image seed](#rm-017) → [Remove Ruff](#rm-018) | After replacement checks pass |
 
 **Working agreement:** one project per reviewable change. Plan just that
@@ -424,9 +428,9 @@ is used by the [source fixture suite](../../tests/test-runner-server-support.bat
 and the [base runtime suite](../../tests/runtime/test-base-runtime.bats).
 The [source runner](../../tests/run-source-tests.sh) and
 [selection regression](../../tests/test_validation_contracts.py) register it.
-The [Python probe](../../tests/test_helper/runner_server_runtime.py) and its
-[eight regressions](../../tests/test_runner_server_runtime.py) keep startup
-verification active. See the [contributor guide](../../CONTRIBUTING.md#source-testing)
+At that revision, the [Python probe](https://github.com/cwimmer/devcontainer/blob/a900d1c3e1fea1ba8fef65d408ae0b19da269537/tests/test_helper/runner_server_runtime.py)
+and its [eight regressions](https://github.com/cwimmer/devcontainer/blob/a900d1c3e1fea1ba8fef65d408ae0b19da269537/tests/test_runner_server_runtime.py)
+kept startup verification active. See the [contributor guide](../../CONTRIBUTING.md#source-testing)
 and [testing wiki](testing.md).
 
 Before retiring overlapping tests, disposable mutations caused the duplicate
@@ -456,16 +460,49 @@ or publication was verified for this change.
 
 **Kind:** feature
 
-**Status:** planned
+**Status:** delivered
 
-**Intent:** TODO: After [RM-010](#rm-010), replace the process probe with a
+**Intent:** After [RM-010](#rm-010), replace the process probe with a
 standard-library Go helper invoked by BATS. Build offline for the executing platform.
 
-**Basis:** [RM-001](#rm-001), 2026-12-18. Readiness, timeouts and child cleanup are coupled.
+**Basis:** [RM-001](#rm-001), 2026-12-18. Readiness, timeouts and child cleanup
+are coupled. The owner approved the
+[design](../superpowers/specs/2026-12-21-rm-011-runner-server-runtime-design.md)
+and [plan](../superpowers/plans/2026-12-21-rm-011-runner-server-runtime.md) on
+2026-12-21.
 
 **Finish:** Real connection data passes. Malformed or redirected responses,
 timeouts and abnormal exits fail with logs and no leaked process. BATS runs the
 focused Go regressions; no Python runtime verifier remains.
+
+**Delivery:** Verified from a clean archive of local `main`, GitHub's default
+branch, at `4498a0997a4f7179563bd5526f88ecf3e561d9ab` on 2026-12-21.
+The [source BATS suite](../../tests/test-runner-server-support.bats) uses the
+[offline Go wrapper](../../tests/test_helper/runner-server-go.bash) to run
+[wire](../../tests/test_helper/runner-server-http_test.go) and
+[lifecycle](../../tests/test_helper/runner-server-probe_test.go) regressions.
+The [base runtime suite](../../tests/runtime/test-base-runtime.bats) checks
+the package first, then builds the [HTTP check](../../tests/test_helper/runner-server-http.go)
+and [apphost supervisor](../../tests/test_helper/runner-server-probe.go)
+using the installed compiler. The Python probe and its eight tests were
+retired after the replacement was proven.
+
+Before retirement, accepting direct `SIGTERM` death in a disposable copy
+made the shutdown regression fail; restoring the zero-only rule passed.
+The review fix reproduced and corrected compiler-environment contamination
+and rejection of valid HTTP header octets. On the integrated revision, focused
+Runner.Server and OpenCode BATS passed 14/14 and 94/94. `make test_source`
+passed Ruff, 34 Python regressions, and 165 BATS cases.
+
+The fresh native `linux/arm64` build produced image
+`sha256:9a39e0847237eabf56fe89eff3a409c14d3e4ae8f8d5b117a5edf8080cd5a117`.
+With `--network none`, `bash /repo/tests/run-image-tests.sh` passed 8/8
+with the pinned Runner.Server 3.14.0, including valid connection data and
+normal zero exit after requested shutdown. The same runner exited 1 for an
+invalid package without launching it, and exited 1 with captured logs after
+a valid package's sentinel apphost exited 23. This is local source and ARM64
+image evidence. Native AMD64 execution, hosted CI and publication were not
+verified for RM-011.
 
 ### RM-012
 
@@ -663,6 +700,8 @@ release. Preserve the existing source and native-image validation gates.
 - `docs/superpowers/plans/2026-12-21-rm-009-full-make-validation.md` — replacement checks, mutation probes, and delivery gate
 - `docs/superpowers/specs/2026-12-21-rm-010-runner-server-package-design.md` — approved Runner.Server package gate and startup boundary
 - `docs/superpowers/plans/2026-12-21-rm-010-runner-server-package.md` — fixture, built-image, and integration verification
+- `docs/superpowers/specs/2026-12-21-rm-011-runner-server-runtime-design.md` — approved startup, retry and shutdown scope
+- `docs/superpowers/plans/2026-12-21-rm-011-runner-server-runtime.md` — source, image and integration verification
 - `CONTRIBUTING.md` — focused validation command
 - `tests/run-source-tests.sh` — current source selection and guards
 - `tests/test-devcontainer-support.bats` — live configuration and lock scenarios
@@ -671,10 +710,13 @@ release. Preserve the existing source and native-image validation gates.
 - `tests/test-validation-hooks-support.bats` — disposable-repository commit protection
 - `tests/test-container-startup-support.bats` — startup stages and isolated checkout scenarios
 - `tests/runtime/test-base-runtime.bats` — built-base prerequisite, tool, and Runner.Server checks
-- `tests/test-runner-server-support.bats` — offline Runner.Server package fixtures
+- `tests/test-runner-server-support.bats` — offline Runner.Server package and probe fixtures
 - `tests/test_helper/runner-server-package.bash` — shared Runner.Server package gate
-- `tests/test_helper/runner_server_runtime.py` — bounded Runner.Server startup probe
-- `tests/test_runner_server_runtime.py` — offline startup probe regressions
+- `tests/test_helper/runner-server-go.bash` — offline native Go commands for BATS
+- `tests/test_helper/runner-server-http.go` — bounded connection-data response validation
+- `tests/test_helper/runner-server-http_test.go` — offline wire response and deadline regressions
+- `tests/test_helper/runner-server-probe.go` — isolated apphost lifecycle
+- `tests/test_helper/runner-server-probe_test.go` — offline retries, early exits and shutdown regressions
 - `tests/test-opencode-support.bats` — updater, Make, and ordered image verifier contracts
 - `tests/test-full-validation-support.bats` — full Make graph and source failure contract
 - `tests/test_helper/image-build.bash` — Docker fixture and jq comparison of complete argument traces
@@ -694,5 +736,5 @@ release. Preserve the existing source and native-image validation gates.
 ## Confidence / gaps
 
 - Solid: the owner selected this direction on 2026-12-18.
-- Verified: RM-002 through RM-010 are delivered on local `main`; see their Delivery records.
+- Verified: RM-002 through RM-011 are delivered on local `main`; see their Delivery records.
 - Uncertain: remaining program implementation and image verification are pending.
