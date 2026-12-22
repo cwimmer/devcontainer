@@ -1,7 +1,7 @@
 ---
 title: Roadmap
 type: operations
-updated: 2026-12-21
+updated: 2026-12-22
 confidence: high
 ---
 
@@ -10,9 +10,9 @@ confidence: high
 ## BATS-first refactoring program
 
 **Next eligible project: [RM-014 — Provision pinned BATS dependencies independently](#rm-014).**
-It is planned and has no outstanding prerequisite. [RM-012](#rm-012) needs
-reconciliation with native CI's parallel source and build lanes, and
-[RM-013](#rm-013) depends on that reconciliation. The image runtime
+It is planned and has no outstanding prerequisite. The owner closed
+[RM-012](#rm-012) as superseded. [RM-013](#rm-013) still needs a review
+of existing publication checks to identify any remaining work. The image runtime
 workstream is delivered: [RM-010](#rm-010) verifies package identity and
 [RM-011](#rm-011) verifies real readiness and shutdown.
 The image-build workstream is also delivered:
@@ -30,7 +30,7 @@ RM-001 tracks the outcome; it is not a change request to implement in one go.
 | Developer workflow | [Hooks](#rm-004), [Startup](#rm-005), [Remote updates](#rm-006) | All delivered |
 | Image builds | [Command assertions](#rm-007) → [Docker stub](#rm-008) → [Full validation](#rm-009) | All delivered |
 | Image runtime | [Package identity](#rm-010) → [Server readiness](#rm-011) | Both delivered |
-| CI policy | [Source gate](#rm-012) → [Publication](#rm-013) | Reconcile with native CI before starting |
+| CI policy | [Source gate](#rm-012), [Publication](#rm-013) | Source gate superseded; review publication coverage |
 | Setup | [BATS setup](#rm-014), [Runner behavior](#rm-015) | Both independent; RM-014 next |
 | Cutover | [Switch runner](#rm-016) → [Remove image seed](#rm-017) → [Remove Ruff](#rm-018) | After replacement checks pass |
 
@@ -510,9 +510,9 @@ verified for RM-011.
 
 **Kind:** feature
 
-**Status:** planned
+**Status:** rejected
 
-**Intent:** TODO: Parse workflow YAML once with a focused Go checker called by
+**Intent:** Parse workflow YAML once with a focused Go checker called by
 BATS. Provision pinned dependencies during setup, including CI. Move only the source gate first.
 
 **Basis:** [RM-001](#rm-001), 2026-12-18. Generic linting cannot enforce repository step ordering.
@@ -520,12 +520,11 @@ BATS. Provision pinned dependencies during setup, including CI. Move only the so
 **Finish:** Missing, bypassed or reordered checkout, setup or source checks fail.
 Formatting changes pass. Warm validation requires no network or toolchain downloads.
 
-**Current baseline:** Native CI starts source validation and image builds
-independently; release requires source success. The
-[workflow](../../.github/workflows/image-build.yaml) and
+**Closure:** On 2026-12-22, the owner canceled this planned project as
+superseded by the [native CI design](../superpowers/specs/2026-12-20-native-image-ci-design.md).
+Source validation and image builds start independently; release requires
+source success. The [workflow](../../.github/workflows/image-build.yaml) and
 [native CI suite](../../tests/test-native-ci-support.bats) enforce those gates.
-Reconcile the sequencing in this planned entry with that later design before
-starting the project.
 
 ### RM-013
 
@@ -535,8 +534,9 @@ starting the project.
 
 **Status:** planned
 
-**Intent:** TODO: Extend [RM-012](#rm-012) to cover image tags, platforms,
-verification and publication. Remove the Python workflow checker and redundant parser tests.
+**Intent:** TODO: Check image tags, platforms, verification and publication.
+The original plan was to extend [RM-012](#rm-012) and remove the Python
+workflow checker and redundant parser tests.
 
 **Basis:** [RM-001](#rm-001), 2026-12-18. Protect publication decisions independently of YAML spelling.
 
@@ -588,7 +588,7 @@ isolates Make overrides and detects unmocked Docker, curl or wget even when erro
 
 **Status:** planned
 
-**Intent:** TODO: After RM-002–RM-015, switch Make, post-start and the source
+**Intent:** TODO: After RM-002–RM-011 and RM-013–RM-015, switch Make, post-start and the source
 runner to the tested shell setup. Retire unittest discovery, the Ruff pin tests
 and the remaining Python environment tests. Leave the existing image seed intact.
 
@@ -683,6 +683,7 @@ release. Preserve the existing source and native-image validation gates.
 
 - `AGENTS.md` — testing policy
 - `docs/superpowers/specs/2026-12-18-bats-first-design.md` — scope and test decisions
+- `docs/superpowers/specs/2026-12-20-native-image-ci-design.md` — parallel validation and release requirements
 - `docs/superpowers/plans/2026-12-19-rm-002-devcontainer-contract.md` — approved RM-002 implementation and verification steps
 - `docs/superpowers/specs/2026-12-19-rm-003-retire-opencode-copy-design.md` — approved retirement scope and test dispositions
 - `docs/superpowers/plans/2026-12-19-rm-003-retire-opencode-copy.md` — cleanup and verification steps
@@ -736,5 +737,6 @@ release. Preserve the existing source and native-image validation gates.
 ## Confidence / gaps
 
 - Solid: the owner selected this direction on 2026-12-18.
+- Owner decision: RM-012 closed as superseded on 2026-12-22, without a delivery claim.
 - Verified: RM-002 through RM-011 are delivered on local `main`; see their Delivery records.
 - Uncertain: remaining program implementation and image verification are pending.
