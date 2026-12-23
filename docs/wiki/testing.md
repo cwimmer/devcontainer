@@ -17,8 +17,8 @@ configured Git hooks and their environments. It also sets up the host-only
 YAML parser before hook installation. Run `bash scripts/ci/workflow-parser.sh
 check` for an offline check and replace `check` with `setup` to repair it.
 
-`make test_source` runs Ruff, all `tests/test_*.py` regressions, and the explicit
-eleven source BATS suites. The dedicated devcontainer suite checks the config,
+`make test_source` runs Ruff, all `tests/test_*.py` regressions, and twelve
+explicit source BATS suites. The dedicated devcontainer suite checks the config,
 including the OpenCode v2 storage mount, and the feature lock with jq. Other
 checks cover Runner.Server package identity with x64 and arm64 fixtures and
 its Go probe with local HTTP and child-process fixtures,
@@ -34,9 +34,14 @@ real version APIs.
 Unmocked Docker/curl/wget calls are denied and logged; even swallowed failures
 fail the outer runner.
 
-The runner selects all eleven suites, but its selection regression names only
-ten. It would miss removal of `test-native-ci-support.bats` from the default
-run. See [RM-019](roadmap.md#rm-019).
+The source runner suite exercises the real runner with recording shell stubs.
+It compares default selection with the source files on disk, including native
+CI, and checks invalid selections, stage failures, inherited Make controls and
+swallowed external denials. The existing BATS support suite separately requests
+the runner suite through the real focused wrapper, checking argument order and
+status propagation. Its check still runs if default selection omits the runner
+suite. Both use a restricted tool path to prevent recursion and real external
+calls in the disposable checkout.
 
 Routine checks do not install dependencies. Restart the container to repair
 missing/stale caches. The cache parent defaults to
@@ -164,7 +169,7 @@ summaries. Measure wall time separately from parallel step durations.
 - `tests/test_helper/common.bash` — portable helper resolution
 - `tests/test_helper/deny-external.sh` — fail-closed external command guard
 - `scripts/bats-tools.sh` — standalone BATS setup and offline verification
-- `tests/test-bats-support.bats` — BATS wiring, documentation, Make availability and standalone setup contracts
+- `tests/test-bats-support.bats` — BATS wiring, standalone setup and independent focused runner selection
 - `tests/test_helper/bats-tools.bash` — isolated local Git, image seed and nested BATS fixtures
 - `tests/test-gh-support.bats` — gh installation, documentation and Make availability contracts
 - `tests/test-file-support.bats` — README contract only
@@ -177,8 +182,9 @@ summaries. Measure wall time separately from parallel step durations.
 - `updatecli.d/yq.yaml` — manifest exercised with local release fixtures for v4 selection and pin-only updates
 - `tests/test-devcontainer-support.bats` — standalone configuration and lock scenarios
 - `tests/test_helper/devcontainer-contract.jq` — configuration and lock expectations
-- `tests/test_opencode_helpers.py` — focused runner argument and status regression
-- `tests/test_validation_contracts.py` — source runner and Ruff pin contracts
+- `tests/test-source-runner-support.bats` — offline source selection, failure, Make and external guard scenarios
+- `tests/test_helper/source-runner.bash` — disposable runner checkout and recording shell stubs
+- `tests/test_validation_contracts.py` — Ruff pin contracts
 - `tests/test_validation_environment.py` — cache, setup, and helper regressions
 - `tests/test-validation-hooks-support.bats` — disposable-repository commit isolation and Make arguments
 - `tests/test-native-ci-support.bats` — native CI and release behavior
@@ -197,8 +203,8 @@ summaries. Measure wall time separately from parallel step durations.
 - `Dockerfile` — dependency pins and known amd64-only doctl archive
 
 ## Confidence / gaps
-- Solid: source/unit/mock suite and lint hooks have run successfully; original
-  test coverage was retained when runtime/Python-wrapper cases were relocated.
+- Solid: source/unit/mock suites and lint hooks have run successfully; per-change
+  verification is recorded in the [roadmap](roadmap.md#entries).
 - Verified: [RM-009](roadmap.md#rm-009) records warm local source timings for two
   specific revisions; they do not establish hosted CI timing.
 - Solid: the linked hosted results apply to the cited commits only.

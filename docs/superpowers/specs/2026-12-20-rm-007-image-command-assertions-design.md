@@ -136,9 +136,9 @@ designing or starting that project.
   records original argument vectors before simulating outcomes. The
   [OpenCode suite](../../../tests/test-opencode-support.bats) has separate
   build projection and verifier-order checks; the
-  [helper tests](../../../tests/test_opencode_helpers.py) also call the stub
+  [helper tests at `9da8be3`](https://github.com/cwimmer/devcontainer/blob/9da8be3f85ee30b7fc18f27348a5232e7c05fe88/tests/test_opencode_helpers.py) also call the stub
   directly. The [source runner](../../../tests/run-source-tests.sh) and
-  [selection contract](../../../tests/test_validation_contracts.py) include the
+  [selection contract at `9da8be3`](https://github.com/cwimmer/devcontainer/blob/9da8be3f85ee30b7fc18f27348a5232e7c05fe88/tests/test_validation_contracts.py) include the
   OpenCode suite. At baseline `9da8be3`, it passed all 96 BATS cases and both
   Ruff checks.
 - **Inferred:** Complete ordered traces can replace projections and separate

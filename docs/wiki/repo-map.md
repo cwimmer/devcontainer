@@ -67,12 +67,12 @@ The image and version-management relationships are summarized in
 - `tests/test_helper/runner-server-probe_test.go` — offline lifecycle scenarios with real subprocesses
 - `tests/test_helper/test_environment.py` — pinned test setup and reusable cache
 - `tests/test-container-startup-support.bats` — disposable-checkout startup scenarios
-- `tests/test_validation_contracts.py` — source runner and Ruff pin contracts
+- `tests/test_validation_contracts.py` — Ruff pin contracts
 - `tests/test_validation_environment.py` — dependency setup/cache regressions
 - `tests/test-validation-hooks-support.bats` — staged-change and commit-gate scenarios using real Git and pre-commit
 - `scripts/update-devcontainer.sh` — deterministic remote update-and-test driver
 - `tests/test-remote-update-support.bats` — offline remote sequence and failure propagation
-- `tests/test-bats-support.bats` — BATS wiring and standalone setup checks
+- `tests/test-bats-support.bats` — BATS wiring, standalone setup and independent focused runner selection
 - `tests/test_helper/bats-tools.bash` — isolated BATS provisioning fixtures
 - `tests/test-gh-support.bats` — GitHub CLI installation checks
 - `tests/test-file-support.bats` — file-command README contract
@@ -80,7 +80,8 @@ The image and version-management relationships are summarized in
 - `tests/test-full-validation-support.bats` — full Make dependency and failure checks in an isolated checkout
 - `tests/test-devcontainer-support.bats` — dedicated devcontainer configuration and lock suite
 - `tests/test_helper/devcontainer-contract.jq` — v2 configuration and lock contract
-- `tests/test_opencode_helpers.py` — Python helper regressions
+- `tests/test-source-runner-support.bats` — source selection, stage failures, and offline runner boundaries
+- `tests/test_helper/source-runner.bash` — shared disposable runner fixture
 - `tests/test_helper/common.bash` — shared repository-root setup
 - `tests/test_helper/github-latest-updatecli.bash` — native GitHub release fixtures and CLI/fallback sentinels
 - `tests/test_helper/aggregate-updatecli.bash` — sequential aggregate upgrade fixtures

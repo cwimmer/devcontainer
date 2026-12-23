@@ -64,8 +64,9 @@ Startup provisions the CI workflow parser, kislyuk/yq 3.4.3, separately from
 the image's developer-facing yq in the host cache under
 `devcontainer-workflow-parser`. The parser is not an image seed dependency.
 
-`DEVCONTAINER_BATS_LIB_PATH` selects portable BATS helper libraries for source
-runs. The built-image fallback remains `/usr/local/share`. Standalone BATS
+`DEVCONTAINER_BATS_LIB_PATH` selects helper libraries when invoking BATS
+directly. The source runner sets it from the verified shared environment.
+The built-image fallback remains `/usr/local/share`. Standalone BATS
 setup uses a separate cache under
 `${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-bats`; a nonempty
 `DEVCONTAINER_BATS_CACHE` must be an absolute path outside the checkout. Only
@@ -100,6 +101,7 @@ for the checkout workflow.
 - `tests/test_helper/test_environment.py` — dependency cache configuration
 - `scripts/bats-tools.sh` — standalone BATS pin and cache configuration
 - `tests/test_helper/common.bash` — helper-library path configuration
+- `tests/run-source-tests.sh` — selects the verified environment's BATS libraries
 - `tests/test_helper/runner-server-go.bash` — offline Go environment for BATS
 - `tests/runtime/test-base-runtime.bats` — system Go selection for the image probe
 - `tests/requirements.txt` — Python test pins

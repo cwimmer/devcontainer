@@ -74,6 +74,7 @@ bash tests/run-bats.sh tests/test-remote-update-support.bats
 bash tests/run-bats.sh tests/test-full-validation-support.bats
 bash tests/run-bats.sh tests/test-runner-server-support.bats
 bash tests/run-bats.sh tests/test-native-ci-support.bats
+bash tests/run-bats.sh tests/test-bats-support.bats tests/test-source-runner-support.bats
 ```
 
 `run-bats.sh` accepts explicit source-suite filenames, not runtime files or
@@ -106,6 +107,11 @@ disposable processes and loopback HTTP. It does not download modules or a
 toolchain.
 
 Source BATS files are explicitly selected from `tests/test-*-support.bats`;
+the source runner suite compares the default selection against that inventory
+and checks failures, Make isolation, and blocked external commands in a
+disposable checkout. The existing BATS support suite independently checks
+that the focused wrapper can select the source runner suite and forwards
+paths and exit statuses unchanged.
 Python regression discovery covers `tests/test_*.py`. Image-only checks live in
 `tests/runtime/` and existing Make/verifier smoke commands. Source validation
 denies unmocked Docker/curl/wget calls, including failures swallowed by a test.

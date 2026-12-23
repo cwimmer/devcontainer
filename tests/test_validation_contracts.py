@@ -1,10 +1,6 @@
 """Behavioral contracts for source validation."""
 
-import os
 import re
-import shutil
-import subprocess
-import tempfile
 import unittest
 from collections.abc import Hashable
 from pathlib import Path
@@ -207,112 +203,6 @@ class RuffPinContractTests(unittest.TestCase):
                 (ROOT / "tests/requirements.txt").read_text(),
             )
         )
-
-
-class SourceRunnerTests(unittest.TestCase):
-    def run_fixture(self, arguments=(), failure="", escape="", makeflags=""):
-        self.assertTrue((ROOT / "tests/run-source-tests.sh").exists())
-        with tempfile.TemporaryDirectory(prefix="source runner ") as directory:
-            root = Path(directory)
-            tests = root / "tests"
-            (tests / "test_helper").mkdir(parents=True)
-            for name in ("run-source-tests.sh", "run-bats.sh"):
-                shutil.copy(ROOT / "tests" / name, tests)
-            shutil.copy(
-                ROOT / "tests/test_helper/deny-external.sh", tests / "test_helper"
-            )
-            environment = root / "cached environment"
-            (environment / "venv/bin").mkdir(parents=True)
-            (environment / "bats/bin").mkdir(parents=True)
-            (tests / "test_helper/test_environment.py").write_text(
-                f"print({str(environment)!r})\n"
-            )
-            python = environment / "venv/bin/python"
-            python.write_text(
-                '#!/bin/sh\nstage="$3"\n'
-                '[ "$2" = unittest ] && stage=unittest\n'
-                'echo "$stage" >> "$EVENT_LOG"\n'
-                '[ "$FAIL_STAGE" != "$stage" ] || exit 42\n'
-            )
-            python.chmod(0o755)
-            bats = environment / "bats/bin/bats"
-            bats.write_text(
-                '#!/bin/sh\necho bats >> "$EVENT_LOG"\nprintf "%s\\n" "$@"\n'
-                'if [ -n "$MAKEFLAGS" ]; then echo inherited MAKEFLAGS >&2; exit 44; fi\n'
-                'if [ -n "$ESCAPE_COMMAND" ]; then "$ESCAPE_COMMAND" ignored || :; fi\n'
-                '[ "$FAIL_STAGE" != bats ] || exit 42\n'
-            )
-            bats.chmod(0o755)
-            result = subprocess.run(
-                ["bash", str(tests / "run-source-tests.sh"), *arguments],
-                check=False,
-                cwd=directory,
-                capture_output=True,
-                text=True,
-                env={
-                    **os.environ,
-                    "EVENT_LOG": str(root / "events"),
-                    "FAIL_STAGE": failure,
-                    "ESCAPE_COMMAND": escape,
-                    "MAKEFLAGS": makeflags,
-                },
-            )
-            events = (
-                (root / "events").read_text().splitlines()
-                if (root / "events").exists()
-                else []
-            )
-            return result, events
-
-    def test_source_pipeline_runs_lint_units_and_explicit_source_suites(self):
-        result, events = self.run_fixture()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(events, ["check", "format", "unittest", "bats"])
-        for name in (
-            "bats",
-            "gh",
-            "opencode",
-            "file",
-            "devcontainer",
-            "validation-hooks",
-            "container-startup",
-            "remote-update",
-            "full-validation",
-            "runner-server",
-        ):
-            self.assertIn(f"test-{name}-support.bats", result.stdout)
-        self.assertNotIn("runtime/", result.stdout)
-
-    def test_each_stage_failure_propagates_and_stops_later_stages(self):
-        stages = ["check", "format", "unittest", "bats"]
-        for stage in stages:
-            with self.subTest(stage=stage):
-                result, events = self.run_fixture(failure=stage)
-                self.assertEqual(result.returncode, 42, result.stderr)
-                self.assertEqual(events, stages[: stages.index(stage) + 1])
-
-    def test_unmocked_external_commands_fail_even_when_swallowed(self):
-        for command in ("docker", "curl", "wget"):
-            with self.subTest(command=command):
-                result, _ = self.run_fixture(escape=command)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn("unmocked external command", result.stderr)
-
-    def test_source_runner_does_not_pass_outer_make_overrides_to_tests(self):
-        result, _ = self.run_fixture(makeflags=" -- CONTAINER_NAME=poison")
-        self.assertEqual(result.returncode, 0, result.stderr)
-
-    def test_focused_mode_rejects_empty_unknown_and_runtime_suites(self):
-        for args in (
-            ("--bats",),
-            ("--bats", "unknown.bats"),
-            ("--bats", "tests/runtime/test-base-runtime.bats"),
-            ("--bogus",),
-        ):
-            with self.subTest(arguments=args):
-                result, events = self.run_fixture(args)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertEqual(events, [])
 
 
 if __name__ == "__main__":

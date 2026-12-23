@@ -92,11 +92,11 @@ run independently; [RM-003](#rm-003) subsequently retired it.
 [BATS suite](../../tests/test-devcontainer-support.bats) and
 [jq contract](../../tests/test_helper/devcontainer-contract.jq) validate the real
 files and reject the specified regressions, malformed JSON, and invalid UTF-8.
-The [source runner](../../tests/run-source-tests.sh) and its
-[selection tests](../../tests/test_validation_contracts.py) include the suite.
+At that revision, the source runner and its
+[selection tests](https://github.com/cwimmer/devcontainer/blob/8e6b7e11d8211f162d6769bc5863ab683cb5e5f7/tests/test_validation_contracts.py) included the suite.
 Config-only checks were removed from the [OpenCode suite](../../tests/test-opencode-support.bats),
-[Python contracts](../../tests/test_validation_contracts.py), and
-[mixed helper tests](../../tests/test_opencode_helpers.py). At `8e6b7e1`,
+[Python contracts](https://github.com/cwimmer/devcontainer/blob/8e6b7e11d8211f162d6769bc5863ab683cb5e5f7/tests/test_validation_contracts.py), and
+[mixed helper tests](https://github.com/cwimmer/devcontainer/blob/8e6b7e11d8211f162d6769bc5863ab683cb5e5f7/tests/test_opencode_helpers.py). At `8e6b7e1`,
 `tests/test_helper/data_copy_assertions.py` checked only copy calls (see the
 [historical implementation step](../superpowers/plans/2026-12-19-rm-002-devcontainer-contract.md#task-2-remove-the-overlap-and-verify-the-source-boundary)).
 See the [contributor guide](../../CONTRIBUTING.md#source-testing),
@@ -166,8 +166,8 @@ missing tools block the commit. No write reaches the developer's repository.
 **Delivery:** Verified on local `main` on 2026-12-19 at `45c7995`, including
 implementation commit `1c68ef4`. The [BATS suite](../../tests/test-validation-hooks-support.bats)
 replaces `tests/test_validation_hooks.py`. The [source runner](../../tests/run-source-tests.sh)
-and [selection tests](../../tests/test_validation_contracts.py) include the new
-suite. See the [contributor guide](../../CONTRIBUTING.md#source-testing),
+and [selection tests](https://github.com/cwimmer/devcontainer/blob/45c7995814289b241f78922f008d82fe05e889ea/tests/test_validation_contracts.py) included the new
+suite at that revision. See the [contributor guide](../../CONTRIBUTING.md#source-testing),
 [testing](testing.md), [repo map](repo-map.md), and [architecture](architecture.md).
 
 Before removing the Python suite, all four replacement scenarios passed with the
@@ -202,7 +202,7 @@ cannot install into parent or inherited repositories.
 (implementation commits `ca0c9a2`, `91dc70b`, and `2457219`). The
 [startup BATS suite](../../tests/test-container-startup-support.bats) replaced
 `tests/test_container_setup.py`. The [source runner](../../tests/run-source-tests.sh)
-and [selection test](../../tests/test_validation_contracts.py) register it. The
+and [selection test](https://github.com/cwimmer/devcontainer/blob/b3d68289a17f4c6d5696666d2c172a61fbf14686/tests/test_validation_contracts.py) registered it at that revision. The
 [base runtime suite](../../tests/runtime/test-base-runtime.bats) now runs the
 existing startup prerequisites command. See the [contributor guide](../../CONTRIBUTING.md#source-testing),
 [design](../superpowers/specs/2026-12-19-rm-005-container-startup-design.md), and
@@ -248,7 +248,7 @@ Make routing commit `42c4801`. The [OpenCode suite](../../tests/test-opencode-su
 guards aggregate and all eighteen individual upgrade routes on success and
 failure; native Updatecli checks still verify pin edits. The
 [remote-update BATS suite](../../tests/test-remote-update-support.bats) replaced
-`RemoteUpdateTests` in the [Python contracts](../../tests/test_validation_contracts.py).
+`RemoteUpdateTests` in `tests/test_validation_contracts.py`.
 The new suite checks the unchanged path and all seven failure points, including
 the exact arguments, checkout root, and propagated exit status. Both the
 [source runner](../../tests/run-source-tests.sh) and the Python selection check
@@ -292,7 +292,7 @@ failure are detected. Builder fallback and cleanup still work; spaced arguments 
 [Bash/jq comparator](../../tests/test_helper/image-build.bash) compare complete
 Docker argument traces for the six Make targets and standalone verifier. The
 Python analyzer was removed, and its replaced cases were retired from the
-[Python helper tests](../../tests/test_opencode_helpers.py). The
+[Python helper tests](https://github.com/cwimmer/devcontainer/blob/eaac5acab5828f7863f157a23e81dbcca932fa04/tests/test_opencode_helpers.py). The
 [Python Docker stub](https://github.com/cwimmer/devcontainer/blob/eaac5acab5828f7863f157a23e81dbcca932fa04/tests/test_helper/image-docker.py)
 and its full-validation consumers were unchanged by RM-007.
 See the [contributor guide](../../CONTRIBUTING.md#source-testing) and
@@ -380,7 +380,7 @@ real Make with [shared expectations and fixture setup](../../tests/test_helper/i
 and the [Bash Docker recorder](../../tests/test_helper/image-docker.bash).
 The [OpenCode suite](../../tests/test-opencode-support.bats) retains standalone
 coverage. The [source runner](../../tests/run-source-tests.sh) and its
-[selection regression](../../tests/test_validation_contracts.py) include the
+[selection regression](https://github.com/cwimmer/devcontainer/blob/1519d7b7df04ed4b7bf4d1e8220757e767dc10da/tests/test_validation_contracts.py) included the
 new suite. The same Python test file lost the two replaced full-validation
 classes, and the old Python Docker stub was deleted.
 
@@ -427,7 +427,7 @@ branch, on 2026-12-21 at merge commit `a900d1c3e1fea1ba8fef65d408ae0b19da269537`
 is used by the [source fixture suite](../../tests/test-runner-server-support.bats)
 and the [base runtime suite](../../tests/runtime/test-base-runtime.bats).
 The [source runner](../../tests/run-source-tests.sh) and
-[selection regression](../../tests/test_validation_contracts.py) register it.
+[selection regression](https://github.com/cwimmer/devcontainer/blob/a900d1c3e1fea1ba8fef65d408ae0b19da269537/tests/test_validation_contracts.py) registered it at that revision.
 At that revision, the [Python probe](https://github.com/cwimmer/devcontainer/blob/a900d1c3e1fea1ba8fef65d408ae0b19da269537/tests/test_helper/runner_server_runtime.py)
 and its [eight regressions](https://github.com/cwimmer/devcontainer/blob/a900d1c3e1fea1ba8fef65d408ae0b19da269537/tests/test_runner_server_runtime.py)
 kept startup verification active. See the [contributor guide](../../CONTRIBUTING.md#source-testing)
@@ -597,7 +597,11 @@ and the affected wiki pages document usage, recovery, and source ownership.
 **Intent:** TODO: Replace the Python wrapper and runner fixtures with shell stubs
 in a disposable checkout. Keep the real runner and prevent recursive test execution.
 
-**Basis:** [RM-001](#rm-001), 2026-12-18. Guard the offline boundary before switching runners.
+**Basis:** [RM-001](#rm-001), 2026-12-18. Guard the offline boundary before
+switching runners. The owner approved the
+[design](../superpowers/specs/2026-12-23-rm-015-source-runner-design.md) and
+[implementation plan](../superpowers/plans/2026-12-23-rm-015-source-runner.md)
+on 2026-12-23.
 
 **Finish:** Focused selection preserves arguments and status, rejects runtime suites,
 isolates Make overrides and detects unmocked Docker, curl or wget even when errors are swallowed.
@@ -666,10 +670,11 @@ Coordinate with [RM-015](#rm-015) so the BATS replacement retains this check.
 **Basis:** Agent-proposed during the 2026-12-20 wiki audit, recorded at the
 owner's request for follow-up items. The [working agreement](#bats-first-refactoring-program)
 requires selection coverage for each registered suite. The
-[source runner](../../tests/run-source-tests.sh) includes the
-[native CI suite](../../tests/test-native-ci-support.bats) among eleven suites,
-but the [selection regression](../../tests/test_validation_contracts.py)
-asserts only the other ten.
+[source runner](https://github.com/cwimmer/devcontainer/blob/2019ffe587f98ecddd2caeaaa6df8544fd974c7b/tests/run-source-tests.sh)
+included the [native CI suite](../../tests/test-native-ci-support.bats)
+among eleven suites, but the
+[Python selection regression](https://github.com/cwimmer/devcontainer/blob/2019ffe587f98ecddd2caeaaa6df8544fd974c7b/tests/test_validation_contracts.py)
+asserted only the other ten. See [RM-015](#rm-015) for the replacement coverage.
 
 **Finish:** Removing only the native CI suite from a disposable runner fails
 the selection regression. Restoring it passes the regression and `make test_source`.
@@ -727,14 +732,15 @@ release. Preserve the existing source and native-image validation gates.
 - `docs/superpowers/plans/2026-12-21-rm-011-runner-server-runtime.md` — source, image and integration verification
 - `docs/superpowers/specs/2026-12-22-rm-014-bats-tools-design.md` — approved standalone BATS setup contract
 - `docs/superpowers/plans/2026-12-22-rm-014-bats-tools.md` — standalone BATS implementation and verification
+- `docs/superpowers/specs/2026-12-23-rm-015-source-runner-design.md` — approved runner regression scope
+- `docs/superpowers/plans/2026-12-23-rm-015-source-runner.md` — fixture migration and verification steps
 - `scripts/bats-tools.sh` — standalone command
-- `tests/test-bats-support.bats` — standalone setup and cache regressions
+- `tests/test-bats-support.bats` — standalone setup and independent focused runner selection
 - `tests/test_helper/bats-tools.bash` — disposable toolchain and Git fixtures
 - `CONTRIBUTING.md` — focused validation command
 - `tests/run-source-tests.sh` — current source selection and guards
 - `tests/test-devcontainer-support.bats` — live configuration and lock scenarios
 - `tests/test_helper/devcontainer-contract.jq` — live configuration and lock expectations
-- `tests/test_validation_contracts.py` — source-suite selection
 - `tests/test-validation-hooks-support.bats` — disposable-repository commit protection
 - `tests/test-container-startup-support.bats` — startup stages and isolated checkout scenarios
 - `tests/runtime/test-base-runtime.bats` — built-base prerequisite, tool, and Runner.Server checks
@@ -754,7 +760,8 @@ release. Preserve the existing source and native-image validation gates.
 - `.opencode/commands/update-devcontainer.md` — remote update and validation instructions
 - `.pre-commit-config.yaml` — configured source and lint hooks
 - `Makefile` — full validation and image smoke commands
-- `tests/test_opencode_helpers.py` — focused BATS wrapper argument and exit-status regression
+- `tests/test-source-runner-support.bats` — source inventory and runner boundary scenarios
+- `tests/test_helper/source-runner.bash` — shared runner fixture
 - `Dockerfile` — base tools, including developer-facing asdf yq, and image setup
 - `.devcontainer/post-start.sh` — startup sequence
 - `.github/workflows/image-build.yaml` — validation and publication order
