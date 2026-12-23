@@ -43,9 +43,11 @@ environment; it does not remove Python from the image or startup checks.
   seed; it does not provision a test venv. The replacement of the test
   dependency stage is through Make, so it needs no second setup path.
 - `tests/run-source-tests.sh` validates selection first, then obtains the
-  verified cache path from `bash scripts/bats-tools.sh check`. Run the pinned
-  BATS executable and expose its directory and the verified libraries to
-  child tests through `PATH`, `BATS_LIB_PATH` and `DEVCONTAINER_BATS_LIB_PATH`.
+  verified cache path from `bash scripts/bats-tools.sh check`. Invoke the
+  checked `bats/bin/bats` by absolute path, prepend its directory to `PATH`,
+  and set both `BATS_LIB_PATH` and `DEVCONTAINER_BATS_LIB_PATH` to the checked
+  cache directory. Source suites must load the verified helpers even if
+  libraries are also installed under `/usr/local/share`.
   An absent or stale cache fails before running suites and points to explicit
   setup; the contributor guide gives `make setup_tests` as the repository
   recovery command. Keep the cache check free of Git fetches and cache writes;
@@ -71,7 +73,7 @@ new suite or Go helper is expected.
 
 | Current `test_validation_environment.py` cases | Failure prevented and disposition |
 | --- | --- |
-| `test_python_floor_accepts_310_and_rejects_39`, `test_old_python_rejected_before_setup_side_effects`, `test_interpreter_and_platform_identity_affect_fingerprint` | The old test setup accepted an unsupported interpreter, did work before rejecting it, or reused another interpreter's environment. Source provisioning no longer selects or runs a Python interpreter. The separate startup compatibility gate still checks its Python floor before dependency setup; verify it with the real prerequisite entry point as described below. |
+| `test_python_floor_accepts_310_and_rejects_39`, `test_old_python_rejected_before_setup_side_effects`, `test_interpreter_and_platform_identity_affect_fingerprint` | The old test setup accepted an unsupported interpreter, did work before rejecting it, or reused another interpreter's environment. Source provisioning no longer selects or runs a Python interpreter. Check the retained startup Python floor with a one-time compatibility probe; retain the normal built-image success path and the BATS orchestration case that stops on prerequisite failure. |
 | `test_mock_callbacks_capture_each_iteration` | The Python test mocks could report another iteration's command output. The mocks are being retired; no replacement. |
 | `test_fingerprint_changes_for_each_dependency_but_not_unrelated_pins`, `test_invalid_missing_and_duplicate_pins_fail` | Pin drift could reuse stale BATS tools, invalid declarations could be accepted, or unrelated pins could invalidate a good cache. Use the existing BATS pin cases. Changes to Python requirements no longer select checkout source tools. |
 | `test_empty_cache_overrides_fall_back_outside_checkout` | Empty overrides could put dependencies inside the checkout. Use the existing BATS default, XDG, and unsafe-override case. |
@@ -79,7 +81,7 @@ new suite or Go helper is expected.
 | `test_helper_loading_supports_nested_tests_and_spaced_library_path` | A nested suite could resolve the wrong root or fail to load helpers from a spaced path. Run the existing nested BATS case with the real loader and both libraries. |
 | `test_matching_image_tools_are_reused_and_stale_helper_is_excluded` | A good image could fetch unnecessarily, or a stale/missing tool could be reused. Exercise the existing seed mismatch, incomplete seed, and library content cases. |
 | `test_git_fixture_never_targets_inherited_repository` | Setup or its fixtures could inspect or modify an unrelated Git checkout. Exercise the existing BATS decoy and inherited Git-selector cases, and startup's separate hook-isolation case. |
-| `test_prerequisites_reject_missing_and_wrong_versions`, `test_prerequisites_require_valid_published_image_setup` | Startup could begin setup despite missing GNU tools, an unsupported Python/venv or pre-commit, or an invalid baked seed. The shortcut BATS stage stub alone cannot prove this. Keep positive built-image coverage; before retirement exercise the real prerequisite gate with missing/wrong tools, including an unsupported interpreter, and with a hidden or incomplete baked seed in a disposable image. Check the diagnostic and prove that checkout setup and later stages never run. Do not reproduce private Python mock or seed-layout assertions. |
+| `test_prerequisites_reject_missing_and_wrong_versions`, `test_prerequisites_require_valid_published_image_setup` | Startup could begin setup despite missing or incompatible tools or an invalid baked seed. Keep persistent negative coverage against the real gate for one representative wrong tool version and one invalid seed, alongside the built-image success case. Keep the startup suite's independent stop-on-failure checks. Use one-time probes for the remaining host compatibility edges rather than translating the Python mock matrix. |
 | `test_cache_detects_broken_link_even_with_valid_manifest`, `test_fingerprint_symlink_is_rejected_before_running_its_tools`, `test_setup_repairs_file_or_symlink_at_cache_location_without_touching_target` | An invalid cache entry could be accepted, or check/setup could follow unsafe links, run their targets, or damage them during repair. Exercise the existing BATS safety case and include a non-directory entry if needed for the current cache contract. |
 | `test_setup_waits_for_shared_cache_lock` | Overlapping setup calls could publish partial state or provision twice. Run the existing concurrent BATS setup case and check the resulting usable cache and provisioning count, without depending on a particular lock implementation. |
 
@@ -94,12 +96,33 @@ comparison or changing the hook and seed pins.
 
 Update `tests/test_helper/source-runner.bash` and its two callers to record the
 exact `bats-tools.sh check` invocation followed by BATS, with no Python or Ruff
-on the fixture path. Retain the independent default inventory and focused
-registration check, invalid selections, failure injection, Make isolation and
-external-command sentinels. Use the startup fixture for stage order and its
-existing failure, checkout and hook cases. Extend existing BATS coverage only
-where needed to prove changed behavior. If a source suite does become
-necessary, register it in the same change and verify selection independently.
+on the fixture path. Have the BATS recorder verify its invocation path, the
+result of `command -v bats`, and the exact values of both library variables
+against the path returned by the check. Use a distinguishable ambient BATS
+sentinel and conflicting inherited library values. These assertions must fail
+if the runner leaves the old values in place or relies on the loader's global
+fallback. Retain the independent default inventory and focused registration
+check, invalid selections, failure injection, Make isolation and external
+sentinels. If a source suite does become necessary, register it in the same
+change and verify selection independently.
+
+Extend the existing prerequisite case in `tests/runtime/test-base-runtime.bats`
+with two persistent negative checks. Run the real `prerequisites` command
+first with a temporary `PATH` shim reporting a wrong pre-commit version.
+Assert exit `1` and the expected-version diagnostic. Then run with normal
+tools but temporarily hide one required alias in the disposable container's
+baked seed. Restore the alias in the same scoped operation, even on failure,
+before reporting assertions; leave the target untouched. Assert exit `1`
+and the published-base rebuild diagnostic. Keep a successful real gate check
+with normal tools and the intact seed. No Dockerfile, seed interface, or
+Python change is needed. `test-container-startup-support.bats` still checks
+that a failed prerequisite stops setup, parser provisioning and hook
+installation and retains its checkout and hook scenarios.
+
+One-time compatibility probes during the cutover exercise a missing tool and
+an unsupported Python interpreter through the real startup gate, checking
+diagnostics and that later stages do not run. These supplement the persistent
+BATS cases; they do not become a second prerequisite test matrix.
 
 ## Verification and integration
 
@@ -108,26 +131,36 @@ necessary, register it in the same change and verify selection independently.
    `make test_source` rejects the stale cache with explicit setup guidance
    without fetching, mutating the cache or dispatching the suites. Repair via
    `make setup_tests`, then rerun successfully. Also use a disposable runner
-   mutation (such as asking the helper to `setup` instead of `check`) to prove
-   the focused runner fixture rejects the wrong action and passes after
-   restoration. Run the existing failure cases in the table and the real
-   startup prerequisite probes before deleting the Python files. The runner
-   can stop discovering Python tests while the files remain available for
-   comparison in this verification step.
-2. After the cutover, run the affected suites through
-   `bash tests/run-bats.sh`, then run unfiltered `make test_source` with
+   mutation asking the helper to `setup` instead of `check`, and a separate
+   mutation omitting `DEVCONTAINER_BATS_LIB_PATH`. Require the focused runner
+   fixture to reject each mutation and pass after restoration. The second
+   failure must identify the library path mismatch even if image helpers are
+   present. Run the surviving failure cases in the table before deleting the
+   Python files. In particular, exercise the persistent BATS prerequisite
+   case on a disposable built base: both invalid inputs must be rejected
+   with their expected diagnostics and the intact gate must pass. Run the
+   existing startup stop-on-failure case and the one-time compatibility probes.
+2. After the cutover, run the affected source suites through
+   `bash tests/run-bats.sh tests/test-bats-support.bats tests/test-source-runner-support.bats tests/test-container-startup-support.bats`,
+   then run unfiltered `make test_source` with
    external networking disabled and no checkout Python test venv. Verify exact
    default membership and focused dispatch. Keep the parser and pre-commit
    environments available where their own scenarios require them.
 3. Test fresh `make setup_tests` on a digest-pinned previous published base
-   with no checkout cache, using its existing image tools. Test a cold
-   seedless setup on an Ubuntu 24.04 CI-equivalent host with the source
-   workflow's prerequisites. Repeat setup offline in both environments and
-   verify it reuses the same tools with no fetch or replacement. Record
-   environment, digest where applicable, commands and results. Run the real
-   lifecycle on the published base, with isolated checkout and hook state.
-   Build the base from the integrated revision and run its existing runtime
-   suite with networking disabled to verify the retained seed and tools.
+   with no checkout cache, using its existing image tools. Test fresh setup
+   on a seedless Ubuntu 24.04 CI-equivalent host with the source workflow's
+   prerequisites, including the separate workflow parser and pre-commit
+   environments. On that host, ensure the fallback helpers under
+   `/usr/local/share` are absent. After fresh setup, disconnect external
+   networking and require both the focused wrapper and unfiltered
+   `make test_source` to pass. Repeat `make setup_tests` offline in both
+   environments and verify it reuses the same tools with no fetch or
+   replacement. Rerun both source commands offline after the warm setup on
+   the seedless host. Record environment, digest where applicable, commands
+   and results. Run the real lifecycle on the published base, with isolated
+   checkout and hook state. Build the base from the integrated revision and
+   run the runtime suite with networking disabled to verify the retained seed
+   and tools.
    Report local CI-host reproduction separately from a hosted job.
 4. Update the contributor guide and the affected wiki pages and links.
    Search every `## Source map` for changed and retired paths. Preserve
@@ -170,7 +203,9 @@ necessary, register it in the same change and verify selection independently.
   [runtime suite](../../../tests/runtime/test-base-runtime.bats) checks the
   existing image prerequisites and seed separately. The
   [startup fixture](../../../tests/test-container-startup-support.bats) stubs the
-  prerequisite executable. The [BATS setup suite](../../../tests/test-bats-support.bats)
+  prerequisite executable. The [common loader](../../../tests/test_helper/common.bash)
+  falls back to `/usr/local/share` when `DEVCONTAINER_BATS_LIB_PATH` is unset
+  or empty. The [BATS setup suite](../../../tests/test-bats-support.bats)
   and [source-runner suite](../../../tests/test-source-runner-support.bats)
   cover the tool and runner contracts independently.
 - **Inferred from source:** The cutover can use the existing cache interface
