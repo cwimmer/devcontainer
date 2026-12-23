@@ -36,17 +36,22 @@
 
 - [ ] **1. Establish the control.** Confirm `git ls-remote --symref origin HEAD` names `main`. Record `git status --short`, `git rev-parse HEAD` and the original roadmap diff outside the checkout. Verify the spec and plan are the only changes since `e4d79d9` on the execution branch.
 - [ ] **2. Review test dispositions.** Compare each affected case with its current hook, runner or Make failure and the [original review](../specs/2026-12-18-bats-first-design.md). Confirm RM-016 retired the obsolete Ruff checks. Retain distinct behavioral cases; remove overlap only after a disposable mutation proves the survivor catches the failure.
-- [ ] **3. Establish negative and repaired controls.** In a disposable Git checkout run `env -u SKIP pre-commit run "$id" --files "$path" --verbose` for each pair below. Require nonzero with the named diagnostic, then exit zero with `Passed`, never `Skipped`. Keep fixtures outside the candidate commit.
+- [ ] **3. Establish baseline controls.** Use a disposable Git checkout of `e4d79d9` with the repository's configuration intact. Run `env -u SKIP pre-commit run "$id" --files "$path" --verbose` for each pair below. Require nonzero with the named diagnostic, then exit zero with `Passed`, never `Skipped`. Keep fixtures outside the candidate commit.
 
 | Hook and path | Bad input → expected failure | Repaired input |
 | --- | --- | --- |
 | `yamllint`, `probe.yaml` | `---` then `key: [` → syntax error | `---` then `key: true` |
 | `shellcheck`, `probe.sh` | Bash shebang then `echo $1` → SC2086 | same shebang then `echo "$1"` |
-| `actionlint`, `.github/workflows/probe.yml` | copy `image-build.yaml`, replace the first `runs-on:` key with `runs-onn:` → unexpected key | original workflow |
+
+For actionlint, keep `.github/actionlint.yaml` unchanged: its `concurrency.queue` exception applies only to `.github/workflows/image-build.yaml`. In the disposable checkout set `path=.github/workflows/image-build.yaml` and use `env -u SKIP pre-commit run actionlint --files "$path" --verbose` for all three runs:
+
+1. Run against the unmodified workflow. Require exit zero and `Passed`, never `Skipped`.
+2. Change only the first `runs-on:` key to `runs-onn:` in place. Rerun and require a nonzero exit with `unexpected key "runs-onn"`.
+3. Restore with `git restore --source=HEAD --worktree -- "$path"`. Require `git diff --exit-code HEAD -- "$path"` to show no difference. Rerun and require exit zero and `Passed`, never `Skipped`.
 
 - [ ] **4. Remove configuration.** Delete the `astral-sh/ruff-pre-commit` repository block through EOF and `git rm -- ruff.toml`. Confirm `git diff HEAD -- .pre-commit-config.yaml ruff.toml` shows only the two expected deletions (block and file).
 - [ ] **5. Update guidance.** In `CONTRIBUTING.md` and `docs/wiki/testing.md` distinguish one complete source invocation for matching paths from file-filtered yamllint, ShellCheck and actionlint. Keep deletion, docs-only, staging and autoupdate guidance. Recheck citations in architecture, configuration, operations, overview, repo-map and roadmap; edit only affected claims.
-- [ ] **6. Verify the candidate.** Run `pre-commit validate-config` (exit zero). Repeat step 3 with the candidate configuration. Remove disposable probes before full validation.
+- [ ] **6. Verify the candidate.** Run `pre-commit validate-config` (exit zero). In a fresh disposable checkout of `e4d79d9`, replace only `.pre-commit-config.yaml` with the candidate version. Repeat every Step 3 control, including all three actionlint runs. Remove disposable probes before full validation.
 - [ ] **7. Run focused tests.** Expect all cases to pass, including rejection of staged invalid config with HEAD, index and repair intact, correct suite selection, cleared `SKIP` and no Docker after gate failure.
 
 ```bash
