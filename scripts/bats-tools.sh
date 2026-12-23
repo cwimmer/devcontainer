@@ -115,7 +115,7 @@ verify_environment() {
 prepare_probe() {
     local temporary utility executable
     temporary="$(realpath -e -- "${TMPDIR:-/tmp}")" || die 'invalid temporary directory'
-    [[ $temporary != "$cache" && $temporary != "$cache/"* ]] ||
+    [[ -z $cache || ( $temporary != "$cache" && $temporary != "$cache/"* ) ]] ||
         die 'temporary directory must be outside the BATS cache'
     probe="$(mktemp -d -- "$temporary/devcontainer-bats-probe.XXXXXX")"
     mkdir -- "$probe/bin"
@@ -147,16 +147,32 @@ fetch_release() {
         clean_git -C "$directory" checkout --quiet --detach "$ref^{commit}"
 }
 
+installed_path() {
+    local tool=${tools[$1]} directory
+    if [[ $tool == bats ]]; then
+        directory="$(asdf where bats "${pins[0]}" 2>/dev/null)" || return 1
+    else
+        directory="${DEVCONTAINER_BATS_INSTALL_SHARE:-/usr/local/share}/$tool"
+    fi
+    [[ $directory == /* && $directory != *$'\n'* && -d $directory ]] || return 1
+    printf '%s\n' "$directory"
+}
+
+verified_install() {
+    local directory
+    directory="$(installed_path "$1")" || return 1
+    verify_tool "${tools[$1]}" "$directory" "${pins[$1]}" || return 1
+    printf '%s\n' "$directory"
+}
+
 stage_tool() {
-    local index=$1 tool=${tools[$1]} pin=${pins[$1]}
-    local destination="$stage/environment/$tool" image_path
+    local tool=${tools[$1]} pin=${pins[$1]}
+    local destination="$stage/environment/$tool" installed
     if [[ -d $location && ! -L $location ]] &&
         verify_tool "$tool" "$location/$tool" "$pin"; then
         cp -a -- "$location/$tool" "$destination"
-    elif [[ ${image_pins[index]:-} == "$pin" ]] &&
-        image_path="$(realpath -e -- "$image_root/tools/$tool")" &&
-        verify_tool "$tool" "$image_path" "$pin"; then
-        cp -a -- "$image_path" "$destination"
+    elif installed="$(verified_install "$1")"; then
+        cp -a -- "$installed" "$destination"
     elif [[ $tool == bats ]]; then
         fetch_release bats-core "$pin" "$stage/bats-source" >&2 &&
             copy_core_runtime "$stage/bats-source" "$destination"
@@ -170,12 +186,12 @@ cleanup() {
     if [[ -n $probe ]]; then rm -rf -- "$probe"; fi
 }
 
-if [[ $# != 1 || ( $1 != setup && $1 != check ) ]]; then
-    printf 'usage: bash scripts/bats-tools.sh {setup|check}\n' >&2
+if [[ $# != 1 || ( $1 != setup && $1 != check && $1 != check-installed ) ]]; then
+    printf 'usage: bash scripts/bats-tools.sh {setup|check|check-installed}\n' >&2
     exit 2
 fi
 action=$1
-for utility in awk find flock git realpath; do
+for utility in awk find git realpath; do
     command -v "$utility" >/dev/null || die "$utility is required"
 done
 repo="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
@@ -183,6 +199,20 @@ requested="$(read_pins "$repo/Dockerfile")" || exit 1
 mapfile -t pins <<< "$requested"
 tools=(bats bats-support bats-assert)
 
+cache=
+probe=
+stage=
+trap cleanup EXIT
+if [[ $action == check-installed ]]; then
+    prepare_probe
+    for index in "${!tools[@]}"; do
+        verified_install "$index" >/dev/null ||
+            die "missing or invalid installed ${tools[index]}; expected ${pins[index]}"
+    done
+    exit 0
+fi
+
+command -v flock >/dev/null || die 'flock is required'
 cache=${DEVCONTAINER_BATS_CACHE:-${XDG_CACHE_HOME:-${HOME:-}/.cache}/devcontainer-bats}
 if [[ -z ${DEVCONTAINER_BATS_CACHE:-}${XDG_CACHE_HOME:-}${HOME:-} ]]; then
     die 'set HOME, XDG_CACHE_HOME or an absolute DEVCONTAINER_BATS_CACHE'
@@ -211,9 +241,6 @@ else
 fi
 exec {lock_fd}<"$cache"
 flock "$lock_mode" "$lock_fd"
-probe=
-stage=
-trap cleanup EXIT
 prepare_probe
 
 if verify_environment "$location"; then
@@ -222,11 +249,6 @@ if verify_environment "$location"; then
 fi
 [[ $action == setup ]] || die "$problem; run bash scripts/bats-tools.sh setup"
 
-image_root=${DEVCONTAINER_BATS_IMAGE_ROOT:-/usr/local/share/devcontainer-test-setup}
-image_pins=()
-if image_requested="$(read_pins "$image_root/Dockerfile" 2>/dev/null)"; then
-    mapfile -t image_pins <<< "$image_requested"
-fi
 stage="$(mktemp -d -- "$cache/.setup.XXXXXX")"
 mkdir -- "$stage/environment"
 for index in "${!tools[@]}"; do

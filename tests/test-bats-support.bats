@@ -80,10 +80,30 @@ bats_require_minimum_version 1.5.0
     done
 }
 
+@test "installed verification needs neither cache nor lock" {
+    bats_tools_fixture
+    rm -- "$fixture/bin/flock"
+    run bats_tools check-installed DEVCONTAINER_BATS_CACHE=/ DENY_CLONE=all
+    assert_success
+    assert_output ''
+    [[ ! -e $cache && ! -s $trace ]]
+}
+
+@test "missing asdf fetches only core" {
+    bats_tools_fixture
+    rm -- "$fixture/bin/asdf"
+    run --separate-stderr bats_tools setup
+    assert_success
+    [[ $(cat "$trace") == bats-core ]]
+    run run_nested_bats "$output"
+    assert_success
+}
+
 @test "cold BATS provisioning stages runtime files from a tagged source checkout" {
     bats_tools_fixture
     [[ $(fixture_git -C "$fixture/origins/bats-core" ls-tree "v$bats_pin" test/fixtures/link) == 120000* ]]
-    run --separate-stderr bats_tools setup "DEVCONTAINER_BATS_IMAGE_ROOT=$fixture/absent"
+    remove_installs
+    run --separate-stderr bats_tools setup
     assert_success
     local environment=$output
     [[ $environment == "$cache/"* && ! -e $environment/bats/test && ! -e $environment/bats/.git ]]
@@ -112,7 +132,8 @@ bats_require_minimum_version 1.5.0
         fixture_git -C "$fixture/origins/$project" -c user.name=Fixture \
             -c user.email=fixture@example.invalid commit -qm branch-only
     done
-    run --separate-stderr bats_tools setup "DEVCONTAINER_BATS_IMAGE_ROOT=$fixture/absent" \
+    remove_installs
+    run --separate-stderr bats_tools setup \
         GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.file:///unexpected.insteadOf \
         GIT_CONFIG_VALUE_0=https://github.com/
     assert_success
@@ -127,7 +148,6 @@ bats_require_minimum_version 1.5.0
 @test "standalone BATS pins select only the intended tools" {
     bats_tools_fixture
     local pin declaration invalid environment original="$fixture/pins"
-    cp -- "$workspace/Dockerfile" "$original"
     for pin in BATS_VERSION BATS_SUPPORT_VERSION BATS_ASSERT_VERSION; do
         declaration="$(grep "^ARG $pin=" "$original")"
         for invalid in missing duplicate malformed bare trailing-bare; do
@@ -163,14 +183,14 @@ bats_require_minimum_version 1.5.0
 @test "standalone BATS validates logical Dockerfile declarations" {
     bats_tools_fixture
     local expected
-    sed 's/$/\r/' "$seed/Dockerfile" > "$workspace/Dockerfile"
+    sed 's/$/\r/' "$fixture/pins" > "$workspace/Dockerfile"
     run --separate-stderr bats_tools setup DENY_CLONE=all
     assert_success
     expected=$output
     printf 'ARG \\\n# comment in a continued instruction\n  BATS_VERSION\n' >> "$workspace/Dockerfile"
     run --separate-stderr bats_tools check DENY_CLONE=all
     require_tools_failure BATS_VERSION
-    sed 's/^ARG BATS_VERSION=/ARG \\\n    BATS_VERSION=/' "$seed/Dockerfile" > "$workspace/Dockerfile"
+    sed 's/^ARG BATS_VERSION=/ARG \\\n    BATS_VERSION=/' "$fixture/pins" > "$workspace/Dockerfile"
     run --separate-stderr bats_tools check DENY_CLONE=all
     assert_success
     assert_output "$expected"
@@ -199,7 +219,8 @@ bats_require_minimum_version 1.5.0
 
 @test "failed cold BATS provisioning does not publish an entry" {
     bats_tools_fixture
-    run --separate-stderr bats_tools setup "DEVCONTAINER_BATS_IMAGE_ROOT=$fixture/absent" DENY_CLONE=bats-support
+    remove_installs
+    run --separate-stderr bats_tools setup DENY_CLONE=bats-support
     require_tools_failure bats-support
     [[ $(cat "$trace") == $'bats-core\nbats-support' ]]
     [[ -z $(find "$cache" -mindepth 1 -print -quit) ]]
@@ -211,8 +232,8 @@ bats_require_minimum_version 1.5.0
 
 @test "standalone BATS check detects and setup repairs a damaged runtime" {
     bats_tools_fixture
-    local no_seed="DEVCONTAINER_BATS_IMAGE_ROOT=$fixture/absent"
-    run --separate-stderr bats_tools setup "$no_seed"
+    remove_installs
+    run --separate-stderr bats_tools setup
     assert_success
     local environment=$output before
     run run_nested_bats "$environment"
@@ -224,12 +245,12 @@ bats_require_minimum_version 1.5.0
     recording_tool bats
     before="$(fixture_snapshot "$environment")"
     : > "$trace"
-    run --separate-stderr bats_tools check "$no_seed" DENY_CLONE=all BATS_LIBEXEC="$fixture/bin"
+    run --separate-stderr bats_tools check DENY_CLONE=all BATS_LIBEXEC="$fixture/bin"
     require_tools_failure 'bats-tools.sh setup'
     [[ $stderr == *'incomplete or stale bats'* ]]
     [[ ! -e $fixture/ambient-called && ! -s $trace ]]
     [[ $(fixture_snapshot "$environment") == "$before" ]]
-    run --separate-stderr bats_tools setup "$no_seed"
+    run --separate-stderr bats_tools setup
     assert_success
     assert_output "$environment"
     [[ $(cat "$trace") == bats-core ]]
@@ -237,7 +258,7 @@ bats_require_minimum_version 1.5.0
     assert_success
     before="$(fixture_snapshot "$environment")"
     : > "$trace"
-    run --separate-stderr bats_tools setup "$no_seed" DENY_CLONE=all
+    run --separate-stderr bats_tools setup DENY_CLONE=all
     assert_success
     assert_output "$environment"
     [[ ! -s $trace && $(fixture_snapshot "$environment") == "$before" ]]
@@ -262,61 +283,71 @@ bats_require_minimum_version 1.5.0
 
 @test "standalone BATS rejects incomplete image tools individually" {
     bats_tools_fixture
-    local scenario expected before runtime="$fixture/installed bats"
-    for scenario in execution version missing-library stale-library; do
+    local scenario expected before tool pin runtime="$fixture/installed bats"
+    for scenario in execution version missing-library stale-library modified-loader; do
+        run --separate-stderr bats_tools setup DENY_CLONE=all
+        assert_success
+        [[ ! -s $trace ]]
+        tool=bats
+        pin=$bats_pin
+        expected=bats-core
         case "$scenario" in
             execution)
+                ln -s -- "$output/bats/bin/bats" "$fixture/bin/bats"
+                ln -s -- "$output/bats/libexec/bats-core/bats-exec-test" "$fixture/bin/bats-exec-test"
                 mv -- "$runtime/libexec/bats-core/bats-exec-test" "$fixture/saved"
                 run "$runtime/bin/bats" --version
                 assert_success
                 assert_output "Bats $bats_pin"
-                expected=bats-core
                 ;;
             version)
                 mv -- "$runtime/bin/bats" "$fixture/saved"
                 printf '#!/bin/bash\nprintf "Bats 98.0.0\\\\n"\n' > "$runtime/bin/bats"
                 chmod +x -- "$runtime/bin/bats"
-                expected=bats-core
                 ;;
             missing-library)
-                mv -- "$fixture/image-bats-support" "$fixture/saved"
-                expected=bats-support
+                mv -- "$share/bats-support" "$fixture/saved"
+                tool=bats-support
+                pin=$support_pin
+                expected=$tool
                 ;;
             stale-library)
-                fixture_git -C "$fixture/image-bats-assert" -c user.name=Fixture \
+                fixture_git -C "$share/bats-assert" -c user.name=Fixture \
                     -c user.email=fixture@example.invalid commit --allow-empty -qm stale
-                expected=bats-assert
+                tool=bats-assert
+                pin=$assert_pin
+                expected=$tool
+                ;;
+            modified-loader)
+                printf '\n# modified loader\n' >> "$share/bats-support/load.bash"
+                tool=bats-support
+                pin=$support_pin
+                expected=$tool
                 ;;
         esac
-        before="$(fixture_snapshot "$seed" "$runtime" "$fixture"/image-bats-*)"
-        : > "$trace"
+        before="$(fixture_snapshot "$cache" "$fixture/share" "$runtime")"
+        run bats_tools check-installed DENY_CLONE=all
+        assert_failure
+        assert_output --partial "$tool"
+        assert_output --partial "$pin"
+        [[ ! -s $trace && $(fixture_snapshot "$cache" "$fixture/share" "$runtime") == "$before" ]]
         run --separate-stderr bats_tools setup "DEVCONTAINER_BATS_CACHE=$cache-$scenario"
         assert_success
         [[ $(cat "$trace") == "$expected" ]]
         run run_nested_bats "$output"
         assert_success
-        [[ $(fixture_snapshot "$seed" "$runtime" "$fixture"/image-bats-*) == "$before" ]]
+        [[ $(fixture_snapshot "$cache" "$fixture/share" "$runtime") == "$before" ]]
         case "$scenario" in
             execution) mv -- "$fixture/saved" "$runtime/libexec/bats-core/bats-exec-test" ;;
             version) mv -- "$fixture/saved" "$runtime/bin/bats" ;;
-            missing-library) mv -- "$fixture/saved" "$fixture/image-bats-support" ;;
+            missing-library) mv -- "$fixture/saved" "$share/bats-support" ;;
+            stale-library) fixture_git -C "$share/bats-assert" checkout -q --detach "v$assert_pin" ;;
+            modified-loader) fixture_git -C "$share/bats-support" checkout -- load.bash ;;
         esac
+        : > "$trace"
+        run bats_tools check-installed DENY_CLONE=all
+        assert_success
     done
-}
-
-@test "standalone BATS rejects a seed pin mismatch despite valid installed tools" {
-    bats_tools_fixture
-    local support="$fixture/image-bats-support" before
-    sed -i 's/^ARG BATS_SUPPORT_VERSION=.*/ARG BATS_SUPPORT_VERSION=99.98.97/' "$seed/Dockerfile"
-    [[ $(fixture_git -C "$support" rev-parse HEAD) == "$(fixture_git -C "$support" rev-parse "v$support_pin^{commit}")" ]]
-    fixture_git -C "$support" diff --quiet HEAD --
-    before="$(fixture_snapshot "$seed" "$fixture/installed bats" "$fixture"/image-bats-*)"
-    run --separate-stderr bats_tools setup
-    assert_success
-    [[ $(cat "$trace") == bats-support ]]
-    run run_nested_bats "$output"
-    assert_success
-    [[ $(fixture_snapshot "$seed" "$fixture/installed bats" "$fixture"/image-bats-*) == "$before" ]]
 }
 
 @test "standalone BATS reuses matching libraries despite inherited Git selectors" {
@@ -340,13 +371,13 @@ bats_require_minimum_version 1.5.0
     mkdir -- "$foreign"
     printf 'foreign repository\n' > "$foreign/sentinel"
     fixture_repo "$foreign" "$support_pin"
-    printf '\n# modified library fixture\n' >> "$fixture/image-bats-support/load.bash"
+    printf '\n# modified library fixture\n' >> "$share/bats-support/load.bash"
     before="$(fixture_snapshot "$foreign")"
     run --separate-stderr bats_tools setup "GIT_DIR=$foreign/.git" "GIT_WORK_TREE=$foreign" \
         GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.file:///unexpected.insteadOf \
         GIT_CONFIG_VALUE_0=https://github.com/
     assert_success
-    [[ $(cat "$trace") == bats-support ]] || fail 'Modified seed library was reused'
+    [[ $(cat "$trace") == bats-support ]] || fail 'Modified installed library was reused'
     run run_nested_bats "$output"
     assert_success
     [[ $(fixture_snapshot "$foreign") == "$before" ]]
@@ -439,18 +470,18 @@ bats_require_minimum_version 1.5.0
 
 @test "concurrent standalone BATS setup publishes one usable environment" {
     bats_tools_fixture
-    local no_seed="DEVCONTAINER_BATS_IMAGE_ROOT=$fixture/absent"
+    remove_installs
     local first second ready
     mkfifo -- "$fixture/ready" "$fixture/release"
     exec 7<>"$fixture/ready" 8<>"$fixture/release"
-    bats_tools setup "$no_seed" PAUSE_CLONE=bats-core "CLONE_READY=$fixture/ready" \
+    bats_tools setup PAUSE_CLONE=bats-core "CLONE_READY=$fixture/ready" \
         > "$fixture/first.out" 2> "$fixture/first.err" 3>&- &
     first=$!
     read -r -t 15 ready <&7
     [[ $ready == ready ]]
     (
         printf 'started\n' >&7
-        bats_tools setup "$no_seed"
+        bats_tools setup
     ) > "$fixture/second.out" 2> "$fixture/second.err" 3>&- &
     second=$!
     read -r -t 15 ready <&7

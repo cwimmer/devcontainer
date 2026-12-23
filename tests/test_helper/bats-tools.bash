@@ -1,11 +1,11 @@
 bats_tools_fixture() {
-    local utility executable project tool source
+    local utility executable project source
     fixture="$BATS_TEST_TMPDIR/bats tools"
     workspace="$fixture/work space"
     cache="$fixture/cache space"
-    seed="$fixture/image seed"
     trace="$fixture/clones"
-    mkdir -p -- "$fixture"/{bin,home,tmp,origins} "$seed/tools" \
+    share="$fixture/share"
+    mkdir -p -- "$fixture"/{bin,home,tmp,origins,share} \
         "$workspace"/{scripts,tests/nested,tests/test_helper}
     for utility in awk basename bash cat cp cut dirname env find flock grep ln \
         mkdir mktemp mv nl readlink realpath rm rmdir sort touch uniq; do
@@ -49,11 +49,17 @@ BASH
     : > "$trace"
 
     grep -E '^ARG BATS(_SUPPORT|_ASSERT)?_VERSION=' "$REPO_ROOT/Dockerfile" > "$workspace/Dockerfile"
-    cp -- "$workspace/Dockerfile" "$seed/Dockerfile"
+    cp -- "$workspace/Dockerfile" "$fixture/pins"
     bats_pin="$(sed -n 's/^ARG BATS_VERSION=//p' "$workspace/Dockerfile")"
     support_pin="$(sed -n 's/^ARG BATS_SUPPORT_VERSION=//p' "$workspace/Dockerfile")"
     assert_pin="$(sed -n 's/^ARG BATS_ASSERT_VERSION=//p' "$workspace/Dockerfile")"
     bats_prefix="$BATS_ROOT"
+    cat > "$fixture/bin/asdf" <<'BASH'
+#!/usr/bin/env bash
+[[ $# == 3 && $1 == where && $2 == bats && $3 == "$EXPECTED_PIN" ]] || exit 1
+printf '%s\n' "$INSTALLED_BATS"
+BASH
+    chmod +x -- "$fixture/bin/asdf"
     cp -- "$REPO_ROOT/tests/test_helper/common.bash" "$workspace/tests/test_helper/"
     if [[ -f ${BATS_TOOLS_TEST_SCRIPT:-$REPO_ROOT/scripts/bats-tools.sh} ]]; then
         cp -- "${BATS_TOOLS_TEST_SCRIPT:-$REPO_ROOT/scripts/bats-tools.sh}" "$workspace/scripts/bats-tools.sh"
@@ -70,16 +76,13 @@ load_bats_helpers
 }
 BATS
     for project in bats-core bats-support bats-assert; do
-        tool=$project
         source="$fixture/origins/$project"
         mkdir -- "$source"
         case "$project" in
             bats-core)
-                tool=bats
                 cp -a -- "$bats_prefix"/{bin,lib,libexec} "$source/"
                 mkdir -- "$fixture/installed bats"
                 cp -a -- "$source"/{bin,lib,libexec} "$fixture/installed bats/"
-                ln -s -- "$fixture/installed bats" "$seed/tools/$tool"
                 mkdir -p -- "$source/test/fixtures"
                 printf 'upstream test fixture\n' > "$source/test/fixtures/target"
                 ln -s target "$source/test/fixtures/link"
@@ -93,8 +96,7 @@ BATS
                 else
                     fixture_repo "$source" "$assert_pin"
                 fi
-                fixture_git clone -q --template= "$source" "$fixture/image-$tool"
-                ln -s -- "$fixture/image-$tool" "$seed/tools/$tool"
+                fixture_git clone -q --template= "$source" "$share/$project"
                 ;;
         esac
     done
@@ -115,12 +117,18 @@ fixture_repo() {
     fixture_git -C "$directory" tag "v$version"
 }
 
+remove_installs() {
+    rm -- "$fixture/bin/asdf"
+    share="$fixture/absent"
+}
+
 bats_tools() {
     local action=$1
     shift
     env -i PATH="$fixture/bin" HOME="$fixture/home" TMPDIR="$fixture/tmp" \
         EXPECTED_ROOT="$workspace" TRACE="$trace" ORIGINS="$fixture/origins" \
-        DEVCONTAINER_BATS_IMAGE_ROOT="$seed" DEVCONTAINER_BATS_CACHE="$cache" \
+        EXPECTED_PIN="$bats_pin" INSTALLED_BATS="$fixture/installed bats" \
+        DEVCONTAINER_BATS_INSTALL_SHARE="$share" DEVCONTAINER_BATS_CACHE="$cache" \
         "$@" bash "$workspace/scripts/bats-tools.sh" "$action"
 }
 
