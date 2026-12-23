@@ -1,7 +1,7 @@
 ---
 title: Overview
 type: overview
-updated: 2026-12-21
+updated: 2026-12-23
 confidence: high
 ---
 
@@ -23,11 +23,12 @@ The repository also contains Make targets for image builds and upgrades. The
 checks separately against built images. See [architecture](architecture.md) for
 how these parts connect and [operations](operations.md) for common workflows.
 The root [README](../../README.md) starts downstream usage; the
-[contributor guide](../../CONTRIBUTING.md) covers developing the images.
+[contributor guide](../../CONTRIBUTING.md) covers developing the images and
+[standalone BATS setup](../../CONTRIBUTING.md#standalone-bats-setup-and-check).
 
 ## Source map
 - `README.md` — downstream image selection, variants, and available tools
-- `CONTRIBUTING.md` — image development and validation procedures
+- `CONTRIBUTING.md` — image development, validation and standalone BATS setup
 - `Dockerfile` — base image recipe and shared tool installation
 - `Dockerfile.OpenCode` — OpenCode v1 image recipe
 - `Dockerfile.OpenCode2` — OpenCode v2 image recipe

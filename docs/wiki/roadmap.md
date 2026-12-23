@@ -9,7 +9,7 @@ confidence: high
 
 ## BATS-first refactoring program
 
-**Next eligible project: [RM-014 — Provision pinned BATS dependencies independently](#rm-014).**
+**Next eligible project: [RM-015 — Exercise source runner boundaries from BATS](#rm-015).**
 It is planned and has no outstanding prerequisite. The owner closed
 [RM-012](#rm-012) as superseded. [RM-013](#rm-013) still needs a review
 of existing publication checks to identify any remaining work. The image runtime
@@ -31,7 +31,7 @@ RM-001 tracks the outcome; it is not a change request to implement in one go.
 | Image builds | [Command assertions](#rm-007) → [Docker stub](#rm-008) → [Full validation](#rm-009) | All delivered |
 | Image runtime | [Package identity](#rm-010) → [Server readiness](#rm-011) | Both delivered |
 | CI policy | [Source gate](#rm-012), [Publication](#rm-013) | Source gate superseded; review publication coverage |
-| Setup | [BATS setup](#rm-014), [Runner behavior](#rm-015) | Both independent; RM-014 next |
+| Setup | [BATS setup](#rm-014), [Runner behavior](#rm-015) | RM-014 delivered; RM-015 next |
 | Cutover | [Switch runner](#rm-016) → [Remove image seed](#rm-017) → [Remove Ruff](#rm-018) | After replacement checks pass |
 
 **Working agreement:** one project per reviewable change. Plan just that
@@ -554,10 +554,10 @@ gates. Reconcile the remaining scope with those checks before starting this proj
 
 **Kind:** feature
 
-**Status:** planned
+**Status:** delivered
 
-**Intent:** TODO: Introduce a small shell setup/check command for BATS and its
-two libraries. Exercise it in isolation before switching startup to it.
+**Intent:** Provide a standalone shell setup and check command for BATS and its
+two libraries before switching startup to it.
 
 **Basis:** [RM-001](#rm-001), 2026-12-18. Reproducible setup does not require a Python virtual environment.
 The owner approved the [design](../superpowers/specs/2026-12-22-rm-014-bats-tools-design.md)
@@ -565,6 +565,26 @@ and [implementation plan](../superpowers/plans/2026-12-22-rm-014-bats-tools.md).
 
 **Finish:** Matching image tools are reused. Changed pins, incomplete setup,
 spaced paths, unsafe links and concurrent setup have safe outcomes; warm checks never install.
+
+**Delivery:** Verified on 2026-12-23 from a clean archive of local `main`,
+GitHub's default branch, at `db94d2759bb956f4385cfb34bd882859b06a01f3`.
+`scripts/bats-tools.sh` provisions the three Dockerfile pins without a Python
+venv. `tests/test-bats-support.bats` and `tests/test_helper/bats-tools.bash`
+cover the standalone command through the existing suite. `CONTRIBUTING.md`
+and the affected wiki pages document usage, recovery, and source ownership.
+
+- **Source:** With external networking disabled,
+  `bash tests/run-bats.sh tests/test-bats-support.bats` passed 23 cases.
+  `make test_source` passed 189 BATS cases, 34 Python regressions, and Ruff.
+  Deliberate version-only, ambient-PATH, and Git-isolation mutations failed
+  the intended assertions before integration.
+- **Installed image seed:** On ARM64, standalone `setup`, `check`, and warm
+  `setup` passed with Git fetching blocked and no Python on `PATH`. A nested
+  suite loaded both helpers and passed using Bats `1.14.0`, bats-support
+  `v0.3.0`, and bats-assert `v2.1.0`.
+- **Fresh image:** No new image build was exercised.
+- **Hosted CI:** No hosted run was performed for this local commit.
+- **Publication:** The local merge was not pushed and no image was published.
 
 ### RM-015
 
