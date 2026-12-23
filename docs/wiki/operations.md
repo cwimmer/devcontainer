@@ -37,8 +37,8 @@ modifies backups. Make targets and native manifest previews are the supported
 upgrade interfaces; there is no separate Bash updater.
 
 The [contributor setup guide](../../CONTRIBUTING.md#development-setup-and-git-hooks)
-explains automatic post-start dependency and hook setup. Normal commits enforce
-source-only tests without building or testing images. Base image changes reach
+explains automatic post-start dependency and hook setup. The [source hook](testing.md#source-and-commit-gate)
+runs once for matching staged paths without building or testing images. Base image changes reach
 the configured container only after the updated base has been published.
 Restarting repairs the source BATS cache and the separate workflow
 parser. Manual recovery is `make setup_tests` followed by

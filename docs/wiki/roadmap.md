@@ -10,6 +10,8 @@ confidence: high
 ## BATS-first refactoring program
 
 **Next eligible project: [RM-018 — Remove Ruff hooks and verify the program outcome](#rm-018).**
+Full validation is blocked at the base build. [RM-001](#rm-001) remains open.
+
 [RM-017](#rm-017) removed the image seed after RM-016's source cutover. The owner closed
 [RM-012](#rm-012) as superseded. [RM-013](#rm-013) still needs a review
 of existing publication checks to identify any remaining work. The image runtime
@@ -34,10 +36,12 @@ RM-001 tracks the outcome; it is not a change request to implement in one go.
 | Setup | [BATS setup](#rm-014), [Runner behavior](#rm-015) | Both delivered |
 | Cutover | [Switch runner](#rm-016) → [Remove image seed](#rm-017) → [Remove Ruff](#rm-018) | RM-016 and RM-017 delivered; RM-018 next |
 
+The cutover still requires a successful `make test_all` and integration.
+
 **Working agreement:** one project per reviewable change. Plan just that
 project when selected. Each must leave the checkout usable without the next
 one. Register new suites in the explicit source runner and adjust its selection
-tests in the same change (see the [native CI coverage gap](#rm-019)).
+tests in the same change (see the [native CI selection check](#rm-019)).
 Demonstrate a relevant failure, run the focused suite
 and `make test_source`, and update affected guides and wiki references. Verify
 runtime changes in the built image. Keep remaining Python checks active until
@@ -68,6 +72,14 @@ shell checks are impractical.
 
 **Finish:** All child outcomes verified, no first-party Python code or parallel
 test runner, downstream Python tools working, and full image validation observed.
+
+**Assessment (2026-12-23):** RM-002–003 retired the migration and retained
+the live v2 storage checks. RM-004–006 cover developer workflows, RM-007–009
+the simulated build graph, RM-010–011 package and server behavior, and
+RM-014–017 setup, runner selection and seed removal. Their delivery records
+are on `main`. Owner-superseded work is excluded, not counted as delivery.
+The [RM-018 candidate](#rm-018) meets the inventory criteria. RM-017's native
+base results do not establish current downstream runtime or full image success.
 
 ### RM-002
 
@@ -162,6 +174,11 @@ were not part of delivery.
 **Finish:** The real local hook runs once without filenames on config and deletion
 commits. A bad index survives an unstaged repair and failed commit intact;
 missing tools block the commit. No write reaches the developer's repository.
+
+**Later policy:** The [docs-only hook decision](../superpowers/specs/2026-12-21-docs-only-source-hook-design.md)
+superseded the deletion-only requirement. Pre-commit filters deletions before
+matching. The [current suite](../../tests/test-validation-hooks-support.bats)
+checks the skip and retains staged-content protection for matching paths.
 
 **Delivery:** Verified on local `main` on 2026-12-19 at `45c7995`, including
 implementation commit `1c68ef4`. The [BATS suite](../../tests/test-validation-hooks-support.bats)
@@ -773,6 +790,42 @@ check the contributor instructions and reconcile the final inventory.
 **Finish:** No first-party Python in tracked files, generated fixtures or inline scripts.
 Record `make test_all` evidence separately from actual CI and publication.
 
+**Candidate verification (2026-12-23, not delivery):** `4605c25` on
+`chore/rm018` removes both Ruff hooks and `ruff.toml` and updates the
+[contributor guide](../../CONTRIBUTING.md) and [testing guide](testing.md).
+See the [design](../superpowers/specs/2026-12-23-rm-018-ruff-removal-design.md)
+and [plan](../superpowers/plans/2026-12-23-rm-018-ruff-removal.md).
+
+- **Inventory:** Reviewed 196 tracked entries (194 regular files, one symlink,
+  one external gitlink), including shebangs, inline commands and generated
+  bodies. Zero active first-party Python files, inline scripts or generated
+  Python fixtures. Historical plans retain examples. The startup and native
+  CI `python3` doubles are Bash. Python, pip, venv, pipx, Commitizen, pre-commit
+  and the workflow parser retain their installation and invocation paths.
+  Make, hooks, CI and wrappers route to BATS: all 12 source suites match disk
+  and one separate runtime suite has nine cases. The four Runner.Server Go
+  files implement probes and tests invoked by BATS, not a second gate.
+- **Hooks:** `pre-commit validate-config` passed. With both baseline and
+  candidate configurations, yamllint rejected malformed YAML, ShellCheck
+  reported SC2086 and actionlint rejected `runs-onn` at the original workflow
+  path. All repairs passed. Hook, source-runner and full-validation BATS
+  passed 20/20, including staged isolation and simulated Docker failures.
+- **Real checks:** Linux ARM64, pre-commit 4.7.0, BATS 1.14.0, Updatecli
+  0.126.0, Docker 29.10.2-1. `make test_source` passed 198/198.
+  `make test_all` passed all four hooks but exited 2 at `Makefile:12`:
+  BuildKit DNS timed out resolving `registry-1.docker.io` for
+  `docker/dockerfile:1`. The unchanged `e4d79d9` solo run matched.
+  Both comparison runs used the tracked `.tool-versions` symlink after
+  correcting flattened checkouts. A concurrent baseline attempt stopped
+  earlier in `TestRunnerServerRetry` (write timeout instead of 503); the
+  solo baseline passed that case. The candidate passed it throughout.
+- **TODO:** Retry on a builder with working DNS and sufficient storage.
+  An isolated host-network builder resolved the registry but had only
+  272 MiB free. Neither base platform completed; variant builds, native smoke
+  and runtime checks (including downstream Python) and v1/v2 verification
+  were not reached. Verify integration before delivery. No candidate hosted
+  CI or registry publication was verified.
+
 ### RM-019
 
 **Title:** Detect omission of native CI from the default source run
@@ -830,6 +883,9 @@ release. Preserve the existing source and native-image validation gates.
 
 - `AGENTS.md` — testing policy
 - `docs/superpowers/specs/2026-12-18-bats-first-design.md` — scope and test decisions
+- `docs/superpowers/specs/2026-12-21-docs-only-source-hook-design.md` — later deletion-only behavior
+- `docs/superpowers/specs/2026-12-23-rm-018-ruff-removal-design.md` — inventory and acceptance boundaries
+- `docs/superpowers/plans/2026-12-23-rm-018-ruff-removal.md` — controls and verification procedure
 - `docs/superpowers/specs/2026-12-20-native-image-ci-design.md` — parallel validation and release requirements
 - `docs/superpowers/plans/2026-12-19-rm-002-devcontainer-contract.md` — approved RM-002 implementation and verification steps
 - `docs/superpowers/specs/2026-12-19-rm-003-retire-opencode-copy-design.md` — approved retirement scope and test dispositions
@@ -907,5 +963,5 @@ release. Preserve the existing source and native-image validation gates.
 - Owner decision: RM-012 closed as superseded on 2026-12-22, without a delivery claim.
 - Verified: RM-002 through RM-011 and RM-014 through RM-017 are delivered on local
   `main`; see their Delivery records.
-- Pending: RM-018's Ruff removal, final inventory and full image validation.
-  RM-017 verified the native base locally; hosted CI and publication remain unverified.
+- Pending: [RM-018](#rm-018) full image validation and integration. The
+  candidate inventory and source results alone cannot close RM-001.
