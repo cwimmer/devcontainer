@@ -23,6 +23,19 @@ load_bats_helpers
 }
 
 @test "image provides required GNU tools, Python venv, and pinned pre-commit" {
+    local shim="$BATS_TEST_TMPDIR/bin"
+    mkdir -- "$shim"
+    printf '#!/bin/bash\nprintf "pre-commit 0.0.0\\n"\n' > "$shim/pre-commit"
+    chmod +x -- "$shim/pre-commit"
+
+    run env PATH="$shim:$PATH" python3 /repo/tests/test_helper/test_environment.py prerequisites
+    assert_failure 1
+    assert_output --partial 'pre-commit 4.7.0 required'
+
+    run prerequisites_without_seed_alias
+    assert_failure 1
+    assert_output --partial 'image setup is missing or invalid; rebuild after the updated published base is available'
+
     run python3 /repo/tests/test_helper/test_environment.py prerequisites
     assert_success
 
@@ -41,6 +54,15 @@ load_bats_helpers
         "$directory/venv/bin/python" -m pip --version'
     assert_success
 }
+
+prerequisites_without_seed_alias() (
+    local alias_path=/usr/local/share/devcontainer-test-setup/tools/bats-assert
+    local hidden="$alias_path.rm-016-test"
+    [[ -L $alias_path && ! -e $hidden && ! -L $hidden ]] || return 2
+    mv -T -- "$alias_path" "$hidden" || return 2
+    trap 'mv -T -- "$hidden" "$alias_path" || exit 2' EXIT
+    python3 /repo/tests/test_helper/test_environment.py prerequisites
+)
 
 @test "image-seeded source dependencies pass offline verification" {
     run python3 /repo/tests/test_helper/test_environment.py check
