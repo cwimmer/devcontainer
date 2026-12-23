@@ -250,9 +250,10 @@ failure; native Updatecli checks still verify pin edits. The
 [remote-update BATS suite](../../tests/test-remote-update-support.bats) replaced
 `RemoteUpdateTests` in `tests/test_validation_contracts.py`.
 The new suite checks the unchanged path and all seven failure points, including
-the exact arguments, checkout root, and propagated exit status. Both the
-[source runner](../../tests/run-source-tests.sh) and the Python selection check
-include it. See the [contributor guide](../../CONTRIBUTING.md#source-testing),
+the exact arguments, checkout root, and propagated exit status. At `cc777e0`,
+the [source runner](https://github.com/cwimmer/devcontainer/blob/cc777e0e56e638e09ccdd1da59026e0913572281/tests/run-source-tests.sh) and
+[Python selection check](https://github.com/cwimmer/devcontainer/blob/cc777e0e56e638e09ccdd1da59026e0913572281/tests/test_validation_contracts.py)
+included it. See the [contributor guide](../../CONTRIBUTING.md#source-testing),
 [testing](testing.md), [repo map](repo-map.md), [architecture](architecture.md),
 and [operations](operations.md) for the updated source coverage.
 

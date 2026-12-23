@@ -36,13 +36,13 @@ case "${0##*/}" in
         stage=environment
         ;;
     python)
-        case "${1-}:${2-}:${3-}" in
-            -m:ruff:check) stage=ruff-check ;;
-            -m:ruff:format)
-                [[ ${4-} == --check ]]
-                stage=ruff-format
-                ;;
-            -m:unittest:discover) stage=unittest ;;
+        # The fixture has no Python files, so the Ruff source glob stays literal.
+        helper="$CHECKOUT/tests/test_helper"
+        sources="$CHECKOUT/tests/test_*.py"
+        case "$(printf '%q ' "$@")" in
+            "$(printf '%q ' -m ruff check "$helper" "$sources")") stage=ruff-check ;;
+            "$(printf '%q ' -m ruff format --check "$helper" "$sources")") stage=ruff-format ;;
+            "$(printf '%q ' -m unittest discover -s "$CHECKOUT/tests" -p 'test_*.py' -v)") stage=unittest ;;
             *) printf 'unexpected cached Python call: %s\n' "$*" >&2; exit 92 ;;
         esac
         ;;
