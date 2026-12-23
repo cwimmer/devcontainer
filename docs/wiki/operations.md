@@ -40,11 +40,11 @@ The [contributor setup guide](../../CONTRIBUTING.md#development-setup-and-git-ho
 explains automatic post-start dependency and hook setup. Normal commits enforce
 source-only tests without building or testing images. Base image changes reach
 the configured container only after the updated base has been published.
-Restarting repairs the shared test environment and the separate workflow
+Restarting repairs the source BATS cache and the separate workflow
 parser. Manual recovery is `make setup_tests` followed by
 `bash scripts/ci/workflow-parser.sh setup`.
 
-For separate BATS-only use, follow the
+To check or provision the BATS tools directly, follow the
 [standalone setup and check guide](../../CONTRIBUTING.md#standalone-bats-setup-and-check).
 Its offline `check` diagnoses a missing or damaged cache; explicit `setup`
 repairs it.
@@ -93,7 +93,7 @@ manifest for that evidence.
 - `.devcontainer/post-start.sh` — automatic development setup
 - `scripts/ci/workflow-parser.sh` — host-only parser recovery
 - `scripts/bats-tools.sh` — standalone BATS dependency setup and recovery
-- `tests/test_helper/test_environment.py` — dependency cache and setup
+- `tests/test_helper/test_environment.py` — retained image seed and startup prerequisite gate
 - `.opencode/commands/update-devcontainer.md` — local upgrade and evidence-reporting guidance
 
 ## Confidence / gaps

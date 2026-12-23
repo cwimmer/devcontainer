@@ -16,10 +16,13 @@ persists across container recreation when the same named volume is used.
 Startup reuses valid dependencies and repairs incomplete or changed setup.
 First-time setup and changed pins may need network access. If setup fails,
 check its output and restart or rebuild the container. The rebuild pulls the
-published base image; the base must first be published with matching setup
-changes. Warm source checks do not install dependencies or contact version APIs.
-The cache defaults to `${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-tests`;
-`DEVCONTAINER_TEST_CACHE` overrides its parent.
+published base image. Startup checks its prerequisites before touching the
+checkout. Setup reuses matching BATS tools from that base and can fetch
+missing pins without waiting for a new image. Source checks do not install
+dependencies or contact version APIs. The BATS cache defaults to
+`${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-bats`; set
+`DEVCONTAINER_BATS_CACHE` to an absolute directory outside the checkout to
+override it.
 
 The image ships mikefarah/yq v4 for developers. Startup separately provisions
 the CI workflow parser, kislyuk/yq 3.4.3, in a host-only environment
@@ -59,8 +62,9 @@ make test_source
 pre-commit run --all-files
 ```
 
-`make test_source` runs source contracts, Python regressions, and mocked
-updater/Docker orchestration. It never builds, pulls, or runs images. For full
+`make test_source` runs the source BATS suites, including source contracts
+and mocked updater/Docker orchestration. It needs no Python test venv and
+never builds, pulls, or runs images. For full
 image validation, see [Image builds and full validation](#image-builds-and-full-validation).
 
 Run a focused source BATS suite if needed:
@@ -85,7 +89,9 @@ real Git, pre-commit, and Make in offline, disposable repositories to check
 staged content and preservation of rejected changes. The startup suite uses
 disposable checkouts to check stage failures, checkout isolation, and hook
 execution after repeated starts. The built-base suite checks the startup
-prerequisites and seeded dependencies separately. The remote-update suite runs
+prerequisites and seeded dependencies separately. It checks that an incompatible
+pre-commit version or missing seed tool produces a startup diagnostic.
+The remote-update suite runs
 the driver from outside a disposable checkout with recording Make and Git
 stubs. It checks that the driver validates unchanged pins and stops on a failure. Its
 stubbed `test_all` checks invocation only. The OpenCode suite uses a Bash Docker
@@ -111,13 +117,12 @@ the source runner suite compares the default selection against that inventory
 and checks failures, Make isolation, and blocked external commands in a
 disposable checkout. The existing BATS support suite independently checks
 that the focused wrapper can select the source runner suite and forwards
-paths and exit statuses unchanged.
-Python regression discovery covers `tests/test_*.py`. Image-only checks live in
+paths and exit statuses unchanged. The runner checks the BATS cache before
+dispatching the verified executable with both helper paths set. Run
+`make setup_tests` explicitly if the cache is missing or stale. Image-only checks live in
 `tests/runtime/` and existing Make/verifier smoke commands. Source validation
 denies unmocked Docker/curl/wget calls, including failures swallowed by a test.
-To run repository suites directly from the shared test environment, put its
-tools and Python on `PATH` and set `DEVCONTAINER_BATS_LIB_PATH` to the cache
-environment directory.
+The image retains a separate seed for its runtime checks.
 
 ### Standalone BATS setup and check
 
@@ -139,9 +144,9 @@ also run `setup` offline. The cache defaults to
 `DEVCONTAINER_BATS_CACHE` to an absolute directory outside the checkout to
 override it; an empty override uses the default.
 
-The standalone command needs no Python environment. The repository's Make,
-startup and focused test commands still use their existing setup. To run the
-offline fixture regression through that source runner after normal setup:
+The standalone command needs no Python environment. Make, startup, and the
+focused wrapper share this cache. To run the offline fixture regression after
+normal setup:
 
 ```sh
 bash tests/run-bats.sh tests/test-bats-support.bats
@@ -327,13 +332,6 @@ updatecli pipeline diff --config updatecli.d/nodejs.yaml \
 All nineteen individual upgrade targets invoke Updatecli directly. Aggregate
 and individual targets do not stage, commit, push, create backups, or modify
 existing `.backup` files. They only edit pins; success does not run validation.
-
-Ruff upgrades require coordination: pre-commit autoupdate changes only the Ruff
-hook revision in `.pre-commit-config.yaml`, while source tests use the Ruff pin
-in `tests/requirements.txt`. Update both to the same release, then run
-`make setup_tests`. Fix any Python lint and formatting issues, and verify with
-`make test_source` and `pre-commit run --all-files`. If the drift contract fails,
-coordinate the pins rather than skipping the source-tests hook.
 
 Runtime image tests select the generated asdf defaults and compare Updatecli
 and yq with their Dockerfile pins. The yq test also runs a YAML query.

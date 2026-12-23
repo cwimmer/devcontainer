@@ -11,14 +11,14 @@ confidence: high
 
 The base image provides GNU Make, Bash 4+, Go, Python 3.10+ with venv, Git, jq,
 GNU sed/coreutils, and pre-commit `4.7.0`. It seeds the reusable pinned
-BATS/helper and Python dependency cache through the shared setup helper.
-Post-start setup automatically verifies or repairs the cache and installs the
-configured Git hooks and their environments. It also sets up the host-only
-YAML parser before hook installation. Run `bash scripts/ci/workflow-parser.sh
+BATS/helper and Python dependency cache used by the image runtime checks.
+Post-start checks image prerequisites and provisions the separate source BATS
+cache through `make setup_tests`. It sets up the host-only YAML parser before
+installing the Git hooks and their environments. Run `bash scripts/ci/workflow-parser.sh
 check` for an offline check and replace `check` with `setup` to repair it.
 
-`make test_source` runs Ruff, all `tests/test_*.py` regressions, and twelve
-explicit source BATS suites. The dedicated devcontainer suite checks the config,
+`make test_source` verifies the BATS cache and runs twelve explicit source BATS
+suites without using a Python test venv. The dedicated devcontainer suite checks the config,
 including the OpenCode v2 storage mount, and the feature lock with jq. Other
 checks cover Runner.Server package identity with x64 and arm64 fixtures and
 its Go probe with local HTTP and child-process fixtures,
@@ -37,23 +37,25 @@ fail the outer runner.
 The source runner suite exercises the real runner with recording shell stubs.
 It compares default selection with the source files on disk, including native
 CI, and checks invalid selections, stage failures, inherited Make controls and
-swallowed external denials. The existing BATS support suite separately requests
+swallowed external denials. The fixture also verifies that the runner invokes the
+checked executable and replaces inherited helper paths with the checked cache.
+The existing BATS support suite separately requests
 the runner suite through the real focused wrapper, checking argument order and
 status propagation. Its check still runs if default selection omits the runner
 suite. Both use a restricted tool path to prevent recursion and real external
 calls in the disposable checkout.
 
-Routine checks do not install dependencies. Restart the container to repair
-missing/stale caches. The cache parent defaults to
-`${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-tests` and is overridable with
-`DEVCONTAINER_TEST_CACHE`. BATS helper lookup uses
-`DEVCONTAINER_BATS_LIB_PATH`; built images use `/usr/local/share`.
+Routine checks do not install dependencies. Run `make setup_tests` or restart
+the container to repair the BATS cache. The cache parent defaults to
+`${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-bats` and is overridable with
+`DEVCONTAINER_BATS_CACHE`. The runner sets `BATS_LIB_PATH` and
+`DEVCONTAINER_BATS_LIB_PATH`; built-image tests use `/usr/local/share`.
 
-The [standalone BATS command](../../CONTRIBUTING.md#standalone-bats-setup-and-check)
+The [BATS tools command](../../CONTRIBUTING.md#standalone-bats-setup-and-check)
 provisions just the three BATS tools without a venv. The existing BATS support
 suite runs disposable offline fixtures against it, covering installed seed
 reuse, pinned local clones, nested helper loading, cache repair, Git isolation
-and concurrent setup. The source runner still uses its shared Python setup.
+and concurrent setup.
 
 The pre-commit `source-tests` hook runs the complete source suite once, without
 passing filenames, when a staged existing path outside `docs/` matches,
@@ -81,8 +83,9 @@ locally; CI reruns source validation alongside the image builds.
 
 ## Image and complete remote checks
 
-`tests/runtime/test-base-runtime.bats` checks the startup prerequisites and
-seeded dependencies, exercises `file`, verifies the default asdf versions of
+`tests/runtime/test-base-runtime.bats` checks the real startup prerequisite gate
+with a wrong pre-commit version and an incomplete seed, then verifies the intact
+gate and seeded dependencies. It exercises `file`, verifies the default asdf versions of
 Updatecli and yq, and runs a basic YAML query. The Runner.Server case loads the
 same Bash/jq package gate used by the offline fixtures and applies it to the
 installed manifest, runtime files, and `PATH` apphost. BATS then builds the Go
@@ -149,7 +152,7 @@ summaries. Measure wall time separately from parallel step durations.
 - `CONTRIBUTING.md` — setup, commands, dependency and evidence boundaries
 - `Makefile` — setup/source/full and native/multi-platform image targets
 - `.pre-commit-config.yaml` — lint and filename-filtered source hook
-- `tests/run-source-tests.sh` — source suite, lint/unit discovery, external guards
+- `tests/run-source-tests.sh` — source suite selection, offline BATS cache check and external guards
 - `tests/run-bats.sh` — focused source wrapper
 - `tests/run-image-tests.sh` — image-only BATS runner
 - `tests/runtime/test-base-runtime.bats` — installed startup prerequisites, seeded dependency check, and tool smoke checks
@@ -161,7 +164,7 @@ summaries. Measure wall time separately from parallel step durations.
 - `tests/test_helper/runner-server-probe.go` — apphost startup, readiness retries, and shutdown
 - `tests/test_helper/runner-server-probe_test.go` — offline process and retry scenarios
 - `tests/requirements.txt` — Python dependency pins
-- `tests/test_helper/test_environment.py` — environment setup/check/cache
+- `tests/test_helper/test_environment.py` — retained image seed and startup prerequisite gate
 - `.devcontainer/post-start.sh` — startup setup and hook installation
 - `scripts/ci/workflow-parser.sh` — parser setup and offline check
 - `.devcontainer/devcontainer.json` — startup lifecycle and image pull
@@ -184,8 +187,6 @@ summaries. Measure wall time separately from parallel step durations.
 - `tests/test_helper/devcontainer-contract.jq` — configuration and lock expectations
 - `tests/test-source-runner-support.bats` — offline source selection, failure, Make and external guard scenarios
 - `tests/test_helper/source-runner.bash` — disposable runner checkout and recording shell stubs
-- `tests/test_validation_contracts.py` — Ruff pin contracts
-- `tests/test_validation_environment.py` — cache, setup, and helper regressions
 - `tests/test-validation-hooks-support.bats` — disposable-repository commit isolation and Make arguments
 - `tests/test-native-ci-support.bats` — native CI and release behavior
 - `tests/test_helper/native-workflow.jq` — source and publication gates
@@ -203,7 +204,7 @@ summaries. Measure wall time separately from parallel step durations.
 - `Dockerfile` — dependency pins and known amd64-only doctl archive
 
 ## Confidence / gaps
-- Solid: source/unit/mock suites and lint hooks have run successfully; per-change
+- Solid: source and mock suites and lint hooks have run successfully; per-change
   verification is recorded in the [roadmap](roadmap.md#entries).
 - Verified: [RM-009](roadmap.md#rm-009) records warm local source timings for two
   specific revisions; they do not establish hosted CI timing.

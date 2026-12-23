@@ -22,7 +22,7 @@ confidence: high
 | `scripts/` | Remote update-and-test driver, v2 image verification, and standalone BATS setup |
 | `scripts/ci/` | Native image builds, OCI identity checks, registry staging, and release promotion |
 | `updatecli.d/` | Native tool-version discovery and pin-update manifests |
-| `tests/` | BATS integration tests and Bash, Go, and Python test helpers |
+| `tests/` | BATS source and runtime tests, Bash and Go helpers, and retained image seed helper |
 | `docs/` | Design records, requests, plans, and the repository wiki |
 | `superpowers` | Git submodule pointing to `obra/superpowers`; its files are maintained in that separate repository |
 | `opencode.json` | OpenCode plugin and skill source configuration |
@@ -55,7 +55,7 @@ The image and version-management relationships are summarized in
 - `scripts/verify-opencode2.sh` — local v2 image verification
 - `scripts/bats-tools.sh` — standalone BATS setup and check
 - `tests/run-bats.sh` — focused source-test wrapper
-- `tests/run-source-tests.sh` — offline host source/unit/mock gate
+- `tests/run-source-tests.sh` — offline host BATS source gate
 - `tests/run-image-tests.sh` — built-base-image runtime BATS entry point
 - `tests/runtime/test-base-runtime.bats` — startup prerequisites, seeded dependencies, and installed-tool checks including yq and Runner.Server
 - `tests/test-runner-server-support.bats` — Runner.Server package and probe fixtures
@@ -65,10 +65,8 @@ The image and version-management relationships are summarized in
 - `tests/test_helper/runner-server-http_test.go` — loopback response and deadline fixtures
 - `tests/test_helper/runner-server-probe.go` — Runner.Server command, startup retries, and cleanup
 - `tests/test_helper/runner-server-probe_test.go` — offline lifecycle scenarios with real subprocesses
-- `tests/test_helper/test_environment.py` — pinned test setup and reusable cache
+- `tests/test_helper/test_environment.py` — retained image seed and startup prerequisite gate
 - `tests/test-container-startup-support.bats` — disposable-checkout startup scenarios
-- `tests/test_validation_contracts.py` — Ruff pin contracts
-- `tests/test_validation_environment.py` — dependency setup/cache regressions
 - `tests/test-validation-hooks-support.bats` — staged-change and commit-gate scenarios using real Git and pre-commit
 - `scripts/update-devcontainer.sh` — deterministic remote update-and-test driver
 - `tests/test-remote-update-support.bats` — offline remote sequence and failure propagation

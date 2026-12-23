@@ -617,8 +617,9 @@ independently exercises focused selection through the
 [real wrapper](../../tests/run-bats.sh). Both use the
 [disposable shell fixture](../../tests/test_helper/source-runner.bash).
 `tests/test_opencode_helpers.py` and `SourceRunnerTests` were retired after the
-replacement was proven; the [Ruff pin checks](../../tests/test_validation_contracts.py)
-and shared setup remain active.
+replacement was proven. At that revision the Ruff pin checks
+(`tests/test_validation_contracts.py` at `3d8c4e0`) and shared setup remained
+active.
 
 Before retirement, removing only the native CI registration failed the default
 inventory case. Removing only the new runner suite failed ordinary
@@ -646,6 +647,9 @@ runner to the tested shell setup. Retire unittest discovery, the Ruff pin tests
 and the remaining Python environment tests. Leave the existing image seed intact.
 
 **Basis:** [RM-001](#rm-001), 2026-12-18. CI and development share Make entry points.
+The owner approved the [design](../superpowers/specs/2026-12-23-rm-016-bats-source-cutover-design.md)
+and [implementation plan](../superpowers/plans/2026-12-23-rm-016-bats-source-cutover.md)
+before implementation.
 
 **Finish:** Fresh and warm setup work against the previous published base and
 on CI hosts. All source scenarios run through BATS, without a Python test venv.
@@ -770,7 +774,8 @@ release. Preserve the existing source and native-image validation gates.
 - `CONTRIBUTING.md` — focused validation command
 - `tests/run-source-tests.sh` — current source selection and guards
 - `tests/run-bats.sh` — focused source runner entry point
-- `tests/test_validation_contracts.py` — active Ruff pin contracts after RM-015
+- `docs/superpowers/specs/2026-12-23-rm-016-bats-source-cutover-design.md` — approved source cutover and test dispositions
+- `docs/superpowers/plans/2026-12-23-rm-016-bats-source-cutover.md` — cutover verification and delivery plan
 - `tests/test-devcontainer-support.bats` — live configuration and lock scenarios
 - `tests/test_helper/devcontainer-contract.jq` — live configuration and lock expectations
 - `tests/test-validation-hooks-support.bats` — disposable-repository commit protection

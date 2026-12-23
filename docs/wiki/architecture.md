@@ -25,11 +25,10 @@ not add Node.js. The Make targets build/check the base first as a prerequisite,
 but that local base image is not passed to the derived-image build.
 The configured dev container pulls the published base during rebuild; delivery
 of base changes therefore requires publication before a rebuild can use them.
-The base image seeds test dependencies, and post-start setup validates or repairs
-the checkout's environment and installs Git hooks.
-The standalone BATS command can reuse the installed seed tools in a separate
-cache without provisioning Python. The existing startup and source runner still
-use the shared test environment.
+The base image retains its seeded test environment for runtime checks.
+Post-start verifies the image prerequisites, then uses Make to provision a
+separate BATS cache, reusing matching seed tools. It provisions the workflow
+parser and installs Git hooks after source dependency setup succeeds.
 
 ## Version flow
 
@@ -66,8 +65,8 @@ that v2 verification runs after its builds and uses the inspected local image ID
 The full-validation suite runs the serial and parallel `test_all` graph with
 recording stubs, checking the source gate, shared base, both variants, and
 failure propagation.
-`make test_source` runs these source contracts and Python regressions without
-real image operations or live discovery. Runtime BATS checks live under `tests/runtime`.
+`make test_source` checks the BATS cache and runs the source BATS suites
+without real image operations or live discovery. Runtime BATS checks live under `tests/runtime`.
 Runner.Server's source fixtures and built-base BATS case share a Bash/jq package
 gate. The image case checks the installed package before building and running
 the Go probe, so a bad installation is rejected without launching the apphost.
@@ -97,8 +96,8 @@ serialized release job checks provenance and promotes all three indexes.
 - `scripts/verify-opencode2.sh` — local v2 metadata and runtime-version check
 - `.devcontainer/devcontainer.json` — v2 recipe and persistent volume selection
 - `.devcontainer/post-start.sh` — automatic dependency and hook setup
-- `tests/test_helper/test_environment.py` — shared seeded and checkout cache provisioning
-- `scripts/bats-tools.sh` — standalone BATS cache setup and offline check
+- `tests/test_helper/test_environment.py` — retained image seed and startup prerequisites
+- `scripts/bats-tools.sh` — source BATS cache setup and offline check
 - `tests/requirements.txt` — Python test dependency pins
 - `.github/workflows/image-build.yaml` — CI build, test, verify, and conditional push stages
 - `.github/actions/native-image/action.yml` — native setup, validation and staging
