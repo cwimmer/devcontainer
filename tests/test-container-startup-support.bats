@@ -10,7 +10,7 @@ setup() {
     outside="$fixture/outside"
     mkdir -p -- "$fixture"/{bin,home,tmp} "$outside" "$repo"
 
-    for tool in bash dirname env git pre-commit; do
+    for tool in bash cp dirname env git jq make pre-commit sed; do
         if ! executable=$(type -P "$tool"); then
             fail "$tool is required for the startup fixture"
             return 1
@@ -22,11 +22,29 @@ setup() {
         ln -s -- "$executable" "$fixture/bin/$tool"
     done
     mv -- "$fixture/bin/pre-commit" "$fixture/bin/real-pre-commit"
+    mv -- "$fixture/bin/make" "$fixture/bin/real-make"
+
+    cat > "$fixture/bin/python3" <<'BASH'
+#!/usr/bin/env bash
+case "$*" in
+    --version) printf '%s\n' "${PYTHON_VERSION:-Python 3.10.0}" ;;
+    '-m venv --help'|'-m ensurepip --version') [[ $2 != "${FAIL_MODULE:-}" ]] ;;
+    *) exit 2 ;;
+esac
+BASH
+    chmod +x -- "$fixture/bin/python3"
 
     cat > "$fixture/bin/startup-command" <<'BASH'
 #!/usr/bin/env bash
 set -e
 command_name=${0##*/}
+if [[ $# == 1 && $1 == --version ]]; then
+    if [[ $command_name == pre-commit && -n ${BAD_VERSION:-} ]]; then
+        printf '%s\n' "$BAD_VERSION"
+        exit 0
+    fi
+    exec "real-$command_name" "$@"
+fi
 printf '%s\0' "$PWD" "$command_name" "$#" "$@" >> "$STAGE_LOG"
 if [[ "$command_name" == "${FAIL_COMMAND:-}" ]]; then
     exit "$FAIL_STATUS"
@@ -36,7 +54,7 @@ if [[ "$command_name" == pre-commit ]]; then
 fi
 BASH
     chmod +x -- "$fixture/bin/startup-command"
-    for tool in python3 make workflow-parser pre-commit; do
+    for tool in make workflow-parser pre-commit; do
         ln -s startup-command "$fixture/bin/$tool"
     done
 
@@ -67,6 +85,14 @@ install_fixture_files() {
     mkdir -p -- "$workspace/.devcontainer"
     cp -- "$REPO_ROOT/.devcontainer/post-start.sh" "$workspace/.devcontainer/"
     mkdir -p "$workspace/scripts/ci"
+    cp -- "$REPO_ROOT/scripts/image-prerequisites.sh" "$workspace/scripts/real-prerequisites.sh"
+    cat > "$workspace/scripts/image-prerequisites.sh" <<'BASH'
+printf '%s\0' "$PWD" prerequisites "$#" "$@" >> "$STAGE_LOG"
+if [[ ${FAIL_COMMAND:-} == prerequisites ]]; then
+    exit "$FAIL_STATUS"
+fi
+exec bash scripts/real-prerequisites.sh "$@"
+BASH
     echo 'exec workflow-parser "$@"' > "$workspace/scripts/ci/workflow-parser.sh"
     cat > "$workspace/.pre-commit-config.yaml" <<'YAML'
 repos:
@@ -102,7 +128,7 @@ startup() {
 assert_stages() {
     local workspace=$1 count=$2
     {
-        printf '%s\0' "$workspace" python3 2 tests/test_helper/test_environment.py prerequisites
+        printf '%s\0' "$workspace" prerequisites 0
         if (( count >= 2 )); then
             printf '%s\0' "$workspace" make 1 setup_tests
         fi
@@ -153,8 +179,45 @@ assert_stage_failure() {
     assert_output $'installed\nlegacy'
 }
 
+@test "incompatible pre-commit blocks setup until restored" {
+    run startup "$repo" BAD_VERSION='pre-commit 4.7.1'
+    assert_stage_failure 1 'image prerequisites; rebuild with the updated published base'
+    assert_output --partial 'pre-commit 4.7.0 required'
+    assert_stages "$repo" 1
+    [[ ! -e $repo/.git/hooks/pre-commit ]]
+    rm -- "$fixture/stages"
+    run startup "$repo"
+    assert_success
+    assert_stages "$repo" 4
+    [[ -x $repo/.git/hooks/pre-commit ]]
+}
+
+assert_prerequisite_failure() {
+    local diagnostic=$1
+    shift
+    run startup "$repo" "$@"
+    assert_stage_failure 1 'image prerequisites; rebuild with the updated published base'
+    assert_stages "$repo" 1
+    assert_output --partial "$diagnostic"
+    rm -- "$fixture/stages"
+}
+
+@test "Python and jq prerequisites fail before setup" {
+    assert_prerequisite_failure 'Python 3.10+ required' PYTHON_VERSION='Python 3.9.24'
+    assert_prerequisite_failure 'Python 3.10+ required' PYTHON_VERSION='Python unknown'
+    assert_prerequisite_failure 'Python venv and ensurepip are required' FAIL_MODULE=venv
+    assert_prerequisite_failure 'Python venv and ensurepip are required' FAIL_MODULE=ensurepip
+    mv -- "$fixture/bin/jq" "$fixture/jq"
+    assert_prerequisite_failure 'jq required in the development container'
+    mv -- "$fixture/jq" "$fixture/bin/jq"
+
+    run startup "$repo" PYTHON_VERSION='Python 3.10.0'
+    assert_success
+    assert_stages "$repo" 4
+}
+
 @test "prerequisites failure stops startup" {
-    run startup "$repo" FAIL_COMMAND=python3 FAIL_STATUS=41
+    run startup "$repo" FAIL_COMMAND=prerequisites FAIL_STATUS=41
 
     assert_stage_failure 41 'image prerequisites; rebuild with the updated published base'
     assert_stages "$repo" 1
