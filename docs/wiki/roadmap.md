@@ -9,7 +9,7 @@ confidence: high
 
 ## BATS-first refactoring program
 
-**Next eligible project: [RM-015 — Exercise source runner boundaries from BATS](#rm-015).**
+**Next eligible project: [RM-016 — Switch the source runner and startup to shell setup](#rm-016).**
 It is planned and has no outstanding prerequisite. The owner closed
 [RM-012](#rm-012) as superseded. [RM-013](#rm-013) still needs a review
 of existing publication checks to identify any remaining work. The image runtime
@@ -31,8 +31,8 @@ RM-001 tracks the outcome; it is not a change request to implement in one go.
 | Image builds | [Command assertions](#rm-007) → [Docker stub](#rm-008) → [Full validation](#rm-009) | All delivered |
 | Image runtime | [Package identity](#rm-010) → [Server readiness](#rm-011) | Both delivered |
 | CI policy | [Source gate](#rm-012), [Publication](#rm-013) | Source gate superseded; review publication coverage |
-| Setup | [BATS setup](#rm-014), [Runner behavior](#rm-015) | RM-014 delivered; RM-015 next |
-| Cutover | [Switch runner](#rm-016) → [Remove image seed](#rm-017) → [Remove Ruff](#rm-018) | After replacement checks pass |
+| Setup | [BATS setup](#rm-014), [Runner behavior](#rm-015) | Both delivered |
+| Cutover | [Switch runner](#rm-016) → [Remove image seed](#rm-017) → [Remove Ruff](#rm-018) | RM-016 next; RM-017 and RM-018 remain sequenced behind it |
 
 **Working agreement:** one project per reviewable change. Plan just that
 project when selected. Each must leave the checkout usable without the next
@@ -593,9 +593,9 @@ and the affected wiki pages document usage, recovery, and source ownership.
 
 **Kind:** feature
 
-**Status:** planned
+**Status:** delivered
 
-**Intent:** TODO: Replace the Python wrapper and runner fixtures with shell stubs
+**Intent:** Replace the Python wrapper and runner fixtures with shell stubs
 in a disposable checkout. Keep the real runner and prevent recursive test execution.
 
 **Basis:** [RM-001](#rm-001), 2026-12-18. Guard the offline boundary before
@@ -607,6 +607,32 @@ on 2026-12-23.
 **Finish:** Focused selection preserves arguments and status, rejects runtime suites,
 isolates Make overrides and detects unmocked Docker, curl or wget even when errors are swallowed.
 
+**Delivery:** Verified on 2026-12-23 from a clean archive of local `main`,
+GitHub's default branch, at `3d8c4e0601433979aa897b13699b1bf3f92a7319`
+(coverage `ed9dd06`, retirement `18a6a09`). The
+[source runner](../../tests/run-source-tests.sh) registers the
+[default inventory and boundary suite](../../tests/test-source-runner-support.bats).
+The [existing BATS support suite](../../tests/test-bats-support.bats)
+independently exercises focused selection through the
+[real wrapper](../../tests/run-bats.sh). Both use the
+[disposable shell fixture](../../tests/test_helper/source-runner.bash).
+`tests/test_opencode_helpers.py` and `SourceRunnerTests` were retired after the
+replacement was proven; the [Ruff pin checks](../../tests/test_validation_contracts.py)
+and shared setup remain active.
+
+Before retirement, removing only the native CI registration failed the default
+inventory case. Removing only the new runner suite failed ordinary
+`make test_source` in the existing focused wrapper case. Restoring each entry
+returned its check to passing. Other probes detected inherited Make overrides,
+a bypassed deny guard, and narrowed unittest discovery. A relative `dirname`
+stub remained usable after the fixture changed directories.
+
+On the integrated commit, the affected suites passed 29/29 through
+`bash tests/run-bats.sh`; `make test_source` passed Ruff, 28 Python tests and
+195 BATS cases with external networking disabled. ShellCheck passed for the
+changed shell files. No image validation, hosted CI run, or publication was
+performed for this local change.
+
 ### RM-016
 
 **Title:** Switch the source runner and startup to shell setup
@@ -615,7 +641,7 @@ isolates Make overrides and detects unmocked Docker, curl or wget even when erro
 
 **Status:** planned
 
-**Intent:** TODO: After RM-002–RM-011 and RM-013–RM-015, switch Make, post-start and the source
+**Intent:** TODO: After RM-002–RM-011, RM-014 and RM-015, switch Make, post-start and the source
 runner to the tested shell setup. Retire unittest discovery, the Ruff pin tests
 and the remaining Python environment tests. Leave the existing image seed intact.
 
@@ -665,7 +691,7 @@ Record `make test_all` evidence separately from actual CI and publication.
 
 **Status:** idea
 
-**Intent:** TODO: Cover native CI in the source-suite selection regression.
+**Intent:** Cover native CI in the source-suite selection regression.
 Coordinate with [RM-015](#rm-015) so the BATS replacement retains this check.
 
 **Basis:** Agent-proposed during the 2026-12-20 wiki audit, recorded at the
@@ -679,6 +705,9 @@ asserted only the other ten. See [RM-015](#rm-015) for the replacement coverage.
 
 **Finish:** Removing only the native CI suite from a disposable runner fails
 the selection regression. Restoring it passes the regression and `make test_source`.
+
+**Coverage:** Verified under [RM-015](#rm-015) before Python retirement. This
+entry retains the original follow-up idea; no separate project was started.
 
 ### RM-020
 
@@ -740,6 +769,8 @@ release. Preserve the existing source and native-image validation gates.
 - `tests/test_helper/bats-tools.bash` — disposable toolchain and Git fixtures
 - `CONTRIBUTING.md` — focused validation command
 - `tests/run-source-tests.sh` — current source selection and guards
+- `tests/run-bats.sh` — focused source runner entry point
+- `tests/test_validation_contracts.py` — active Ruff pin contracts after RM-015
 - `tests/test-devcontainer-support.bats` — live configuration and lock scenarios
 - `tests/test_helper/devcontainer-contract.jq` — live configuration and lock expectations
 - `tests/test-validation-hooks-support.bats` — disposable-repository commit protection
@@ -773,5 +804,6 @@ release. Preserve the existing source and native-image validation gates.
 
 - Solid: the owner selected this direction on 2026-12-18.
 - Owner decision: RM-012 closed as superseded on 2026-12-22, without a delivery claim.
-- Verified: RM-002 through RM-011 are delivered on local `main`; see their Delivery records.
+- Verified: RM-002 through RM-011 and RM-014 through RM-015 are delivered on local
+  `main`; see their Delivery records.
 - Uncertain: remaining program implementation and image verification are pending.
