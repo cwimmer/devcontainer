@@ -2,7 +2,7 @@
 # Offline source checks. Container startup provisions dependencies separately.
 set -euo pipefail
 # Keep outer Make options and command-line overrides out of disposable fixtures.
-unset MAKEFLAGS MFLAGS MAKELEVEL MAKEOVERRIDES
+unset MAKEFLAGS MFLAGS MAKELEVEL MAKEOVERRIDES GNUMAKEFLAGS MAKEFILES
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 files=(
     "$repo/tests/test-bats-support.bats"
@@ -16,6 +16,7 @@ files=(
     "$repo/tests/test-full-validation-support.bats"
     "$repo/tests/test-runner-server-support.bats"
     "$repo/tests/test-native-ci-support.bats"
+    "$repo/tests/test-source-runner-support.bats"
 )
 focused=false
 if (( $# )); then

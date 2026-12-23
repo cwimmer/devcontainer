@@ -4,6 +4,7 @@
 
 load 'test_helper/common'
 load 'test_helper/bats-tools'
+load 'test_helper/source-runner'
 load_bats_helpers
 bats_require_minimum_version 1.5.0
 
@@ -30,6 +31,30 @@ bats_require_minimum_version 1.5.0
 @test "README lists bats as asdf-managed" {
     run grep -Fq -- '| bats | asdf |' "$REPO_ROOT/README.md"
     assert_success
+}
+
+@test "focused wrapper selects requested source suites in order" {
+    source_runner_fixture
+    local -a requested=(
+        test-source-runner-support.bats
+        tests/test-native-ci-support.bats
+        "$runner_checkout/tests/test-bats-support.bats"
+    )
+    local -a expected=(
+        "$runner_checkout/tests/test-source-runner-support.bats"
+        "$runner_checkout/tests/test-native-ci-support.bats"
+        "$runner_checkout/tests/test-bats-support.bats"
+    )
+
+    run run_source_runner run-bats.sh "${requested[@]}"
+    assert_success
+    assert_runner_events environment ruff-check ruff-format bats
+    assert_runner_bats_args "${expected[@]}"
+
+    FAIL_STAGE=bats run run_source_runner run-bats.sh "${requested[@]}"
+    assert_failure 42
+    assert_runner_events environment ruff-check ruff-format bats
+    assert_runner_bats_args "${expected[@]}"
 }
 
 @test "standalone BATS setup runs a nested suite without Python" {
