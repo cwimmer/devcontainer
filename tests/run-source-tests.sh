@@ -18,13 +18,11 @@ files=(
     "$repo/tests/test-native-ci-support.bats"
     "$repo/tests/test-source-runner-support.bats"
 )
-focused=false
 if (( $# )); then
     if [[ "$1" != --bats || $# -lt 2 ]]; then
         echo "usage: run-source-tests.sh [--bats SOURCE_FILE ...]" >&2
         exit 2
     fi
-    focused=true
     shift
     selected=()
     for argument in "$@"; do
@@ -42,8 +40,8 @@ if (( $# )); then
     done
     files=("${selected[@]}")
 fi
-environment="$(python3 "$repo/tests/test_helper/test_environment.py" check)"
-export PATH="$environment/venv/bin:$environment/bats/bin:$PATH"
+environment="$(bash "$repo/scripts/bats-tools.sh" check)"
+export PATH="$environment/bats/bin:$PATH"
 export BATS_LIB_PATH="$environment"
 export DEVCONTAINER_BATS_LIB_PATH="$environment"
 guard="$(mktemp -d)"
@@ -62,10 +60,4 @@ for command in docker curl wget; do
     ln -s "$repo/tests/test_helper/deny-external.sh" "$guard/$command"
 done
 export PATH="$guard:$PATH"
-python="$environment/venv/bin/python"
-"$python" -m ruff check "$repo/tests/test_helper" "$repo"/tests/test_*.py
-"$python" -m ruff format --check "$repo/tests/test_helper" "$repo"/tests/test_*.py
-if [[ "$focused" == false ]]; then
-    "$python" -m unittest discover -s "$repo/tests" -p 'test_*.py' -v
-fi
 "$environment/bats/bin/bats" "${files[@]}"

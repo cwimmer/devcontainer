@@ -108,7 +108,7 @@ upgrade:
 
 .PHONY: setup_tests
 setup_tests:
-	python3 tests/test_helper/test_environment.py setup
+	bash scripts/bats-tools.sh setup
 
 .PHONY: test_source
 test_source:

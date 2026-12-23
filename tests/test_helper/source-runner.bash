@@ -9,8 +9,9 @@ source_runner_fixture() {
     runner_events="$fixture/events"
     runner_bats_args="$fixture/bats arguments"
     runner_fallback_log="$fixture/external fallback"
-    mkdir -p -- "$runner_checkout/tests/test_helper" "$runner_outside" "$runner_bin" \
-        "$runner_tmp" "$fixture/home" "$runner_environment"/{venv,bats}/bin || return
+    runner_library_inputs="$fixture/library inputs"
+    mkdir -p -- "$runner_checkout"/{scripts,tests/test_helper} "$runner_outside" "$runner_bin" \
+        "$runner_tmp" "$fixture/home" "$runner_environment/bats/bin" || return
     cp -- "$REPO_ROOT/tests/"{run-bats.sh,run-source-tests.sh} "$runner_checkout/tests/" || return
     cp -- "$REPO_ROOT/tests/test_helper/deny-external.sh" "$runner_checkout/tests/test_helper/" || return
 
@@ -31,20 +32,12 @@ case "${0##*/}" in
         printf '%s\n' "${0##*/}" >> "$FALLBACK_LOG"
         exit 91
         ;;
-    python3)
-        [[ $# == 2 && $1 == "$CHECKOUT/tests/test_helper/test_environment.py" && $2 == check ]]
-        stage=environment
-        ;;
-    python)
-        # The fixture has no Python files, so the Ruff source glob stays literal.
-        helper="$CHECKOUT/tests/test_helper"
-        sources="$CHECKOUT/tests/test_*.py"
-        case "$(printf '%q ' "$@")" in
-            "$(printf '%q ' -m ruff check "$helper" "$sources")") stage=ruff-check ;;
-            "$(printf '%q ' -m ruff format --check "$helper" "$sources")") stage=ruff-format ;;
-            "$(printf '%q ' -m unittest discover -s "$CHECKOUT/tests" -p 'test_*.py' -v)") stage=unittest ;;
-            *) printf 'unexpected cached Python call: %s\n' "$*" >&2; exit 92 ;;
-        esac
+    bats-tools.sh)
+        if [[ $0 != "$CHECKOUT/scripts/bats-tools.sh" || $# != 1 || ${1-} != check ]]; then
+            printf 'unexpected bats-tools action: %s\n' "$*" >&2
+            exit 92
+        fi
+        stage=check
         ;;
     bats) stage=bats ;;
 esac
@@ -59,11 +52,33 @@ if [[ ${CHECK_MAKE_ISOLATION:-} == 1 ]]; then
 fi
 
 case "$stage" in
-    environment)
+    check)
+        for variable in BATS_LIB_PATH DEVCONTAINER_BATS_LIB_PATH; do
+            if [[ -v $variable ]]; then
+                printf '%s=%q\n' "$variable" "${!variable}"
+            else
+                printf '%s is unset\n' "$variable"
+            fi
+        done > "$LIBRARY_INPUTS"
         [[ ${FAIL_STAGE:-} != "$stage" ]] || exit 42
         printf '%s\n' "$ENVIRONMENT"
         ;;
     bats)
+        expected="$ENVIRONMENT/bats/bin/bats"
+        if [[ $0 != "$expected" ]]; then
+            printf 'ambient BATS invoked: %s\n' "$0" >> "$FALLBACK_LOG"
+            exit 94
+        fi
+        if [[ $(command -v bats) != "$expected" ]]; then
+            printf 'incorrect BATS on PATH\n' >&2
+            exit 94
+        fi
+        for variable in BATS_LIB_PATH DEVCONTAINER_BATS_LIB_PATH; do
+            if [[ ! -v $variable || ${!variable} != "$ENVIRONMENT" ]]; then
+                printf 'incorrect %s\n' "$variable" >&2
+                exit 94
+            fi
+        done
         if (( $# )); then
             printf '%s\0' "$@" >> "$BATS_ARGS"
         fi
@@ -75,10 +90,10 @@ esac
 [[ ${FAIL_STAGE:-} != "$stage" ]] || exit 42
 SH
     chmod +x -- "$runner_bin/record" || return
-    for tool in python3 docker curl wget; do
+    for tool in bats docker curl wget; do
         ln -s -- record "$runner_bin/$tool" || return
     done
-    ln -s -- "$runner_bin/record" "$runner_environment/venv/bin/python" || return
+    ln -s -- "$runner_bin/record" "$runner_checkout/scripts/bats-tools.sh" || return
     ln -s -- "$runner_bin/record" "$runner_environment/bats/bin/bats"
 }
 
@@ -87,17 +102,20 @@ run_source_runner() {
     shift
     local -a controls=()
     for variable in FAIL_STAGE EXTERNAL_COMMAND CHECK_MAKE_ISOLATION \
-        MAKEFLAGS MFLAGS MAKELEVEL MAKEOVERRIDES GNUMAKEFLAGS MAKEFILES; do
+        MAKEFLAGS MFLAGS MAKELEVEL MAKEOVERRIDES GNUMAKEFLAGS MAKEFILES \
+        BATS_LIB_PATH DEVCONTAINER_BATS_LIB_PATH; do
         if [[ -v $variable ]]; then
             controls+=("$variable=${!variable}")
         fi
     done
-    : > "$runner_events" && : > "$runner_bats_args" && : > "$runner_fallback_log" || return
+    : > "$runner_events" && : > "$runner_bats_args" && : > "$runner_fallback_log" &&
+        : > "$runner_library_inputs" || return
     (
         cd -- "$runner_outside" || exit
         "$runner_bin/env" -i PATH="$runner_bin" HOME="${runner_outside%/*}/home" TMPDIR="$runner_tmp" \
             CHECKOUT="$runner_checkout" ENVIRONMENT="$runner_environment" \
             EVENT_LOG="$runner_events" BATS_ARGS="$runner_bats_args" FALLBACK_LOG="$runner_fallback_log" \
+            LIBRARY_INPUTS="$runner_library_inputs" \
             "${controls[@]}" bash "$runner_checkout/tests/$runner" "$@"
     )
 }

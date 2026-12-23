@@ -18,10 +18,13 @@ setup() {
         expected+=("$runner_checkout/tests/${suite##*/}")
     done
 
+    unset BATS_LIB_PATH DEVCONTAINER_BATS_LIB_PATH
     run run_source_runner run-source-tests.sh
     assert_success
-    assert_runner_events environment ruff-check ruff-format unittest bats
+    assert_runner_events check bats
     assert_runner_bats_args --unordered "${expected[@]}"
+    assert_equal "$(cat "$runner_library_inputs")" \
+        $'BATS_LIB_PATH is unset\nDEVCONTAINER_BATS_LIB_PATH is unset'
 }
 
 assert_rejected_selection() {
@@ -51,7 +54,7 @@ assert_rejected_selection() {
 @test "source runner stops at the first failing stage" {
     local stage
     local -a attempted=()
-    for stage in environment ruff-check ruff-format unittest bats; do
+    for stage in check bats; do
         attempted+=("$stage")
         echo "# failed stage: $stage" >&3
         FAIL_STAGE="$stage" run run_source_runner run-source-tests.sh
@@ -69,7 +72,7 @@ assert_rejected_selection() {
         GNUMAKEFLAGS='OPENCODE_TAG=poison' MAKEFILES="$runner_outside/poison.mk" \
         run run_source_runner run-source-tests.sh
     assert_success
-    assert_runner_events environment ruff-check ruff-format unittest bats
+    assert_runner_events check bats
 }
 
 @test "swallowed external calls still fail the source runner" {
@@ -79,6 +82,6 @@ assert_rejected_selection() {
         [[ ! -s $runner_fallback_log ]] || fail "Reached fallback sentinel: $(cat -- "$runner_fallback_log")"
         assert_failure 97
         [[ $stderr == *"unmocked external command: $command"* ]] || fail "Missing denial for $command: $stderr"
-        assert_runner_events environment ruff-check ruff-format unittest bats
+        assert_runner_events check bats
     done
 }
