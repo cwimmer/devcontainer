@@ -338,7 +338,10 @@ bats_require_minimum_version 1.5.0
         assert_success
         [[ $(fixture_snapshot "$cache" "$fixture/share" "$runtime") == "$before" ]]
         case "$scenario" in
-            execution) mv -- "$fixture/saved" "$runtime/libexec/bats-core/bats-exec-test" ;;
+            execution)
+                rm -- "$fixture/bin/bats" "$fixture/bin/bats-exec-test"
+                mv -- "$fixture/saved" "$runtime/libexec/bats-core/bats-exec-test"
+                ;;
             version) mv -- "$fixture/saved" "$runtime/bin/bats" ;;
             missing-library) mv -- "$fixture/saved" "$share/bats-support" ;;
             stale-library) fixture_git -C "$share/bats-assert" checkout -q --detach "v$assert_pin" ;;

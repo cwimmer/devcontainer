@@ -24,7 +24,7 @@ require_gnu cp 'GNU coreutils'
 if ! version=$(python3 --version) ||
     [[ ! $version =~ ^Python\ ([0-9]+)\.([0-9]+)(\.[0-9]+)?$ ]] ||
     (( 10#${BASH_REMATCH[1]} < 3 || (10#${BASH_REMATCH[1]} == 3 && 10#${BASH_REMATCH[2]} < 10) )); then
-    fail 'Python 3.10+ required; run make setup_tests with newer Python'
+    fail 'Python 3.10+ required; upgrade Python or rebuild with the updated published base'
 fi
 if ! python3 -m venv --help >/dev/null || ! python3 -m ensurepip --version >/dev/null; then
     fail 'Python venv and ensurepip are required'

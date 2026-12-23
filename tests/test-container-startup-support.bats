@@ -203,8 +203,9 @@ assert_prerequisite_failure() {
 }
 
 @test "Python and jq prerequisites fail before setup" {
-    assert_prerequisite_failure 'Python 3.10+ required' PYTHON_VERSION='Python 3.9.24'
-    assert_prerequisite_failure 'Python 3.10+ required' PYTHON_VERSION='Python unknown'
+    local python_diagnostic='Python 3.10+ required; upgrade Python or rebuild with the updated published base'
+    assert_prerequisite_failure "$python_diagnostic" PYTHON_VERSION='Python 3.9.24'
+    assert_prerequisite_failure "$python_diagnostic" PYTHON_VERSION='Python unknown'
     assert_prerequisite_failure 'Python venv and ensurepip are required' FAIL_MODULE=venv
     assert_prerequisite_failure 'Python venv and ensurepip are required' FAIL_MODULE=ensurepip
     mv -- "$fixture/bin/jq" "$fixture/jq"
