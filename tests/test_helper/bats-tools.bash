@@ -16,6 +16,7 @@ bats_tools_fixture() {
     cat > "$fixture/bin/git" <<'BASH'
 #!/usr/bin/env bash
 set -eu
+export GIT_ALLOW_PROTOCOL=file
 if [[ $1 == -C && ${3:-} == fetch ]]; then
     url=${@: -2:1}
     refspec=${@: -1}
@@ -35,9 +36,12 @@ if [[ $1 == -C && ${3:-} == fetch ]]; then
     fi
     [[ $refspec == refs/tags/v* && ${refspec%:*} == "${refspec#*:}" ]]
     [[ ! ${GIT_CONFIG_COUNT+x} && ! ${GIT_CONFIG_KEY_0+x} && ! ${GIT_CONFIG_VALUE_0+x} ]]
-    export GIT_ALLOW_PROTOCOL=file
     exec real-git -C "$2" fetch --quiet --depth 1 -- \
         "file://$ORIGINS/$project" "$refspec"
+fi
+if [[ $1 == clone || $1 == fetch || ( $1 == -C && ${3:-} == clone ) ]]; then
+    printf 'unexpected git provisioning: %s\n' "$*" >> "$TRACE"
+    exit 91
 fi
 exec real-git "$@"
 BASH
