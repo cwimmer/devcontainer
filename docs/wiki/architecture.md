@@ -1,7 +1,7 @@
 ---
 title: Architecture
 type: architecture
-updated: 2026-12-21
+updated: 2026-12-23
 confidence: high
 ---
 
@@ -27,6 +27,9 @@ The configured dev container pulls the published base during rebuild; delivery
 of base changes therefore requires publication before a rebuild can use them.
 The base image seeds test dependencies, and post-start setup validates or repairs
 the checkout's environment and installs Git hooks.
+The standalone BATS command can reuse the installed seed tools in a separate
+cache without provisioning Python. The existing startup and source runner still
+use the shared test environment.
 
 ## Version flow
 
@@ -95,6 +98,7 @@ serialized release job checks provenance and promotes all three indexes.
 - `.devcontainer/devcontainer.json` — v2 recipe and persistent volume selection
 - `.devcontainer/post-start.sh` — automatic dependency and hook setup
 - `tests/test_helper/test_environment.py` — shared seeded and checkout cache provisioning
+- `scripts/bats-tools.sh` — standalone BATS cache setup and offline check
 - `tests/requirements.txt` — Python test dependency pins
 - `.github/workflows/image-build.yaml` — CI build, test, verify, and conditional push stages
 - `.github/actions/native-image/action.yml` — native setup, validation and staging

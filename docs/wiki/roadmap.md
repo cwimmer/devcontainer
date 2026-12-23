@@ -1,7 +1,7 @@
 ---
 title: Roadmap
 type: operations
-updated: 2026-12-22
+updated: 2026-12-23
 confidence: high
 ---
 
@@ -560,6 +560,8 @@ gates. Reconcile the remaining scope with those checks before starting this proj
 two libraries. Exercise it in isolation before switching startup to it.
 
 **Basis:** [RM-001](#rm-001), 2026-12-18. Reproducible setup does not require a Python virtual environment.
+The owner approved the [design](../superpowers/specs/2026-12-22-rm-014-bats-tools-design.md)
+and [implementation plan](../superpowers/plans/2026-12-22-rm-014-bats-tools.md).
 
 **Finish:** Matching image tools are reused. Changed pins, incomplete setup,
 spaced paths, unsafe links and concurrent setup have safe outcomes; warm checks never install.
@@ -703,6 +705,11 @@ release. Preserve the existing source and native-image validation gates.
 - `docs/superpowers/plans/2026-12-21-rm-010-runner-server-package.md` — fixture, built-image, and integration verification
 - `docs/superpowers/specs/2026-12-21-rm-011-runner-server-runtime-design.md` — approved startup, retry and shutdown scope
 - `docs/superpowers/plans/2026-12-21-rm-011-runner-server-runtime.md` — source, image and integration verification
+- `docs/superpowers/specs/2026-12-22-rm-014-bats-tools-design.md` — approved standalone BATS setup contract
+- `docs/superpowers/plans/2026-12-22-rm-014-bats-tools.md` — standalone BATS implementation and verification
+- `scripts/bats-tools.sh` — standalone command
+- `tests/test-bats-support.bats` — standalone setup and cache regressions
+- `tests/test_helper/bats-tools.bash` — disposable toolchain and Git fixtures
 - `CONTRIBUTING.md` — focused validation command
 - `tests/run-source-tests.sh` — current source selection and guards
 - `tests/test-devcontainer-support.bats` — live configuration and lock scenarios

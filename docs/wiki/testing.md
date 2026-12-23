@@ -1,7 +1,7 @@
 ---
 title: Testing
 type: testing
-updated: 2026-12-21
+updated: 2026-12-23
 confidence: high
 ---
 
@@ -43,6 +43,12 @@ missing/stale caches. The cache parent defaults to
 `${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-tests` and is overridable with
 `DEVCONTAINER_TEST_CACHE`. BATS helper lookup uses
 `DEVCONTAINER_BATS_LIB_PATH`; built images use `/usr/local/share`.
+
+The [standalone BATS command](../../CONTRIBUTING.md#standalone-bats-setup-and-check)
+provisions just the three BATS tools without a venv. The existing BATS support
+suite runs disposable offline fixtures against it, covering installed seed
+reuse, pinned local clones, nested helper loading, cache repair, Git isolation
+and concurrent setup. The source runner still uses its shared Python setup.
 
 The pre-commit `source-tests` hook runs the complete source suite once, without
 passing filenames, when a staged existing path outside `docs/` matches,
@@ -157,7 +163,9 @@ summaries. Measure wall time separately from parallel step durations.
 - `tests/test-container-startup-support.bats` — startup failure, checkout isolation, and hook preservation scenarios
 - `tests/test_helper/common.bash` — portable helper resolution
 - `tests/test_helper/deny-external.sh` — fail-closed external command guard
-- `tests/test-bats-support.bats` — BATS installation, documentation and Make availability contracts
+- `scripts/bats-tools.sh` — standalone BATS setup and offline verification
+- `tests/test-bats-support.bats` — BATS wiring, documentation, Make availability and standalone setup contracts
+- `tests/test_helper/bats-tools.bash` — isolated local Git, image seed and nested BATS fixtures
 - `tests/test-gh-support.bats` — gh installation, documentation and Make availability contracts
 - `tests/test-file-support.bats` — README contract only
 - `tests/test-opencode-support.bats` — native Updatecli, pin-only Make routing, ordered image and verifier traces

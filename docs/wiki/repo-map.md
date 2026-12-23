@@ -1,7 +1,7 @@
 ---
 title: Repo Map
 type: repo-map
-updated: 2026-12-21
+updated: 2026-12-23
 confidence: high
 ---
 
@@ -19,7 +19,7 @@ confidence: high
 | `.github/workflows/` | GitHub Actions image build, verification, and publication workflow |
 | `.github/actions/native-image/` | Composite action for one architecture: build, verify, and stage trusted results |
 | `.opencode/` | OpenCode command configuration |
-| `scripts/` | Remote update-and-test driver and v2 image verification |
+| `scripts/` | Remote update-and-test driver, v2 image verification, and standalone BATS setup |
 | `scripts/ci/` | Native image builds, OCI identity checks, registry staging, and release promotion |
 | `updatecli.d/` | Native tool-version discovery and pin-update manifests |
 | `tests/` | BATS integration tests and Bash, Go, and Python test helpers |
@@ -53,6 +53,7 @@ The image and version-management relationships are summarized in
 - `.opencode/commands/update-devcontainer.md` — OpenCode version-update workflow instructions
 - `updatecli.d/` — native tool-version discovery and pin updates through Make, including `yq.yaml` for stable v4
 - `scripts/verify-opencode2.sh` — local v2 image verification
+- `scripts/bats-tools.sh` — standalone BATS setup and check
 - `tests/run-bats.sh` — focused source-test wrapper
 - `tests/run-source-tests.sh` — offline host source/unit/mock gate
 - `tests/run-image-tests.sh` — built-base-image runtime BATS entry point
@@ -71,7 +72,8 @@ The image and version-management relationships are summarized in
 - `tests/test-validation-hooks-support.bats` — staged-change and commit-gate scenarios using real Git and pre-commit
 - `scripts/update-devcontainer.sh` — deterministic remote update-and-test driver
 - `tests/test-remote-update-support.bats` — offline remote sequence and failure propagation
-- `tests/test-bats-support.bats` — BATS wiring checks
+- `tests/test-bats-support.bats` — BATS wiring and standalone setup checks
+- `tests/test_helper/bats-tools.bash` — isolated BATS provisioning fixtures
 - `tests/test-gh-support.bats` — GitHub CLI installation checks
 - `tests/test-file-support.bats` — file-command README contract
 - `tests/test-opencode-support.bats` — updater checks and ordered image and verifier call traces

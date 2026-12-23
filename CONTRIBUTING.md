@@ -109,8 +109,37 @@ Source BATS files are explicitly selected from `tests/test-*-support.bats`;
 Python regression discovery covers `tests/test_*.py`. Image-only checks live in
 `tests/runtime/` and existing Make/verifier smoke commands. Source validation
 denies unmocked Docker/curl/wget calls, including failures swallowed by a test.
-Direct provisioned BATS usage needs the cache's tools and Python on `PATH` and
-`DEVCONTAINER_BATS_LIB_PATH` set to the cache environment directory.
+To run repository suites directly from the shared test environment, put its
+tools and Python on `PATH` and set `DEVCONTAINER_BATS_LIB_PATH` to the cache
+environment directory.
+
+### Standalone BATS setup and check
+
+To use only the Dockerfile-pinned BATS executable and helper libraries on a
+Linux host with Bash, Git, GNU tools and `flock`, run:
+
+```sh
+bash scripts/bats-tools.sh setup
+bats_home="$(bash scripts/bats-tools.sh check)" &&
+  DEVCONTAINER_BATS_LIB_PATH="$bats_home" \
+  "$bats_home/bats/bin/bats" path/to/your-suite.bats
+```
+
+Both commands print the verified environment directory. `setup` reuses matching
+image tools and may fetch missing or stale ones. `check` runs offline and never
+installs or repairs; rerun `setup` to repair a damaged cache. A valid cache can
+also run `setup` offline. The cache defaults to
+`${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-bats`. Set
+`DEVCONTAINER_BATS_CACHE` to an absolute directory outside the checkout to
+override it; an empty override uses the default.
+
+The standalone command needs no Python environment. The repository's Make,
+startup and focused test commands still use their existing setup. To run the
+offline fixture regression through that source runner after normal setup:
+
+```sh
+bash tests/run-bats.sh tests/test-bats-support.bats
+```
 
 ## Image builds and full validation
 

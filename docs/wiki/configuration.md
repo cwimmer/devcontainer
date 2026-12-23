@@ -1,7 +1,7 @@
 ---
 title: Configuration
 type: configuration
-updated: 2026-12-21
+updated: 2026-12-23
 confidence: high
 ---
 
@@ -65,8 +65,14 @@ the image's developer-facing yq in the host cache under
 `devcontainer-workflow-parser`. The parser is not an image seed dependency.
 
 `DEVCONTAINER_BATS_LIB_PATH` selects portable BATS helper libraries for source
-runs. The built-image fallback remains `/usr/local/share`. Pre-commit adds a
-filename-filtered source test hook alongside its existing lint hooks; see
+runs. The built-image fallback remains `/usr/local/share`. Standalone BATS
+setup uses a separate cache under
+`${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-bats`; a nonempty
+`DEVCONTAINER_BATS_CACHE` must be an absolute path outside the checkout. Only
+the three BATS pins select the cache entry. See the
+[standalone guide](../../CONTRIBUTING.md#standalone-bats-setup-and-check).
+
+Pre-commit adds a filename-filtered source test hook alongside its existing lint hooks; see
 [testing](testing.md#source-and-commit-gate) for the `docs/` exception and
 deletion limitation.
 The Runner.Server source checks use an installed Go toolchain; the built-base
@@ -92,6 +98,7 @@ for the checkout workflow.
 - https://opencode.ai/docs/instructions — OpenCode v2 instruction discovery
 - `.gitmodules` — Superpowers submodule source
 - `tests/test_helper/test_environment.py` — dependency cache configuration
+- `scripts/bats-tools.sh` — standalone BATS pin and cache configuration
 - `tests/test_helper/common.bash` — helper-library path configuration
 - `tests/test_helper/runner-server-go.bash` — offline Go environment for BATS
 - `tests/runtime/test-base-runtime.bats` — system Go selection for the image probe
