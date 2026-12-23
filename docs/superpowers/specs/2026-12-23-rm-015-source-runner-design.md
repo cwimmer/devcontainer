@@ -17,8 +17,11 @@ suffice. This change is scoped to RM-015.
 
 1. **Dedicated source runner suite (selected).** Add
    `tests/test-source-runner-support.bats` and register it in
-   `tests/run-source-tests.sh`. A single fixture exercises both entry points,
-   and the default selection check also covers the suite's own registration.
+   `tests/run-source-tests.sh`. Put the default inventory check in the new
+   suite and the focused wrapper scenario in the already-registered
+   `tests/test-bats-support.bats`. Both use the same fixture. The focused
+   scenario explicitly requests the new suite, so it can catch an omission
+   even when the new suite never runs.
 2. **Extend `tests/test-bats-support.bats`.** Reuse an existing registration,
    but keep a separate runner fixture inside a suite that already covers
    BATS installation and standalone provisioning. A dedicated suite keeps the
@@ -26,10 +29,11 @@ suffice. This change is scoped to RM-015.
 
 ## Disposable fixture
 
-Copy `tests/run-bats.sh`, `tests/run-source-tests.sh`, and
-`tests/test_helper/deny-external.sh` into a disposable checkout. Give the
-checkout and fake environment paths spaces and invoke the copied entry points
-from outside the checkout. Use a clean environment and a restricted `PATH`
+Share the runner fixture between the two suites. Copy `tests/run-bats.sh`,
+`tests/run-source-tests.sh`, and `tests/test_helper/deny-external.sh` into a
+disposable checkout. Use paths with spaces for the checkout and fake
+environment, and invoke the copied entry points from outside the checkout.
+Use a clean environment and a restricted `PATH`
 with only the necessary real shell utilities and fixture stubs. Keep all
 fixture writes in disposable storage.
 
@@ -42,11 +46,18 @@ restricted `PATH` behind the real runner's guard. If the guard is missing or
 misorders `PATH`, the sentinels expose the bypass without contacting Docker or
 the network.
 
-For default runs, derive the expected suite inventory from the real checkout's
-top-level `tests/test-*-support.bats` files. Compare the recorded absolute
-arguments with that inventory as an unordered list, preserving multiplicity so
-duplicates fail. Do not derive the expected list from the copied runner.
-Keep the runner's explicit allowlist; this is a check of its contents.
+In `test-source-runner-support.bats`, derive the expected default suite
+inventory from the real checkout's top-level `tests/test-*-support.bats`
+files. Compare the recorded absolute arguments with that inventory as an
+unordered list, preserving multiplicity so duplicates fail. Do not derive the
+expected list from the copied runner. Keep the runner's explicit allowlist.
+
+In `test-bats-support.bats`, give the focused wrapper scenario a fixed,
+ordered selection that includes `test-source-runner-support.bats`. The two
+suites are registered separately in the outer source run; the inner BATS
+stub only records arguments. A missing registration therefore causes the
+focused wrapper scenario to fail with an unknown-source-suite diagnostic
+even if the new suite itself is absent from the outer run.
 
 ## Scenario coverage and disposition
 
@@ -56,7 +67,7 @@ covering, although some assertions belong in a different scenario.
 
 | Existing test | Failure it prevents and BATS replacement |
 | --- | --- |
-| `RunnerTests.test_wrapper_delegates_spaced_arguments_and_preserves_status` | The wrapper can split arguments, forward the wrong selection, or hide a failing child. Invoke the real wrapper with valid suite names in deliberately chosen order, exercising a basename, a `tests/`-relative path, and a spaced absolute path. Compare the complete BATS argument vector, and require both success and propagation of a distinctive child failure. Test rejection of `--filter` separately; the real runner does not accept it. |
+| `RunnerTests.test_wrapper_delegates_spaced_arguments_and_preserves_status` | The wrapper can split arguments, forward the wrong selection, or hide a failing child. In `test-bats-support.bats`, invoke the real wrapper with valid suite names in deliberately chosen order, including the new runner suite and exercising a basename, a `tests/`-relative path, and a spaced absolute path. Compare the complete BATS argument vector, and require both success and propagation of a distinctive child failure. Test rejection of `--filter` separately; the real runner does not accept it. |
 | `SourceRunnerTests.test_source_pipeline_runs_lint_units_and_explicit_source_suites` | A default run can skip checks, omit a source suite, or include a runtime suite. Verify the environment check, Ruff check and format, unittest discovery, and BATS run in order. Compare the exact suite membership against the independent inventory, including native CI and the new suite. Verify focused runs keep both Ruff stages and omit unittest discovery. |
 | `SourceRunnerTests.test_each_stage_failure_propagates_and_stops_later_stages` | A stage failure can become success, have its status replaced, or allow later work. Inject failure at the environment check, both Ruff stages, unittest discovery, and BATS. Require the injected status and the stage trace ending at the failing stage. |
 | `SourceRunnerTests.test_unmocked_external_commands_fail_even_when_swallowed` | A source check can attempt an external command yet report success. For each of `docker`, `curl`, and `wget`, have the BATS stub suppress the command's diagnostic and swallow its failure. Require the outer runner to report `unmocked external command: <command>` and exit `97`, with no fallback sentinel invoked. |
@@ -65,19 +76,31 @@ covering, although some assertions belong in a different scenario.
 
 ## Verification, wiki, and delivery
 
-1. Keep the Python coverage until the registered BATS replacement passes
-   through `bash tests/run-bats.sh tests/test-source-runner-support.bats`.
-   In a disposable checkout, remove only `tests/test-native-ci-support.bats`
-   from the runner's default list. Require the default-selection scenario to
-   fail on that omission, then restore the line and show it passes. Verify the
-   inherited-Make regression against the old cleanup and the fixed runner.
+1. Keep the Python coverage until the registered BATS replacement passes:
+   `bash tests/run-bats.sh tests/test-bats-support.bats tests/test-source-runner-support.bats`.
+   Demonstrate both omissions in disposable checkouts of the pending change.
+   Leave both `.bats` files on disk and change only the named registration in
+   `tests/run-source-tests.sh` for each probe.
+   - Remove `tests/test-native-ci-support.bats`. Run the new suite through
+     `bash tests/run-bats.sh tests/test-source-runner-support.bats` and verify
+     that its default inventory scenario fails on the missing suite. Restore
+     the entry and rerun the same command successfully.
+   - Remove `tests/test-source-runner-support.bats`. Run the ordinary,
+     unfiltered `make test_source` offline after setup. Verify that
+     `test-bats-support.bats` still runs its focused wrapper scenario and that
+     this scenario fails because the requested runner suite is unknown.
+     Restore the entry and rerun `make test_source` successfully. The restored
+     run must execute both the focused wrapper and default inventory scenarios.
+
+   Verify the inherited-Make regression against the old cleanup and the fixed
+   runner.
    In a separate disposable copy, bypass the deny guard and verify that only
    the fallback sentinel can be reached and the denial scenario fails.
 2. After the replacement is proven, delete
    `tests/test_opencode_helpers.py`, which contains only `RunnerTests`, and
    remove `SourceRunnerTests` and its unused imports from
-   `tests/test_validation_contracts.py`. Keep the Ruff tests. Rerun the affected
-   BATS suite through the focused wrapper and run `make test_source` offline
+   `tests/test_validation_contracts.py`. Keep the Ruff tests. Rerun both affected
+   BATS suites through the focused wrapper and run `make test_source` offline
    after setup.
 3. Update `CONTRIBUTING.md` and affected wiki claims, links, and Source maps in
    the same change. Search every `## Source map` for affected paths, including
@@ -117,7 +140,8 @@ covering, although some assertions belong in a different scenario.
   offline check before dispatching Ruff, unittest, and BATS. Its EXIT trap uses
   the log from `tests/test_helper/deny-external.sh` to turn a swallowed denial
   into exit `97`. `tests/test_validation_contracts.py` checks ten suites while
-  the runner registers eleven, including native CI.
+  the runner registers eleven, including native CI and `test-bats-support.bats`.
+  `Makefile` invokes the source runner without a selection for `make test_source`.
 - **Inferred from source:** The filename convention documented in
   `CONTRIBUTING.md` provides an independent inventory. A nested BATS recorder
   lets the runner select the new suite without recursively executing it.
