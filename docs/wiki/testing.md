@@ -212,6 +212,7 @@ summaries. Measure wall time separately from parallel step durations.
 - Verified: [RM-009](roadmap.md#rm-009) records warm local source timings for two
   specific revisions; they do not establish hosted CI timing.
 - Solid: the linked hosted results apply to the cited commits only.
-- Uncertain: current registry manifests were not independently inspected.
+- Verified: [RM-018](roadmap.md#rm-018) records hosted results and independent
+  GHCR index reads for all three tags at `1e98ce4` on 2026-12-23. Tags can move.
   See [resolved questions](open-questions.md#recently-resolved)
   for the historical ARM64 `doctl` smoke check; it does not verify a new image.

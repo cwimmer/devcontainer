@@ -9,8 +9,8 @@ confidence: high
 
 ## BATS-first refactoring program
 
-**Next eligible project: [RM-018 — Remove Ruff hooks and verify the program outcome](#rm-018).**
-Image verification awaits the next push to `main`. [RM-001](#rm-001) remains open.
+**[RM-018](#rm-018) delivered:** the BATS cutover passed hosted image
+verification on `main` at `1e98ce4`.
 
 [RM-017](#rm-017) removed the image seed after RM-016's source cutover. The owner closed
 [RM-012](#rm-012) as superseded. [RM-013](#rm-013) still needs a review
@@ -34,9 +34,7 @@ RM-001 tracks the outcome; it is not a change request to implement in one go.
 | Image runtime | [Package identity](#rm-010) → [Server readiness](#rm-011) | Both delivered |
 | CI policy | [Source gate](#rm-012), [Publication](#rm-013) | Source gate superseded; review publication coverage |
 | Setup | [BATS setup](#rm-014), [Runner behavior](#rm-015) | Both delivered |
-| Cutover | [Switch runner](#rm-016) → [Remove image seed](#rm-017) → [Remove Ruff](#rm-018) | RM-016 and RM-017 delivered; RM-018 next |
-
-The owner selected hosted CI for the remaining [image verification](#rm-018).
+| Cutover | [Switch runner](#rm-016) → [Remove image seed](#rm-017) → [Remove Ruff](#rm-018) | All delivered |
 
 **Working agreement:** one project per reviewable change. Plan just that
 project when selected. Each must leave the checkout usable without the next
@@ -78,8 +76,8 @@ the live v2 storage checks. RM-004–006 cover developer workflows, RM-007–009
 the simulated build graph, RM-010–011 package and server behavior, and
 RM-014–017 setup, runner selection and seed removal. Their delivery records
 are on `main`. Owner-superseded work is excluded, not counted as delivery.
-The [RM-018 implementation](#rm-018) meets the inventory criteria. RM-017's native
-base results do not establish current downstream runtime or full image success.
+The [RM-018 verification](#rm-018) establishes the final inventory and
+downstream runtime results on both architectures.
 
 ### RM-002
 
@@ -780,9 +778,9 @@ fixtures, contributor guide and wiki now cover this flow.
 
 **Kind:** feature
 
-**Status:** planned
+**Status:** delivered
 
-**Intent:** TODO: After [RM-017](#rm-017), remove the unused Ruff hooks,
+**Intent:** After [RM-017](#rm-017), remove the unused Ruff hooks,
 check the contributor instructions and reconcile the final inventory.
 
 **Basis:** [RM-001](#rm-001), 2026-12-18. The boundary is first-party code, not downstream tools.
@@ -790,8 +788,9 @@ check the contributor instructions and reconcile the final inventory.
 **Finish:** No first-party Python in tracked files, generated fixtures or inline scripts.
 Record `make test_all` evidence separately from actual CI and publication.
 
-**Local verification (2026-12-23, not delivery):** `4605c25` removes
-both Ruff hooks and `ruff.toml` and updates the
+**Delivery:** Verified on `main` at `1e98ce477f548bc47b69bb3f1040c0663a56acb4`
+on 2026-12-23. Implementation `4605c25` removed both Ruff hooks from the
+[hook configuration](../../.pre-commit-config.yaml), deleted `ruff.toml` and updated the
 [contributor guide](../../CONTRIBUTING.md) and [testing guide](testing.md).
 See the [design](../superpowers/specs/2026-12-23-rm-018-ruff-removal-design.md)
 and [plan](../superpowers/plans/2026-12-23-rm-018-ruff-removal.md).
@@ -832,9 +831,22 @@ for this assessment; it does not make `make test_all` a pass. CI runs
 on AMD64 and ARM64 using each job's verified base. Local lint results and
 Make-only smoke checks are distinct from CI.
 
-**TODO:** Check the pushed `main` SHA's source, trusted AMD64 and ARM64
-builds and runtime results, and aggregate `build` check before deciding
-RM-018 and RM-001 delivery. Record release and publication evidence separately.
+**Hosted verification:** [Run 91](https://github.com/cwimmer/devcontainer/actions/runs/51355035911)
+passed source, both trusted native jobs and the aggregate `build` check.
+Each architecture built and verified the base, OpenCode v1 and OpenCode v2.
+The [base runtime suite](../../tests/runtime/test-base-runtime.bats) exercises
+Python, system and venv pip, pipx, Commitizen and the shared prerequisites.
+The untrusted `native` job was skipped as expected on a push to `main`.
+
+**Publication:** The `release` job passed `Promote verified indexes`.
+Independent GHCR readback found both Linux architectures and the exact
+commit and run ID `51355035911` on each index:
+
+| `ghcr.io/cwimmer/devcontainer` tag | Index digest observed 2026-12-23 |
+| --- | --- |
+| `latest` | `sha256:d6fd44211666b04b5f6d3fcc046e5fe91ced6ce3039f713e99b6755238f7716f` |
+| `opencode` | `sha256:33e8dcc0cda13f49408f9464e5587486169cb1d8e3231303aae02728161092a3` |
+| `opencode2` | `sha256:1e60e5c22cfb9e1e1f66444b872cadc63001ee941805bfb368dcc62de5224f99` |
 
 ### RM-019
 
@@ -965,6 +977,8 @@ release. Preserve the existing source and native-image validation gates.
 - `.devcontainer/post-start.sh` — startup sequence
 - `.github/workflows/image-build.yaml` — validation and publication order
 - `scripts/ci/native.sh` — native base and variant verification on each architecture
+- [Run 91](https://github.com/cwimmer/devcontainer/actions/runs/51355035911) — source, trusted builds, aggregate and release for `1e98ce4`
+- [GHCR manifests](https://ghcr.io/v2/cwimmer/devcontainer/manifests/latest) — direct registry reads of `latest`, `opencode` and `opencode2` on 2026-12-23
 - `tests/test-native-ci-support.bats` — independent native lanes and release gate checks
 - `tests/test_helper/native-workflow.jq` — current workflow policy assertions
 
@@ -972,7 +986,7 @@ release. Preserve the existing source and native-image validation gates.
 
 - Solid: the owner selected this direction on 2026-12-18.
 - Owner decision: RM-012 closed as superseded on 2026-12-22, without a delivery claim.
-- Verified: RM-002 through RM-011 and RM-014 through RM-017 are delivered on local
-  `main`; see their Delivery records.
-- Pending: [RM-018](#rm-018) hosted image verification on the pushed commit.
-  The inventory and local source results alone cannot close RM-001.
+- Verified: RM-002 through RM-011 and RM-014 through RM-018 are delivered
+  on `main`; see their Delivery records.
+- [RM-018](#rm-018) used owner-approved hosted image verification.
+  Local `make test_all` remained blocked by BuildKit DNS.
