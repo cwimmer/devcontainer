@@ -9,8 +9,8 @@ confidence: high
 
 ## BATS-first refactoring program
 
-**Next eligible project: [RM-017 — Remove the image's obsolete test environment seed](#rm-017).**
-RM-016 delivered the source cutover, satisfying RM-017's prerequisite. The owner closed
+**Next eligible project: [RM-018 — Remove Ruff hooks and verify the program outcome](#rm-018).**
+[RM-017](#rm-017) removed the image seed after RM-016's source cutover. The owner closed
 [RM-012](#rm-012) as superseded. [RM-013](#rm-013) still needs a review
 of existing publication checks to identify any remaining work. The image runtime
 workstream is delivered: [RM-010](#rm-010) verifies package identity and
@@ -32,7 +32,7 @@ RM-001 tracks the outcome; it is not a change request to implement in one go.
 | Image runtime | [Package identity](#rm-010) → [Server readiness](#rm-011) | Both delivered |
 | CI policy | [Source gate](#rm-012), [Publication](#rm-013) | Source gate superseded; review publication coverage |
 | Setup | [BATS setup](#rm-014), [Runner behavior](#rm-015) | Both delivered |
-| Cutover | [Switch runner](#rm-016) → [Remove image seed](#rm-017) → [Remove Ruff](#rm-018) | RM-016 delivered; RM-017 next; RM-018 remains sequenced behind it |
+| Cutover | [Switch runner](#rm-016) → [Remove image seed](#rm-017) → [Remove Ruff](#rm-018) | RM-016 and RM-017 delivered; RM-018 next |
 
 **Working agreement:** one project per reviewable change. Plan just that
 project when selected. Each must leave the checkout usable without the next
@@ -693,16 +693,69 @@ source test files.
 
 **Kind:** feature
 
-**Status:** planned
+**Status:** delivered
 
-**Intent:** TODO: After [RM-016](#rm-016), remove the image's Python test cache
+**Intent:** After [RM-016](#rm-016), remove the image's Python test cache
 build, setup helper and test requirements. Change runtime verification to check
 the installed tools directly without inline Python.
 
 **Basis:** [RM-001](#rm-001), 2026-12-18. The checkout must work before the new image is published.
+The owner approved the [design](../superpowers/specs/2026-12-23-rm-017-seedless-base-design.md)
+and [implementation plan](../superpowers/plans/2026-12-23-rm-017-seedless-base.md)
+on 2026-12-23.
 
 **Finish:** A newly built image supplies pinned BATS and helpers, Python, venv,
 pip, pipx, pre-commit and Commitizen. Offline runtime checks pass without the seed.
+
+**Delivery:** Verified on 2026-12-23 from a clean archive of local `main`,
+the default branch, at `efe7945e11ebe26a5b2fca7690d8793561a3140c`.
+`Dockerfile` no longer seeds a test environment. The change removed
+`tests/test_helper/test_environment.py` and `tests/requirements.txt`.
+`scripts/bats-tools.sh` verifies installed tools independently of the cache
+and reuses them individually during setup. `.devcontainer/post-start.sh`
+and `tests/runtime/test-base-runtime.bats` share `scripts/image-prerequisites.sh`.
+`tests/run-image-tests.sh` fixes the library location. The BATS and startup
+fixtures, contributor guide and wiki now cover this flow.
+
+- **Native image:** `docker buildx build --network host --platform linux/arm64 --load -t rm017:integrated "$p/integrated"`
+  built `sha256:5ee2bab47c32c0eac668d22cb2198a88da8ba06c7e921827febc7aefe0dcd77f`
+  from the archive. Before setup, `bash /repo/tests/run-image-tests.sh`
+  passed 9/9 with `--network none`, no seed and no cache before or after.
+  Damaged loaded support despite healthy overrides and a selected runner
+  reporting 0.0.0 despite healthy asdf each failed only its own case
+  (8/9, exit 1); each restoration passed 9/9.
+- **Previous base:** GHCR `ghcr.io/cwimmer/devcontainer:latest` index
+  `sha256:30cd7a28829dc0ab82ed9765396b372fa856e64f274ff55a5010301dd8860790`,
+  ARM64 manifest `sha256:be2f3347667c3f58dacf24b887e11062f0e53578d69be2898342d135da7859fa`,
+  image `sha256:24207329a9d4168c332226a71e9a98fbdbdeca57d1c6b7dd7a700f82e6728380`.
+  Both bases passed fresh and warm `make setup_tests` and
+  `bash scripts/bats-tools.sh check` offline without fetch or clone.
+  In isolated checkouts, pre-commit 4.7.1 stopped real startup before setup
+  and hook installation (exit 1, version and rebuild diagnostics). Restoring
+  4.7.0 installed the hook on each. Bypassing the comparison failed the
+  startup suite (9/10); restoring it passed 10/10.
+- **CI-like host:** Seedless Ubuntu 24.04 ARM64
+  `sha256:32e54f90a8e77becbc37a497221a7de077f823a3a93b8bf9ae566866dc45d25e`
+  fetched only core 1.14.0, support 0.3.0 and assert 2.1.0 on cold setup.
+  Offline unfiltered `make test_source` passed 198/198 after each setup.
+  Across all three environments, warm setup preserved cache paths, inodes
+  and timestamps without fetching. After each setup, offline
+  `bash tests/run-bats.sh tests/test-bats-support.bats tests/test-container-startup-support.bats tests/test-source-runner-support.bats`
+  passed 40/40, including damaged installations, partial reuse and startup recovery.
+- **Both bases, fresh and warm `make test_source`: failed, reproduced pre-existing Updatecli issue, nonblocking for RM-017**.
+  Each run passed 144/198 (54 failed, exit 2). Separate offline controls at
+  `32f5b0d938f7d5bf1424a6e85600be4ec2406ff8` on each identical image passed
+  37/37 focused and 141/195 full (54 failed, exit 2). Failure names and
+  diagnostics matched: fixtures run `ASDF_UPDATECLI_VERSION=0.126.0 asdf which updatecli`
+  (exit 1, no versions set); both images install 0.127.0.
+- **Rejected runs:** The first candidate export flattened `.tool-versions`,
+  adding a Go selection failure (143/198 twice per base). `git archive`
+  preserved the symlink and restored the matched 144/198 results. The first
+  integrated new-image baseline control passed 140/195 (55 failed, exit 2):
+  the mock parser can exit before reading input, causing SIGPIPE (141).
+  A delayed writer reproduced it. A fresh unmodified control matched the
+  earlier same-image control and both integrated runs by failure name and
+  diagnostic. No hosted CI run or new publication was verified.
 
 ### RM-018
 
@@ -801,7 +854,7 @@ release. Preserve the existing source and native-image validation gates.
 - `docs/superpowers/plans/2026-12-22-rm-014-bats-tools.md` — standalone BATS implementation and verification
 - `docs/superpowers/specs/2026-12-23-rm-015-source-runner-design.md` — approved runner regression scope
 - `docs/superpowers/plans/2026-12-23-rm-015-source-runner.md` — fixture migration and verification steps
-- `scripts/bats-tools.sh` — standalone command
+- `scripts/bats-tools.sh` — installed verification, per-tool reuse and checkout cache checks
 - `tests/test-bats-support.bats` — standalone setup and independent focused runner selection
 - `tests/test_helper/bats-tools.bash` — disposable toolchain and Git fixtures
 - `CONTRIBUTING.md` — focused validation command
@@ -809,6 +862,16 @@ release. Preserve the existing source and native-image validation gates.
 - `tests/run-bats.sh` — focused source runner entry point
 - `docs/superpowers/specs/2026-12-23-rm-016-bats-source-cutover-design.md` — approved source cutover and test dispositions
 - `docs/superpowers/plans/2026-12-23-rm-016-bats-source-cutover.md` — cutover verification and delivery plan
+- `docs/superpowers/specs/2026-12-23-rm-017-seedless-base-design.md` — installed-tool and startup contracts
+- `docs/superpowers/plans/2026-12-23-rm-017-seedless-base.md` — verification matrix and matched-control rule
+- `scripts/image-prerequisites.sh` — shared startup and runtime checks
+- `tests/run-image-tests.sh` — installed helper selection
+- `scripts/ci/workflow-parser.sh` — separate parser setup and probe
+- `tests/test_helper/final-individual-updatecli.bash` — individual updater asdf lookup
+- `tests/test_helper/github-latest-updatecli.bash` — GitHub and final-three asdf lookup
+- `tests/test_helper/opencode-updatecli.bash` — OpenCode asdf lookup
+- `tests/test_helper/opencode2-updatecli.bash` — OpenCode2 asdf lookup
+- `tests/test_helper/terraform-updatecli.bash` — Terraform asdf lookup
 - `tests/test-devcontainer-support.bats` — live configuration and lock scenarios
 - `tests/test_helper/devcontainer-contract.jq` — live configuration and lock expectations
 - `tests/test-validation-hooks-support.bats` — disposable-repository commit protection
@@ -842,6 +905,7 @@ release. Preserve the existing source and native-image validation gates.
 
 - Solid: the owner selected this direction on 2026-12-18.
 - Owner decision: RM-012 closed as superseded on 2026-12-22, without a delivery claim.
-- Verified: RM-002 through RM-011 and RM-014 through RM-016 are delivered on local
+- Verified: RM-002 through RM-011 and RM-014 through RM-017 are delivered on local
   `main`; see their Delivery records.
-- Uncertain: remaining program implementation and image verification are pending.
+- Pending: RM-018's Ruff removal, final inventory and full image validation.
+  RM-017 verified the native base locally; hosted CI and publication remain unverified.
