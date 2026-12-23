@@ -16,7 +16,8 @@ one-time retirement. Neither extra cost is justified.
 ## Change and test decisions
 
 Delete the entire `astral-sh/ruff-pre-commit` block, including its revision,
-`ruff-check`, `ruff-format` and file filters. Preserve the source hook and
+`ruff-check`, `ruff-format` and file filters. Delete the root `ruff.toml`
+and its sole setting, `target-version = "py310"`. Preserve the source hook and
 yamllint, ShellCheck and actionlint definitions exactly. Name the remaining
 linters in [CONTRIBUTING.md](../../../CONTRIBUTING.md) and distinguish
 file matching from the full source run. Keep setup, autoupdate, offline
