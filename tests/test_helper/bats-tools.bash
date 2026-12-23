@@ -139,3 +139,23 @@ require_tools_failure() {
     assert_output ''
     [[ ${stderr-} == *"$1"* ]] || fail "Expected stderr to contain '$1'; got '${stderr-}'"
 }
+
+recording_tool() {
+    local name=$1 delegate=${2:-}
+    {
+        printf '#!/bin/bash\nprintf "called\\n" > %q\n' "$fixture/ambient-called"
+        if [[ $delegate ]]; then
+            printf 'exec %q "$@"\n' "$delegate"
+        else
+            printf 'printf "Bats %s\\n"\n' "$bats_pin"
+        fi
+    } > "$fixture/bin/$name"
+    chmod +x -- "$fixture/bin/$name"
+}
+
+fixture_snapshot() {
+    {
+        find "$@" -printf '%p %y %i %m %T@ %l\n'
+        find "$@" -type f -exec sha256sum -- {} +
+    } | LC_ALL=C sort | sha256sum
+}
