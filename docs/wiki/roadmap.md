@@ -9,12 +9,15 @@ confidence: high
 
 ## BATS-first refactoring program
 
-**[RM-018](#rm-018) delivered:** the BATS cutover passed hosted image
-verification on `main` at `1e98ce4`.
+**Complete (2026-12-23).** [RM-001](#rm-001) is delivered. All 15 active
+child projects passed their delivery gates, ending with [RM-018](#rm-018).
+
+**Next eligible project, outside this program: [RM-020 — Run all pre-commit checks in CI alongside image tests](#rm-020).**
+[RM-019](#rm-019) remains an idea whose coverage shipped with RM-015.
 
 [RM-017](#rm-017) removed the image seed after RM-016's source cutover. The owner closed
-[RM-012](#rm-012) as superseded. [RM-013](#rm-013) still needs a review
-of existing publication checks to identify any remaining work. The image runtime
+[RM-012](#rm-012) and [RM-013](#rm-013) as superseded by native CI.
+The image runtime
 workstream is delivered: [RM-010](#rm-010) verifies package identity and
 [RM-011](#rm-011) verifies real readiness and shutdown.
 The image-build workstream is also delivered:
@@ -24,19 +27,18 @@ The image-build workstream is also delivered:
 The migration workstream is complete:
 [RM-002](#rm-002) separated the devcontainer checks, and [RM-003](#rm-003)
 retired the copy command and its fixtures.
-RM-001 tracks the outcome; it is not a change request to implement in one go.
 
-| Workstream | Projects in suggested order | Readiness |
+| Workstream | Projects | Outcome |
 | --- | --- | --- |
 | Retire migration | [Storage](#rm-002) → [Remove copy command](#rm-003) | Both delivered |
 | Developer workflow | [Hooks](#rm-004), [Startup](#rm-005), [Remote updates](#rm-006) | All delivered |
 | Image builds | [Command assertions](#rm-007) → [Docker stub](#rm-008) → [Full validation](#rm-009) | All delivered |
 | Image runtime | [Package identity](#rm-010) → [Server readiness](#rm-011) | Both delivered |
-| CI policy | [Source gate](#rm-012), [Publication](#rm-013) | Source gate superseded; review publication coverage |
 | Setup | [BATS setup](#rm-014), [Runner behavior](#rm-015) | Both delivered |
+| CI policy | [Source gate](#rm-012), [Publication](#rm-013) | Both closed as superseded |
 | Cutover | [Switch runner](#rm-016) → [Remove image seed](#rm-017) → [Remove Ruff](#rm-018) | All delivered |
 
-**Working agreement:** one project per reviewable change. Plan just that
+**Original working agreement:** one project per reviewable change. Plan just that
 project when selected. Each must leave the checkout usable without the next
 one. Register new suites in the explicit source runner and adjust its selection
 tests in the same change (see the [native CI selection check](#rm-019)).
@@ -46,8 +48,8 @@ runtime changes in the built image. Keep remaining Python checks active until
 their replacements work or their purpose disappears. Do not add Python glue.
 
 The [test review](../superpowers/specs/2026-12-18-bats-first-design.md) is a
-baseline inventory, not a second backlog. Project boundaries and technical
-choices below are proposed sequencing for the owner's 2026-12-18 decisions.
+baseline inventory, not a second backlog. The entries below record how the
+owner's 2026-12-18 decisions were implemented or superseded.
 
 ## Entries
 
@@ -57,7 +59,7 @@ choices below are proposed sequencing for the owner's 2026-12-18 decisions.
 
 **Kind:** feature
 
-**Status:** planned
+**Status:** delivered
 
 **Intent:** Retire the one-time copy utility and its fixtures, keep current
 storage checks, and remove repository-authored Python while retaining the
@@ -71,13 +73,19 @@ shell checks are impractical.
 **Finish:** All child outcomes verified, no first-party Python code or parallel
 test runner, downstream Python tools working, and full image validation observed.
 
-**Assessment (2026-12-23):** RM-002–003 retired the migration and retained
+**Delivery:** Verified on `main` at `1e98ce477f548bc47b69bb3f1040c0663a56acb4`
+on 2026-12-23. RM-002–003 retired the migration and retained
 the live v2 storage checks. RM-004–006 cover developer workflows, RM-007–009
 the simulated build graph, RM-010–011 package and server behavior, and
 RM-014–017 setup, runner selection and seed removal. Their delivery records
-are on `main`. Owner-superseded work is excluded, not counted as delivery.
-The [RM-018 verification](#rm-018) establishes the final inventory and
-downstream runtime results on both architectures.
+are on `main`. The owner closed [RM-012](#rm-012) and [RM-013](#rm-013)
+as superseded by native CI; neither counts as delivered.
+
+The [source](../../tests/run-source-tests.sh) and [image](../../tests/run-image-tests.sh)
+runners use BATS as the sole test framework. The [RM-018 inventory and
+verification](#rm-018) found no active first-party Python and confirmed
+downstream Python tooling in both native base images. The owner accepted
+hosted verification for the blocked local image gate.
 
 ### RM-002
 
@@ -548,21 +556,24 @@ source success. The [workflow](../../.github/workflows/image-build.yaml) and
 
 **Kind:** feature
 
-**Status:** planned
+**Status:** rejected
 
-**Intent:** TODO: Check image tags, platforms, verification and publication.
+**Intent:** Check image tags, platforms, verification and publication.
 The original plan was to extend [RM-012](#rm-012) and remove the Python
 workflow checker and redundant parser tests.
 
 **Basis:** [RM-001](#rm-001), 2026-12-18. Protect publication decisions independently of YAML spelling.
 
-**Finish:** Mutations allowing non-main pushes, skipping required verification,
+**Original finish criteria:** Mutations allowing non-main pushes, skipping required verification,
 using the wrong image or omitting an architecture fail. Valid additional triggers pass.
 
-**Current baseline:** Native CI removed the Python workflow checker in `54a4c9c`.
+**Closure:** On 2026-12-22, the owner canceled this planned project as
+superseded by native CI. Commit `54a4c9c` removed the Python workflow checker.
 The [jq workflow checks](../../tests/test_helper/native-workflow.jq) and
 [native CI suite](../../tests/test-native-ci-support.bats) now exercise release
-gates. Reconcile the remaining scope with those checks before starting this project.
+gates. The owner chose to keep the exact trigger list (`push`, `pull_request`,
+`workflow_dispatch`). Adding a trigger requires an explicit policy review
+rather than passing validation automatically.
 
 ### RM-014
 
@@ -985,8 +996,8 @@ release. Preserve the existing source and native-image validation gates.
 ## Confidence / gaps
 
 - Solid: the owner selected this direction on 2026-12-18.
-- Owner decision: RM-012 closed as superseded on 2026-12-22, without a delivery claim.
-- Verified: RM-002 through RM-011 and RM-014 through RM-018 are delivered
+- Owner decisions: RM-012 and RM-013 closed as superseded on 2026-12-22, without delivery claims.
+- Verified: RM-001 through RM-011 and RM-014 through RM-018 are delivered
   on `main`; see their Delivery records.
 - [RM-018](#rm-018) used owner-approved hosted image verification.
   Local `make test_all` remained blocked by BuildKit DNS.
