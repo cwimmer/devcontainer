@@ -63,7 +63,8 @@ passing filenames, when a staged existing path outside `docs/` matches,
 including symlinks and submodules. It skips docs-only commits. Pre-commit
 filters deleted files, so deletion-only commits outside `docs/` and renames
 into `docs/` can skip the hook too.
-Existing yamllint, ShellCheck, actionlint, and Ruff hooks remain. Pre-commit
+The yamllint, ShellCheck and actionlint hooks each check matching staged
+files independently of the source hook. Pre-commit
 supplies staged/unstaged isolation. The BATS hook suite uses real Git,
 pre-commit, and Make in offline, disposable repositories. It checks these
 filename boundaries and Make's argument list, rejects missing tools, and

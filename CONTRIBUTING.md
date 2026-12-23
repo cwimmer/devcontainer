@@ -39,8 +39,9 @@ bash scripts/ci/workflow-parser.sh setup
 path offline. Source checks never install it or use a global `yq`.
 
 Normal commits with existing staged paths outside `docs/`, including symlinks
-and submodules, run the entire source suite once, plus the existing linters.
-The source hook skips docs-only commits.
+and submodules, run the entire source suite once. The source hook skips
+docs-only commits. Independently, yamllint, ShellCheck and actionlint each
+run on matching staged files.
 Pre-commit filters out deleted files before matching hooks, so a deletion-only
 commit outside `docs/`, or a rename from outside `docs/` into it, also skips
 the source hook. Run `make test_source` explicitly when those changes need
