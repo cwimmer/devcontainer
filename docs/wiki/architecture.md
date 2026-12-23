@@ -25,10 +25,12 @@ not add Node.js. The Make targets build/check the base first as a prerequisite,
 but that local base image is not passed to the derived-image build.
 The configured dev container pulls the published base during rebuild; delivery
 of base changes therefore requires publication before a rebuild can use them.
-The base image retains its seeded test environment for runtime checks.
-Post-start verifies the image prerequisites, then uses Make to provision a
-separate BATS cache, reusing matching seed tools. It provisions the workflow
-parser and installs Git hooks after source dependency setup succeeds.
+Runtime tests verify the installed asdf BATS core, the selected runner and
+the helper trees under `/usr/local/share` without a checkout cache. They
+share a Bash prerequisite check with post-start. After checking the checkout,
+post-start runs `make setup_tests`, which reuses verified cache entries or
+installed tools offline and fetches only unresolved pins. It then provisions
+the workflow parser separately and installs Git hooks.
 
 ## Version flow
 
@@ -96,9 +98,9 @@ serialized release job checks provenance and promotes all three indexes.
 - `scripts/verify-opencode2.sh` — local v2 metadata and runtime-version check
 - `.devcontainer/devcontainer.json` — v2 recipe and persistent volume selection
 - `.devcontainer/post-start.sh` — automatic dependency and hook setup
-- `tests/test_helper/test_environment.py` — retained image seed and startup prerequisites
-- `scripts/bats-tools.sh` — source BATS cache setup and offline check
-- `tests/requirements.txt` — Python test dependency pins
+- `scripts/image-prerequisites.sh` — shared startup and runtime checks
+- `scripts/bats-tools.sh` — installed verification and source cache setup and check
+- `scripts/ci/workflow-parser.sh` — separate parser environment
 - `.github/workflows/image-build.yaml` — CI build, test, verify, and conditional push stages
 - `.github/actions/native-image/action.yml` — native setup, validation and staging
 - `scripts/ci/native.sh` — per-architecture builds and parallel checks
@@ -113,7 +115,7 @@ serialized release job checks provenance and promotes all three indexes.
 - `tests/test-container-startup-support.bats` — startup stages and checkout ownership checks
 - `tests/run-source-tests.sh` — source-only gate
 - `tests/run-image-tests.sh` — built-image BATS gate
-- `tests/runtime/test-base-runtime.bats` — built-image prerequisites, seeded dependencies, and package and startup checks
+- `tests/runtime/test-base-runtime.bats` — prerequisites, installed tools and Runner.Server checks
 - `tests/test-runner-server-support.bats` — offline fixtures for the shared package gate
 - `tests/test_helper/runner-server-package.bash` — installed manifest, runtime files, and apphost lookup
 - `tests/test_helper/runner-server-go.bash` — offline native Go build and test invocation

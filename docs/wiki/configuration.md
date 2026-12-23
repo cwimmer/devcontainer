@@ -52,18 +52,20 @@ The [roadmap](roadmap.md) tracks planned work and verified delivery. Open
 questions record unresolved findings, inline `TODO:` markers identify concrete
 work, and Superpowers specs and plans record designs and implementation steps.
 
-The base image's retained seed uses the Dockerfile's BATS/helper pins and
-`tests/requirements.txt`. Startup checks image prerequisites, runs
-`make setup_tests` to provision the separate source BATS cache, then sets up
-the parser and installs Git hooks and their environments.
+Startup checks image prerequisites and checkout ownership, runs
+`make setup_tests` to provision the source BATS cache, then sets up the
+parser and installs Git hooks and their environments. Setup reuses verified
+cached or installed tools offline and fetches only unresolved Dockerfile pins.
 
 Startup provisions the CI workflow parser, kislyuk/yq 3.4.3, separately from
 the image's developer-facing yq in the host cache under
-`devcontainer-workflow-parser`. The parser is not an image seed dependency.
+`devcontainer-workflow-parser`.
 
 `DEVCONTAINER_BATS_LIB_PATH` selects helper libraries when invoking BATS
 directly. The source runner sets it and `BATS_LIB_PATH` from the verified BATS
-cache. The built-image fallback remains `/usr/local/share`. Source BATS
+cache. The image runner forces `DEVCONTAINER_BATS_LIB_PATH=/usr/local/share`
+and clears the fixture override `DEVCONTAINER_BATS_INSTALL_SHARE` so
+`check-installed` verifies the same helper trees the suite loads. Source BATS
 setup uses the cache under
 `${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-bats`; a nonempty
 `DEVCONTAINER_BATS_CACHE` must be an absolute path outside the checkout. Only
@@ -95,13 +97,13 @@ for the checkout workflow.
 - `AGENTS.md` — repository instructions and wiki workflow references
 - https://opencode.ai/docs/instructions — OpenCode v2 instruction discovery
 - `.gitmodules` — Superpowers submodule source
-- `tests/test_helper/test_environment.py` — image seed and prerequisite checks
+- `scripts/image-prerequisites.sh` — image prerequisite checks
 - `scripts/bats-tools.sh` — source BATS pin and cache configuration
 - `tests/test_helper/common.bash` — helper-library path configuration
 - `tests/run-source-tests.sh` — selects the verified environment's BATS libraries
 - `tests/test_helper/runner-server-go.bash` — offline Go environment for BATS
 - `tests/runtime/test-base-runtime.bats` — system Go selection for the image probe
-- `tests/requirements.txt` — Python test pins
+- `tests/run-image-tests.sh` — installed helper selection
 - `.pre-commit-config.yaml` — source/lint hook configuration
 
 ## Confidence / gaps

@@ -17,8 +17,9 @@ Startup reuses valid dependencies and repairs incomplete or changed setup.
 First-time setup and changed pins may need network access. If setup fails,
 check its output and restart or rebuild the container. The rebuild pulls the
 published base image. Startup checks its prerequisites before touching the
-checkout. Setup reuses matching BATS tools from that base and can fetch
-missing pins without waiting for a new image. Source checks do not install
+checkout. Setup works offline when the cache or installed tools cover all
+three Dockerfile pins. It can fetch missing or invalid tools individually
+without waiting for a new image. Source checks do not install
 dependencies or contact version APIs. The BATS cache defaults to
 `${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-bats`; set
 `DEVCONTAINER_BATS_CACHE` to an absolute directory outside the checkout to
@@ -88,9 +89,9 @@ as the repository devcontainer config and feature lock. The hook suite uses
 real Git, pre-commit, and Make in offline, disposable repositories to check
 staged content and preservation of rejected changes. The startup suite uses
 disposable checkouts to check stage failures, checkout isolation, and hook
-execution after repeated starts. The built-base suite checks the startup
-prerequisites and seeded dependencies separately. It checks that an incompatible
-pre-commit version or missing seed tool produces a startup diagnostic.
+execution after repeated starts. An incompatible pre-commit version stops
+startup before setup. The built-base suite runs the same prerequisite check,
+creates a temporary Python venv and exercises system and venv pip, pipx and cz.
 The remote-update suite runs
 the driver from outside a disposable checkout with recording Make and Git
 stubs. It checks that the driver validates unchanged pins and stops on a failure. Its
@@ -122,7 +123,9 @@ dispatching the verified executable with both helper paths set. Run
 `make setup_tests` explicitly if the cache is missing or stale. Image-only checks live in
 `tests/runtime/` and existing Make/verifier smoke commands. Source validation
 denies unmocked Docker/curl/wget calls, including failures swallowed by a test.
-The image retains a separate seed for its runtime checks.
+Inside the built base with the checkout mounted at `/repo`, run
+`bash /repo/tests/run-image-tests.sh` offline before setup. It verifies the
+installed BATS tools and the selected runner without using the source cache.
 
 ### Standalone BATS setup and check
 
@@ -136,13 +139,20 @@ bats_home="$(bash scripts/bats-tools.sh check)" &&
   "$bats_home/bats/bin/bats" path/to/your-suite.bats
 ```
 
-Both commands print the verified environment directory. `setup` reuses matching
-image tools and may fetch missing or stale ones. `check` runs offline and never
+Both commands print the verified environment directory. For each tool, `setup`
+prefers a valid cache entry, then a verified installation, then a tagged fetch.
+`check` runs offline and never
 installs or repairs; rerun `setup` to repair a damaged cache. A valid cache can
 also run `setup` offline. The cache defaults to
 `${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-bats`. Set
 `DEVCONTAINER_BATS_CACHE` to an absolute directory outside the checkout to
 override it; an empty override uses the default.
+
+To diagnose the image itself, run `bash scripts/bats-tools.sh check-installed`.
+It checks the pinned asdf core and both tagged helper trees under
+`/usr/local/share` offline, ignores the cache and exits silently on success.
+On failure it names the tool and expected pin. Repair or rebuild the image
+to fix its installation; `setup` repairs only the source cache.
 
 The standalone command needs no Python environment. Make, startup, and the
 focused wrapper share this cache. To run the offline fixture regression after

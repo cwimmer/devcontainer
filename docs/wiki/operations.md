@@ -46,8 +46,11 @@ parser. Manual recovery is `make setup_tests` followed by
 
 To check or provision the BATS tools directly, follow the
 [standalone setup and check guide](../../CONTRIBUTING.md#standalone-bats-setup-and-check).
-Its offline `check` diagnoses a missing or damaged cache; explicit `setup`
-repairs it.
+Its offline `check` diagnoses a missing or damaged cache. Explicit `setup`
+reuses matching installed tools offline and fetches only unresolved pins.
+Run `bash scripts/bats-tools.sh check-installed` to diagnose the image
+independently of the cache. Rebuild with a corrected base if the installation
+itself needs repair.
 
 The remote driver first refreshes pinned pre-commit hooks, then updates image
 pins. It stages the three Dockerfiles and `.pre-commit-config.yaml`, inspects
@@ -93,7 +96,7 @@ manifest for that evidence.
 - `.devcontainer/post-start.sh` — automatic development setup
 - `scripts/ci/workflow-parser.sh` — host-only parser recovery
 - `scripts/bats-tools.sh` — standalone BATS dependency setup and recovery
-- `tests/test_helper/test_environment.py` — retained image seed and startup prerequisite gate
+- `scripts/image-prerequisites.sh` — startup prerequisite gate
 - `.opencode/commands/update-devcontainer.md` — local upgrade and evidence-reporting guidance
 
 ## Confidence / gaps

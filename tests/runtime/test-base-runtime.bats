@@ -22,51 +22,28 @@ load_bats_helpers
     assert_output --partial "ELF"
 }
 
-@test "image provides required GNU tools, Python venv, and pinned pre-commit" {
-    local shim="$BATS_TEST_TMPDIR/bin"
-    mkdir -- "$shim"
-    printf '#!/bin/bash\nprintf "pre-commit 0.0.0\\n"\n' > "$shim/pre-commit"
-    chmod +x -- "$shim/pre-commit"
-
-    run env PATH="$shim:$PATH" python3 /repo/tests/test_helper/test_environment.py prerequisites
-    assert_failure 1
-    assert_output --partial 'pre-commit 4.7.0 required'
-
-    run prerequisites_without_seed_alias
-    assert_failure 1
-    assert_output --partial 'image setup is missing or invalid; rebuild after the updated published base is available'
-
-    run python3 /repo/tests/test_helper/test_environment.py prerequisites
-    assert_success
-
-    run bash -c 'set -e
-        test "${BASH_VERSINFO[0]}" -ge 4
-        make --version | grep -q "GNU Make"
-        sed --version | grep -q "GNU sed"
-        cp --version | grep -q "GNU coreutils"
-        git --version
-        jq --version
-        test "$(pre-commit --version)" = "pre-commit 4.7.0"
-        python3 -c "import sys; assert sys.version_info >= (3, 10)"
-        directory="$(mktemp -d)"
-        trap '\''rm -rf "$directory"'\'' EXIT
-        python3 -m venv "$directory/venv"
-        "$directory/venv/bin/python" -m pip --version'
+@test "installed BATS and helper trees match the checkout pins" {
+    run bash "$REPO_ROOT/scripts/bats-tools.sh" check-installed
     assert_success
 }
 
-prerequisites_without_seed_alias() (
-    local alias_path=/usr/local/share/devcontainer-test-setup/tools/bats-assert
-    local hidden="$alias_path.rm-016-test"
-    [[ -L $alias_path && ! -e $hidden && ! -L $hidden ]] || return 2
-    mv -T -- "$alias_path" "$hidden" || return 2
-    trap 'mv -T -- "$hidden" "$alias_path" || exit 2' EXIT
-    python3 /repo/tests/test_helper/test_environment.py prerequisites
-)
-
-@test "image-seeded source dependencies pass offline verification" {
-    run python3 /repo/tests/test_helper/test_environment.py check
+@test "the selected runner reports the checkout pin" {
+    expected="$(sed -n 's/^ARG BATS_VERSION=//p' "$REPO_ROOT/Dockerfile")"
+    run "$BATS_ROOT/bin/bats" --version
     assert_success
+    assert_output "Bats $expected"
+}
+
+@test "downstream Python and development commands work offline" {
+    run bash "$REPO_ROOT/scripts/image-prerequisites.sh"
+    assert_success
+    git --version
+    jq --version
+    python3 -m pip --version
+    python3 -m venv "$BATS_TEST_TMPDIR/venv"
+    "$BATS_TEST_TMPDIR/venv/bin/python" -m pip --version
+    pipx --version
+    cz version
 }
 
 @test "Updatecli reports its Dockerfile pin through generated asdf defaults" {

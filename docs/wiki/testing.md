@@ -9,9 +9,10 @@ confidence: high
 
 ## Source and commit gate
 
-The base image provides GNU Make, Bash 4+, Go, Python 3.10+ with venv, Git, jq,
-GNU sed/coreutils, and pre-commit `4.7.0`. It seeds the reusable pinned
-BATS/helper and Python dependency cache used by the image runtime checks.
+The base image provides GNU Make, Bash 4+, Go, Python 3.10+ with venv and
+ensurepip, Git, jq, GNU sed/coreutils, and pre-commit `4.7.0`. Startup tests
+verify that a wrong pre-commit version stops setup and that restoring it
+allows hook installation.
 Post-start checks image prerequisites and provisions the separate source BATS
 cache through `make setup_tests`. It sets up the host-only YAML parser before
 installing the Git hooks and their environments. Run `bash scripts/ci/workflow-parser.sh
@@ -53,9 +54,9 @@ the container to repair the BATS cache. The cache parent defaults to
 
 The [BATS tools command](../../CONTRIBUTING.md#standalone-bats-setup-and-check)
 provisions just the three BATS tools without a venv. The existing BATS support
-suite runs disposable offline fixtures against it, covering installed seed
-reuse, pinned local clones, nested helper loading, cache repair, Git isolation
-and concurrent setup.
+suite uses disposable offline fixtures to check per-tool reuse, rejection of
+damaged installations even with a good cache, pinned local clones, nested
+helper loading, cache repair, Git isolation and concurrent setup.
 
 The pre-commit `source-tests` hook runs the complete source suite once, without
 passing filenames, when a staged existing path outside `docs/` matches,
@@ -83,9 +84,11 @@ locally; CI reruns source validation alongside the image builds.
 
 ## Image and complete remote checks
 
-`tests/runtime/test-base-runtime.bats` checks the real startup prerequisite gate
-with a wrong pre-commit version and an incomplete seed, then verifies the intact
-gate and seeded dependencies. It exercises `file`, verifies the default asdf versions of
+Before setup, `tests/runtime/test-base-runtime.bats` runs `check-installed`
+against the pinned asdf core and tagged helper trees without consulting the
+cache. It separately checks the version of the runner under `BATS_ROOT`.
+It runs the shared startup gate, Git, jq, system pip, pip in a fresh venv,
+pipx and cz offline. It exercises `file`, verifies the default asdf versions of
 Updatecli and yq, and runs a basic YAML query. The Runner.Server case loads the
 same Bash/jq package gate used by the offline fixtures and applies it to the
 installed manifest, runtime files, and `PATH` apphost. BATS then builds the Go
@@ -155,7 +158,7 @@ summaries. Measure wall time separately from parallel step durations.
 - `tests/run-source-tests.sh` — source suite selection, offline BATS cache check and external guards
 - `tests/run-bats.sh` — focused source wrapper
 - `tests/run-image-tests.sh` — image-only BATS runner
-- `tests/runtime/test-base-runtime.bats` — installed startup prerequisites, seeded dependency check, and tool smoke checks
+- `tests/runtime/test-base-runtime.bats` — installed tools, selected runner and downstream CLI checks
 - `tests/test-runner-server-support.bats` — offline package and Go probe scenarios
 - `tests/test_helper/runner-server-package.bash` — shared Runner.Server package gate
 - `tests/test_helper/runner-server-go.bash` — offline build and Go test setup for BATS
@@ -163,8 +166,7 @@ summaries. Measure wall time separately from parallel step durations.
 - `tests/test_helper/runner-server-http_test.go` — offline HTTP wire and deadline checks
 - `tests/test_helper/runner-server-probe.go` — apphost startup, readiness retries, and shutdown
 - `tests/test_helper/runner-server-probe_test.go` — offline process and retry scenarios
-- `tests/requirements.txt` — Python dependency pins
-- `tests/test_helper/test_environment.py` — retained image seed and startup prerequisite gate
+- `scripts/image-prerequisites.sh` — shared startup and runtime gate
 - `.devcontainer/post-start.sh` — startup setup and hook installation
 - `scripts/ci/workflow-parser.sh` — parser setup and offline check
 - `.devcontainer/devcontainer.json` — startup lifecycle and image pull
@@ -173,7 +175,7 @@ summaries. Measure wall time separately from parallel step durations.
 - `tests/test_helper/deny-external.sh` — fail-closed external command guard
 - `scripts/bats-tools.sh` — standalone BATS setup and offline verification
 - `tests/test-bats-support.bats` — BATS wiring, standalone setup and independent focused runner selection
-- `tests/test_helper/bats-tools.bash` — isolated local Git, image seed and nested BATS fixtures
+- `tests/test_helper/bats-tools.bash` — isolated local Git, installed tool and nested BATS fixtures
 - `tests/test-gh-support.bats` — gh installation, documentation and Make availability contracts
 - `tests/test-file-support.bats` — README contract only
 - `tests/test-opencode-support.bats` — native Updatecli, pin-only Make routing, ordered image and verifier traces

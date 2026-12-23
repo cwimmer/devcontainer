@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The checkout needs YAML 1.2, but the image-seeded venv must stay unchanged.
+# Keep the checkout's YAML 1.2 parser in its own host environment.
 set -euo pipefail
 version=3.4.3
 root=${XDG_CACHE_HOME:-$HOME/.cache}/devcontainer-workflow-parser
