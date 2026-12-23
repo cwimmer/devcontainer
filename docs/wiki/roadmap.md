@@ -9,8 +9,8 @@ confidence: high
 
 ## BATS-first refactoring program
 
-**Next eligible project: [RM-016 — Switch the source runner and startup to shell setup](#rm-016).**
-It is planned and has no outstanding prerequisite. The owner closed
+**Next eligible project: [RM-017 — Remove the image's obsolete test environment seed](#rm-017).**
+RM-016 delivered the source cutover, satisfying RM-017's prerequisite. The owner closed
 [RM-012](#rm-012) as superseded. [RM-013](#rm-013) still needs a review
 of existing publication checks to identify any remaining work. The image runtime
 workstream is delivered: [RM-010](#rm-010) verifies package identity and
@@ -32,7 +32,7 @@ RM-001 tracks the outcome; it is not a change request to implement in one go.
 | Image runtime | [Package identity](#rm-010) → [Server readiness](#rm-011) | Both delivered |
 | CI policy | [Source gate](#rm-012), [Publication](#rm-013) | Source gate superseded; review publication coverage |
 | Setup | [BATS setup](#rm-014), [Runner behavior](#rm-015) | Both delivered |
-| Cutover | [Switch runner](#rm-016) → [Remove image seed](#rm-017) → [Remove Ruff](#rm-018) | RM-016 next; RM-017 and RM-018 remain sequenced behind it |
+| Cutover | [Switch runner](#rm-016) → [Remove image seed](#rm-017) → [Remove Ruff](#rm-018) | RM-016 delivered; RM-017 next; RM-018 remains sequenced behind it |
 
 **Working agreement:** one project per reviewable change. Plan just that
 project when selected. Each must leave the checkout usable without the next
@@ -609,17 +609,14 @@ isolates Make overrides and detects unmocked Docker, curl or wget even when erro
 
 **Delivery:** Verified on 2026-12-23 from a clean archive of local `main`,
 GitHub's default branch, at `3d8c4e0601433979aa897b13699b1bf3f92a7319`
-(coverage `ed9dd06`, retirement `18a6a09`). The
-[source runner](../../tests/run-source-tests.sh) registers the
-[default inventory and boundary suite](../../tests/test-source-runner-support.bats).
-The [existing BATS support suite](../../tests/test-bats-support.bats)
-independently exercises focused selection through the
-[real wrapper](../../tests/run-bats.sh). Both use the
-[disposable shell fixture](../../tests/test_helper/source-runner.bash).
-`tests/test_opencode_helpers.py` and `SourceRunnerTests` were retired after the
-replacement was proven. At that revision the Ruff pin checks
-(`tests/test_validation_contracts.py` at `3d8c4e0`) and shared setup remained
-active.
+(coverage `ed9dd06`, retirement `18a6a09`). At that revision,
+`tests/run-source-tests.sh` registered `tests/test-source-runner-support.bats`.
+`tests/test-bats-support.bats` independently exercised focused selection through
+`tests/run-bats.sh`; both suites used `tests/test_helper/source-runner.bash`.
+`tests/test_opencode_helpers.py` and `SourceRunnerTests` were retired after
+proving the replacement. `tests/test_validation_contracts.py` and shared setup
+were still active. Inspect these historical files with local Git; for example,
+`git show 3d8c4e0601433979aa897b13699b1bf3f92a7319:tests/test_validation_contracts.py`.
 
 Before retirement, removing only the native CI registration failed the default
 inventory case. Removing only the new runner suite failed ordinary
@@ -640,9 +637,9 @@ performed for this local change.
 
 **Kind:** feature
 
-**Status:** planned
+**Status:** delivered
 
-**Intent:** TODO: After RM-002–RM-011, RM-014 and RM-015, switch Make, post-start and the source
+**Intent:** After RM-002–RM-011, RM-014 and RM-015, switch Make, post-start and the source
 runner to the tested shell setup. Retire unittest discovery, the Ruff pin tests
 and the remaining Python environment tests. Leave the existing image seed intact.
 
@@ -653,6 +650,42 @@ before implementation.
 
 **Finish:** Fresh and warm setup work against the previous published base and
 on CI hosts. All source scenarios run through BATS, without a Python test venv.
+
+**Delivery:** Verified on 2026-12-23 from a clean archive of local `main`,
+the repository's default branch, at `e0a606e351d6eb9d96d8f5455881746d22e2f087`.
+`Makefile` now invokes shell setup, and `tests/run-source-tests.sh` checks
+and dispatches BATS without a checkout test venv. The existing post-start
+entry point picks up the shell setup through Make. The change updated
+`tests/test_helper/source-runner.bash`, `tests/test-source-runner-support.bats`,
+`tests/test-bats-support.bats`, `tests/runtime/test-base-runtime.bats`,
+`CONTRIBUTING.md` and the affected wiki pages, and retired the two Python
+source test files.
+
+- **Local source and host compatibility:** On seedless Ubuntu 24.04 ARM64
+  with Go 1.22.2, Updatecli 0.127.0, workflow parser 3.4.3 and pre-commit
+  4.7.0, both fresh and warm setup were followed by offline focused
+  runs (37/37 each) and `make test_source` (195/195 each). Warm setup did not
+  fetch or replace files. The old runner failed the new fixture, isolated
+  mutations exposed a provisioning request and the missing helper export,
+  and the restored runner passed. A damaged BATS cache failed before dispatch
+  without writes or fetches; explicit setup repaired it. ShellCheck passed.
+- **Previous published base:** ARM64 from GHCR index
+  `sha256:30cd7a28829dc0ab82ed9765396b372fa856e64f274ff55a5010301dd8860790`
+  passed fresh and warm `make setup_tests` offline without fetching or
+  replacing valid tools. Real post-start installed hooks and warmed offline.
+  The focused source run passed 37/37. The existing updater fixtures look for
+  Updatecli `0.126.0` on asdf hosts; the published base ships `0.127.0`.
+  The same fixture failure reproduces before the BATS cutover.
+- **Built image:** The native base build from the integrated archive ran
+  `tests/run-image-tests.sh` in a temporary offline verification step after
+  the unchanged recipe, passing 8/8. This verified the built filesystem;
+  the requested tagged export could not complete within the Docker storage
+  available locally. The cases
+  rejected a wrong pre-commit version and a missing seed alias; the intact
+  prerequisite gate passed. Separate startup probes rejected missing `jq`
+  and Python 3.9.24 before later stages.
+- **Hosted CI and publication:** No hosted run or new image publication was
+  performed for this local integration.
 
 ### RM-017
 
@@ -809,6 +842,6 @@ release. Preserve the existing source and native-image validation gates.
 
 - Solid: the owner selected this direction on 2026-12-18.
 - Owner decision: RM-012 closed as superseded on 2026-12-22, without a delivery claim.
-- Verified: RM-002 through RM-011 and RM-014 through RM-015 are delivered on local
+- Verified: RM-002 through RM-011 and RM-014 through RM-016 are delivered on local
   `main`; see their Delivery records.
 - Uncertain: remaining program implementation and image verification are pending.
