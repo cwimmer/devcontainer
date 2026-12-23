@@ -10,7 +10,7 @@ confidence: high
 ## BATS-first refactoring program
 
 **Next eligible project: [RM-018 — Remove Ruff hooks and verify the program outcome](#rm-018).**
-Full validation is blocked at the base build. [RM-001](#rm-001) remains open.
+Image verification awaits the next push to `main`. [RM-001](#rm-001) remains open.
 
 [RM-017](#rm-017) removed the image seed after RM-016's source cutover. The owner closed
 [RM-012](#rm-012) as superseded. [RM-013](#rm-013) still needs a review
@@ -36,7 +36,7 @@ RM-001 tracks the outcome; it is not a change request to implement in one go.
 | Setup | [BATS setup](#rm-014), [Runner behavior](#rm-015) | Both delivered |
 | Cutover | [Switch runner](#rm-016) → [Remove image seed](#rm-017) → [Remove Ruff](#rm-018) | RM-016 and RM-017 delivered; RM-018 next |
 
-The cutover still requires a successful `make test_all` and integration.
+The owner selected hosted CI for the remaining [image verification](#rm-018).
 
 **Working agreement:** one project per reviewable change. Plan just that
 project when selected. Each must leave the checkout usable without the next
@@ -78,7 +78,7 @@ the live v2 storage checks. RM-004–006 cover developer workflows, RM-007–009
 the simulated build graph, RM-010–011 package and server behavior, and
 RM-014–017 setup, runner selection and seed removal. Their delivery records
 are on `main`. Owner-superseded work is excluded, not counted as delivery.
-The [RM-018 candidate](#rm-018) meets the inventory criteria. RM-017's native
+The [RM-018 implementation](#rm-018) meets the inventory criteria. RM-017's native
 base results do not establish current downstream runtime or full image success.
 
 ### RM-002
@@ -790,8 +790,8 @@ check the contributor instructions and reconcile the final inventory.
 **Finish:** No first-party Python in tracked files, generated fixtures or inline scripts.
 Record `make test_all` evidence separately from actual CI and publication.
 
-**Candidate verification (2026-12-23, not delivery):** `4605c25` on
-`chore/rm018` removes both Ruff hooks and `ruff.toml` and updates the
+**Local verification (2026-12-23, not delivery):** `4605c25` removes
+both Ruff hooks and `ruff.toml` and updates the
 [contributor guide](../../CONTRIBUTING.md) and [testing guide](testing.md).
 See the [design](../superpowers/specs/2026-12-23-rm-018-ruff-removal-design.md)
 and [plan](../superpowers/plans/2026-12-23-rm-018-ruff-removal.md).
@@ -819,12 +819,22 @@ and [plan](../superpowers/plans/2026-12-23-rm-018-ruff-removal.md).
   correcting flattened checkouts. A concurrent baseline attempt stopped
   earlier in `TestRunnerServerRetry` (write timeout instead of 503); the
   solo baseline passed that case. The candidate passed it throughout.
-- **TODO:** Retry on a builder with working DNS and sufficient storage.
-  An isolated host-network builder resolved the registry but had only
+- An isolated host-network builder resolved the registry but had only
   272 MiB free. Neither base platform completed; variant builds, native smoke
   and runtime checks (including downstream Python) and v1/v2 verification
-  were not reached. Verify integration before delivery. No candidate hosted
-  CI or registry publication was verified.
+  were not reached locally.
+
+**Owner decision (2026-12-23):** Merge locally and use the
+[hosted workflow](../../.github/workflows/image-build.yaml) after the owner's
+push for remaining image verification. This replaces the local image gate
+for this assessment; it does not make `make test_all` a pass. CI runs
+`make test_source` and [native image checks](../../scripts/ci/native.sh)
+on AMD64 and ARM64 using each job's verified base. Local lint results and
+Make-only smoke checks are distinct from CI.
+
+**TODO:** Check the pushed `main` SHA's source, trusted AMD64 and ARM64
+builds and runtime results, and aggregate `build` check before deciding
+RM-018 and RM-001 delivery. Record release and publication evidence separately.
 
 ### RM-019
 
@@ -954,6 +964,7 @@ release. Preserve the existing source and native-image validation gates.
 - `Dockerfile` — base tools, including developer-facing asdf yq, and image setup
 - `.devcontainer/post-start.sh` — startup sequence
 - `.github/workflows/image-build.yaml` — validation and publication order
+- `scripts/ci/native.sh` — native base and variant verification on each architecture
 - `tests/test-native-ci-support.bats` — independent native lanes and release gate checks
 - `tests/test_helper/native-workflow.jq` — current workflow policy assertions
 
@@ -963,5 +974,5 @@ release. Preserve the existing source and native-image validation gates.
 - Owner decision: RM-012 closed as superseded on 2026-12-22, without a delivery claim.
 - Verified: RM-002 through RM-011 and RM-014 through RM-017 are delivered on local
   `main`; see their Delivery records.
-- Pending: [RM-018](#rm-018) full image validation and integration. The
-  candidate inventory and source results alone cannot close RM-001.
+- Pending: [RM-018](#rm-018) hosted image verification on the pushed commit.
+  The inventory and local source results alone cannot close RM-001.
