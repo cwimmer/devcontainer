@@ -67,6 +67,33 @@ bats_require_minimum_version 1.5.0
     assert_success
 }
 
+@test "cold BATS provisioning uses tags when same-named branches exist" {
+    bats_tools_fixture
+    local project pin destination environment
+    for project in bats-core bats-support bats-assert; do
+        case "$project" in
+            bats-core) pin=$bats_pin; destination=lib/bats-core/branch-only ;;
+            bats-support) pin=$support_pin; destination=branch-only ;;
+            bats-assert) pin=$assert_pin; destination=branch-only ;;
+        esac
+        fixture_git -C "$fixture/origins/$project" switch --quiet -c "v$pin"
+        printf 'not part of the tag\n' > "$fixture/origins/$project/$destination"
+        fixture_git -C "$fixture/origins/$project" add -- "$destination"
+        fixture_git -C "$fixture/origins/$project" -c user.name=Fixture \
+            -c user.email=fixture@example.invalid commit -qm branch-only
+    done
+    run --separate-stderr bats_tools setup "DEVCONTAINER_BATS_IMAGE_ROOT=$fixture/absent" \
+        GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.file:///unexpected.insteadOf \
+        GIT_CONFIG_VALUE_0=https://github.com/
+    assert_success
+    environment=$output
+    [[ ! -e $environment/bats/lib/bats-core/branch-only &&
+        ! -e $environment/bats-support/branch-only && ! -e $environment/bats-assert/branch-only ]]
+    [[ $(sort "$trace") == $'bats-assert\nbats-core\nbats-support' ]]
+    run run_nested_bats "$environment"
+    assert_success
+}
+
 @test "standalone BATS pins select only the intended tools" {
     bats_tools_fixture
     local pin declaration invalid environment original="$fixture/pins"
@@ -101,6 +128,22 @@ bats_require_minimum_version 1.5.0
     assert_success
     assert_output "$environment"
     [[ ! -s $trace ]]
+}
+
+@test "standalone BATS validates logical Dockerfile declarations" {
+    bats_tools_fixture
+    local expected
+    sed 's/$/\r/' "$seed/Dockerfile" > "$workspace/Dockerfile"
+    run --separate-stderr bats_tools setup DENY_CLONE=all
+    assert_success
+    expected=$output
+    printf 'ARG \\\n# comment in a continued instruction\n  BATS_VERSION\n' >> "$workspace/Dockerfile"
+    run --separate-stderr bats_tools check DENY_CLONE=all
+    require_tools_failure BATS_VERSION
+    sed 's/^ARG BATS_VERSION=/ARG \\\n    BATS_VERSION=/' "$seed/Dockerfile" > "$workspace/Dockerfile"
+    run --separate-stderr bats_tools check DENY_CLONE=all
+    assert_success
+    assert_output "$expected"
 }
 
 @test "standalone BATS cache defaults stay outside the checkout" {
@@ -277,6 +320,51 @@ bats_require_minimum_version 1.5.0
     run run_nested_bats "$output"
     assert_success
     [[ $(fixture_snapshot "$foreign") == "$before" ]]
+}
+
+@test "standalone BATS checks tracked library contents despite index flags" {
+    bats_tools_fixture
+    local flag environment
+    for flag in assume-unchanged skip-worktree; do
+        run --separate-stderr bats_tools setup DENY_CLONE=all "DEVCONTAINER_BATS_CACHE=$cache-$flag"
+        assert_success
+        environment=$output
+        fixture_git -C "$environment/bats-support" update-index "--$flag" load.bash
+        printf '\n# modified despite index flag\n' >> "$environment/bats-support/load.bash"
+        run --separate-stderr bats_tools check DENY_CLONE=all "DEVCONTAINER_BATS_CACHE=$cache-$flag"
+        require_tools_failure 'incomplete or stale bats-support'
+    done
+}
+
+@test "standalone BATS check does not refresh a library split index" {
+    bats_tools_fixture
+    run --separate-stderr bats_tools setup DENY_CLONE=all
+    assert_success
+    local environment=$output before
+    fixture_git -C "$environment/bats-support" update-index --split-index
+    touch -t 200001010000 "$environment/bats-support/.git"/sharedindex.*
+    before="$(fixture_snapshot "$environment")"
+    run --separate-stderr bats_tools check DENY_CLONE=all
+    assert_success
+    assert_output "$environment"
+    [[ $(fixture_snapshot "$environment") == "$before" ]]
+}
+
+@test "standalone BATS rejects Git metadata backed by external repositories" {
+    bats_tools_fixture
+    run --separate-stderr bats_tools setup DENY_CLONE=all
+    assert_success
+    local environment=$output foreign="$fixture/foreign.git" before
+    cp -a -- "$environment/bats-support/.git" "$foreign"
+    before="$(fixture_snapshot "$foreign")"
+    printf '%s\n' "$foreign" > "$environment/bats-support/.git/commondir"
+    run --separate-stderr bats_tools check DENY_CLONE=all
+    require_tools_failure 'incomplete or stale bats-support'
+    rm -- "$environment/bats-support/.git/commondir"
+    printf '%s\n' "$foreign/objects" > "$environment/bats-support/.git/objects/info/alternates"
+    run --separate-stderr bats_tools check DENY_CLONE=all
+    require_tools_failure 'incomplete or stale bats-support'
+    [[ $(fixture_snapshot "$foreign") == "$before" && ! -s $trace ]]
 }
 
 @test "standalone BATS rejects unsafe cache links without following them" {

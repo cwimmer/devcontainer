@@ -14,8 +14,9 @@ read_pins() {
             names[2] = "BATS_SUPPORT_VERSION"
             names[3] = "BATS_ASSERT_VERSION"
         }
-        /^[[:blank:]]*[Aa][Rr][Gg][[:blank:]]+/ {
-            declaration = $0
+        function count_pin(declaration, i) {
+            if (declaration !~ /^[[:blank:]]*[Aa][Rr][Gg][[:blank:]]+/)
+                return
             sub(/^[[:blank:]]*[Aa][Rr][Gg][[:blank:]]+/, "", declaration)
             for (i = 1; i <= 3; i++) {
                 if (declaration ~ ("^" names[i] "([=[:blank:]]|$)")) {
@@ -24,7 +25,20 @@ read_pins() {
                 }
             }
         }
+        {
+            sub(/\r$/, "")
+            if ($0 ~ /^[[:blank:]]*(#|$)/)
+                next
+            if (sub(/\\[[:blank:]]*$/, "")) {
+                pending = pending $0
+                next
+            }
+            count_pin(pending $0)
+            pending = ""
+        }
         END {
+            if (length(pending))
+                count_pin(pending)
             for (i = 1; i <= 3; i++) {
                 if (count[i] != 1 || value[i] !~ /^=[0-9]+\.[0-9]+\.[0-9]+$/) {
                     print "bats tools: expected exactly one numeric " names[i] " pin" > "/dev/stderr"
@@ -40,6 +54,13 @@ read_pins() {
 clean_git() (
     unset "${!GIT_@}"
     export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_OPTIONAL_LOCKS=0
+    export GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1
+    if [[ $1 == --probe-index ]]; then
+        shift
+        export GIT_INDEX_FILE="$probe/index"
+        git -c core.splitIndex=false -c core.fsmonitor=false "$@"
+        return
+    fi
     git "$@"
 )
 
@@ -64,14 +85,20 @@ verify_tool() {
         return
     fi
 
-    [[ -d $directory/.git && -f $directory/load.bash ]] &&
+    [[ -d $directory/.git/objects && -f $directory/load.bash &&
+        ! -e $directory/.git/commondir &&
+        ! -e $directory/.git/objects/info/alternates &&
+        ! -e $directory/.git/objects/info/http-alternates ]] &&
         root="$(clean_git -C "$directory" rev-parse --show-toplevel)" &&
         [[ $root == "$directory" ]] &&
         head="$(clean_git -C "$directory" rev-parse --verify HEAD)" &&
         tag="$(clean_git -C "$directory" rev-parse --verify "refs/tags/v$pin^{commit}")" &&
-        [[ $head == "$tag" ]] &&
-        clean_git -C "$directory" -c core.fsmonitor=false \
-            diff --quiet --no-ext-diff --no-textconv HEAD --
+        [[ $head == "$tag" ]] || return 1
+    # Ignore cached index flags and stat information without reading or refreshing
+    # that index (including the shared files it may reference).
+    rm -f -- "$probe/index" &&
+        clean_git --probe-index -C "$directory" read-tree "$tag" &&
+        clean_git --probe-index -C "$directory" diff --quiet --no-ext-diff --no-textconv "$tag" --
 }
 
 verify_environment() {
@@ -112,9 +139,17 @@ copy_core_runtime() {
         cp -a -- "$source/libexec/bats-core" "$destination/libexec/"
 }
 
+fetch_release() {
+    local project=$1 pin=$2 directory=$3 ref="refs/tags/v$2"
+    clean_git init --quiet --template= "$directory" &&
+        clean_git -C "$directory" fetch --quiet --depth 1 -- \
+            "https://github.com/bats-core/$project.git" "$ref:$ref" &&
+        clean_git -C "$directory" checkout --quiet --detach "$ref^{commit}"
+}
+
 stage_tool() {
     local index=$1 tool=${tools[$1]} pin=${pins[$1]}
-    local destination="$stage/environment/$tool" image_path project=$tool
+    local destination="$stage/environment/$tool" image_path
     if [[ -d $location && ! -L $location ]] &&
         verify_tool "$tool" "$location/$tool" "$pin"; then
         cp -a -- "$location/$tool" "$destination"
@@ -123,12 +158,10 @@ stage_tool() {
         verify_tool "$tool" "$image_path" "$pin"; then
         cp -a -- "$image_path" "$destination"
     elif [[ $tool == bats ]]; then
-        clean_git clone --quiet --template= --depth 1 --branch "v$pin" -- \
-            https://github.com/bats-core/bats-core.git "$stage/bats-source" >&2 &&
+        fetch_release bats-core "$pin" "$stage/bats-source" >&2 &&
             copy_core_runtime "$stage/bats-source" "$destination"
     else
-        clean_git clone --quiet --template= --depth 1 --branch "v$pin" -- \
-            "https://github.com/bats-core/$project.git" "$destination" >&2
+        fetch_release "$tool" "$pin" "$destination" >&2
     fi
 }
 

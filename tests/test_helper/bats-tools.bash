@@ -16,9 +16,9 @@ bats_tools_fixture() {
     cat > "$fixture/bin/git" <<'BASH'
 #!/usr/bin/env bash
 set -eu
-if [[ $1 == clone ]]; then
+if [[ $1 == -C && ${3:-} == fetch ]]; then
     url=${@: -2:1}
-    destination=${@: -1}
+    refspec=${@: -1}
     project=${url##*/}
     project=${project%.git}
     printf '%s\n' "$project" >> "$TRACE"
@@ -33,18 +33,11 @@ if [[ $1 == clone ]]; then
         read -r -t 15 release <&8
         [[ $release == release ]]
     fi
-    for ((arg=2; arg < $# - 1; arg++)); do
-        if [[ ${!arg} == --branch ]]; then
-            next=$((arg + 1))
-            tag=${!next}
-            break
-        fi
-    done
-    [[ ${tag:-} == v* ]]
+    [[ $refspec == refs/tags/v* && ${refspec%:*} == "${refspec#*:}" ]]
     [[ ! ${GIT_CONFIG_COUNT+x} && ! ${GIT_CONFIG_KEY_0+x} && ! ${GIT_CONFIG_VALUE_0+x} ]]
     export GIT_ALLOW_PROTOCOL=file
-    exec real-git clone --quiet --template= --depth 1 --branch "$tag" \
-        "file://$ORIGINS/$project" "$destination"
+    exec real-git -C "$2" fetch --quiet --depth 1 -- \
+        "file://$ORIGINS/$project" "$refspec"
 fi
 exec real-git "$@"
 BASH
@@ -89,7 +82,7 @@ BATS
                 fixture_repo "$source" "$bats_pin"
                 ;;
             *)
-                cp -a -- "${DEVCONTAINER_BATS_LIB_PATH}/$project/." "$source/"
+                cp -a -- "${DEVCONTAINER_BATS_LIB_PATH:-/usr/local/share}/$project/." "$source/"
                 rm -rf -- "$source/.git"
                 if [[ $project == bats-support ]]; then
                     fixture_repo "$source" "$support_pin"
