@@ -7,7 +7,7 @@
         "options": ["--pull"]
     },
 
-    "postStartCommand": ["bash", ".devcontainer/post-start.sh"],
+    "postStartCommand": ["make", "install-dev-tools"],
     "waitFor": "postStartCommand",
 
     "features": {

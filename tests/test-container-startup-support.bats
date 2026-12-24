@@ -10,7 +10,7 @@ setup() {
     outside="$fixture/outside"
     mkdir -p -- "$fixture"/{bin,home,tmp} "$outside" "$repo"
 
-    for tool in bash cp dirname env git jq make pre-commit sed; do
+    for tool in bash cp dirname env git jq make pre-commit sed uname; do
         if ! executable=$(type -P "$tool"); then
             fail "$tool is required for the startup fixture"
             return 1
@@ -82,9 +82,8 @@ init_repo() {
 
 install_fixture_files() {
     local workspace=$1
-    mkdir -p -- "$workspace/.devcontainer"
-    cp -- "$REPO_ROOT/.devcontainer/post-start.sh" "$workspace/.devcontainer/"
     mkdir -p "$workspace/scripts/ci"
+    cp -- "$REPO_ROOT/Makefile" "$workspace/"
     cp -- "$REPO_ROOT/scripts/image-prerequisites.sh" "$workspace/scripts/real-prerequisites.sh"
     cat > "$workspace/scripts/image-prerequisites.sh" <<'BASH'
 printf '%s\0' "$PWD" prerequisites "$#" "$@" >> "$STAGE_LOG"
@@ -122,7 +121,7 @@ SH
 startup() {
     local workspace=$1
     shift
-    in_fixture "$outside" env "$@" bash "$workspace/.devcontainer/post-start.sh"
+    in_fixture "$outside" env "$@" real-make -C "$workspace" install-dev-tools
 }
 
 assert_stages() {
@@ -152,7 +151,7 @@ assert_stages() {
 
 assert_stage_failure() {
     local expected_status=$1 stage=$2
-    assert_failure "$expected_status"
+    assert_failure 2
     assert_line "Development container setup failed: $stage (exit $expected_status)"
     refute_output --partial 'Development container setup complete.'
 }

@@ -28,7 +28,7 @@ def expect(actual; $field; $expected):
 | expect(.build.dockerfile; "build.dockerfile"; "../Dockerfile.OpenCode2")
 | expect(.build.context; "build.context"; "..")
 | expect(.build.options; "build.options"; ["--pull"])
-| expect(.postStartCommand; "postStartCommand"; ["bash", ".devcontainer/post-start.sh"])
+| expect(.postStartCommand; "postStartCommand"; ["make", "install-dev-tools"])
 | expect(.waitFor; "waitFor"; "postStartCommand")
 | expect(.mounts; "mounts"; [
     "source=devcontainer-opencode2-data,target=/root/.local/share/opencode,type=volume"

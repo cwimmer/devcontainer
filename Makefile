@@ -106,6 +106,27 @@ upgrade:
 		$(MAKE) "$$target" || exit $$?; \
 	done
 
+.PHONY: install-dev-tools
+install-dev-tools:
+	@set -eu; \
+	unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_PREFIX \
+		GIT_IMPLICIT_WORK_TREE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
+		GIT_GRAFT_FILE GIT_SHALLOW_FILE GIT_NAMESPACE; \
+	fail() { \
+		printf 'Development container setup failed: %s (exit %s)\n' "$$1" "$$2" >&2; \
+		exit "$$2"; \
+	}; \
+	bash scripts/image-prerequisites.sh || \
+		fail 'image prerequisites; rebuild with the updated published base' $$?; \
+	if ! root=$$(git rev-parse --show-toplevel) || [ "$$root" != "$$(pwd -P)" ]; then \
+		echo 'Expected the workspace itself to be the Git checkout root.' >&2; \
+		fail 'Git checkout root' 1; \
+	fi; \
+	make setup_tests || fail 'test dependencies' $$?; \
+	bash scripts/ci/workflow-parser.sh setup || fail 'workflow parser' $$?; \
+	pre-commit install --install-hooks || fail 'Git hooks' $$?; \
+	echo 'Development container setup complete.'
+
 .PHONY: setup_tests
 setup_tests:
 	bash scripts/bats-tools.sh setup

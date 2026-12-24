@@ -6,8 +6,10 @@ in another project, see the [README](README.md).
 ## Development setup and Git hooks
 
 Clone this repository and open its checkout in Dev Containers, or rebuild and
-reopen it. Wait for automatic startup setup to finish; it prepares the pinned
-test dependencies and installs the Git hooks.
+reopen it. On each start, Dev Containers waits for `make install-dev-tools`
+to check prerequisites, prepare the test dependencies and workflow parser,
+and install Git hooks. Run the same command from the checkout root to
+repeat setup without restarting the container.
 
 This checkout builds `../Dockerfile.OpenCode2` with context `..` and mounts
 `devcontainer-opencode2-data` at `/root/.local/share/opencode`. OpenCode data
