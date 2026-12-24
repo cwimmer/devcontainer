@@ -1,20 +1,21 @@
 ---
 title: Overview
 type: overview
-updated: 2026-12-23
+updated: 2026-12-24
 confidence: high
 ---
 
 # Overview
 
 This repository builds a reusable Ubuntu-based development container with
-common CLI and infrastructure tools. Tool versions are pinned in Dockerfile
-build arguments; asdf-managed tools are also exposed through a generated
-`.tool-versions`-compatible file for consumers.
+common CLI and infrastructure tools. Dockerfile build arguments pin selected
+tool versions. The image also provides a generated `.tool-versions`-compatible
+file for asdf-managed tools.
 
 Three image recipes serve different environments:
 
-- The base image provides the shared tools, including asdf-managed mikefarah/yq v4.
+- The base recipe installs shared tools, including `reuse` for checking license
+  and copyright information and asdf-managed mikefarah/yq v4.
 - The OpenCode v1 image adds Node.js and OpenCode v1.
 - The OpenCode v2 image adds standalone OpenCode v2 without Node.js.
 

@@ -1,7 +1,7 @@
 ---
 title: Architecture
 type: architecture
-updated: 2026-12-23
+updated: 2026-12-24
 confidence: high
 ---
 
@@ -9,9 +9,10 @@ confidence: high
 
 ## Image layers
 
-`Dockerfile` is the base image. It installs common system packages, several
-standalone tools, Python CLI applications through pipx, and tools managed by
-asdf. It writes the pinned asdf tool versions to
+`Dockerfile` builds the base image. It installs `reuse` alongside `file` and
+`ripgrep` through apt. Ubuntu's package repositories determine their versions
+at build time. The recipe also installs standalone tools, Python CLI applications
+through pipx, and tools managed by asdf. It writes the pinned asdf tool versions to
 `/usr/local/share/asdf-tool-versions`.
 Updatecli and mikefarah/yq v4 are asdf-managed. Both OpenCode variants inherit
 yq from the base. Runner.Server uses a self-contained,
@@ -128,4 +129,6 @@ serialized release job checks provenance and promotes all three indexes.
 
 ## Confidence / gaps
 - Solid: Image ancestry, configured mount, updater mapping, and workflow stages are verified in source.
-- Uncertain / to verify: Repository configuration cannot establish whether a particular CI run or registry publication succeeded.
+- Uncertain / to verify: The recipe requests `reuse`; its installation in a
+  built image and publication to the registry have not been verified.
+  Repository configuration alone cannot establish whether a CI run succeeded.

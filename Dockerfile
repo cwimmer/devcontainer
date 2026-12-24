@@ -51,7 +51,8 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y \
     socat \
     dnsutils \
     ripgrep \
-    file
+    file \
+    reuse
 
 RUN install -d -m 0755 /etc/apt/keyrings \
     && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
