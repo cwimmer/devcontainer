@@ -19,11 +19,7 @@ SH
 setup_native_terraform() {
     setup_terraform_make
     local binary
-    if command -v asdf >/dev/null 2>&1; then
-        binary="$(ASDF_UPDATECLI_VERSION=0.126.0 asdf which updatecli)" || return
-    else
-        binary="$(command -v updatecli)" || return
-    fi
+    binary="$(native_updatecli_binary)" || return
     test -x "$binary" || return
     ln -s "$binary" "$TERRAFORM_REPO/bin/updatecli"
     export TERRAFORM_NATIVE_BINARY="$binary"

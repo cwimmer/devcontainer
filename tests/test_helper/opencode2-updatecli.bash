@@ -19,11 +19,7 @@ SH
 setup_native_opencode2() {
     setup_opencode2_make
     local binary
-    if command -v asdf >/dev/null 2>&1; then
-        binary="$(ASDF_UPDATECLI_VERSION=0.126.0 asdf which updatecli)" || return
-    else
-        binary="$(command -v updatecli)" || return
-    fi
+    binary="$(native_updatecli_binary)" || return
     test -x "$binary" || return
     ln -s "$binary" "$OPENCODE2_REPO/bin/updatecli"
     export HOME="$BATS_TEST_TMPDIR/opencode2-home"

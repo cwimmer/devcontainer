@@ -10,6 +10,21 @@ load 'test_helper/final-individual-updatecli'
 load 'test_helper/aggregate-updatecli'
 load_bats_helpers
 
+# Resolve before fixtures change HOME and move outside the checkout.
+native_updatecli_binary() {
+    if ! command -v asdf >/dev/null 2>&1; then
+        command -v updatecli
+        return
+    fi
+    local defaults=/usr/local/share/asdf-tool-versions
+    if [[ -z ${ASDF_UPDATECLI_VERSION:-} && -r $defaults ]]; then
+        local ASDF_UPDATECLI_VERSION
+        ASDF_UPDATECLI_VERSION=$(awk '$1 == "updatecli" {print $2}' "$defaults") || return
+        export ASDF_UPDATECLI_VERSION
+    fi
+    asdf which updatecli
+}
+
 teardown() {
     stop_npm_fixture
     stop_final_release_fixture

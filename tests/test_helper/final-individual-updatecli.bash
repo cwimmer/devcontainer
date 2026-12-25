@@ -42,11 +42,7 @@ stop_final_release_fixture() {
 
 setup_native_final_individual() {
     if [[ -z "${FINAL_NATIVE_BINARY:-}" ]]; then
-        if command -v asdf >/dev/null 2>&1; then
-            FINAL_NATIVE_BINARY="$(ASDF_UPDATECLI_VERSION=0.126.0 asdf which updatecli)" || return
-        else
-            FINAL_NATIVE_BINARY="$(command -v updatecli)" || return
-        fi
+        FINAL_NATIVE_BINARY="$(native_updatecli_binary)" || return
         export FINAL_NATIVE_BINARY
     fi
     test -x "$FINAL_NATIVE_BINARY" || return

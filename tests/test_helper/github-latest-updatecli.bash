@@ -69,11 +69,7 @@ setup_native_pypi() {
 
 setup_native_json() {
     if [[ -z "${GITHUB_LATEST_NATIVE_BINARY:-}" ]]; then
-        if command -v asdf >/dev/null 2>&1; then
-            GITHUB_LATEST_NATIVE_BINARY="$(ASDF_UPDATECLI_VERSION=0.126.0 asdf which updatecli)" || return
-        else
-            GITHUB_LATEST_NATIVE_BINARY="$(command -v updatecli)" || return
-        fi
+        GITHUB_LATEST_NATIVE_BINARY="$(native_updatecli_binary)" || return
         export GITHUB_LATEST_NATIVE_BINARY
     fi
     test -x "$GITHUB_LATEST_NATIVE_BINARY" || return
