@@ -8,7 +8,7 @@ repo=ghcr.io/cwimmer/devcontainer
 
 build_and_test() {
     local tag=$1 file=$2 dir=$out/$1 scope=native-$arch-$1
-    local id start=$SECONDS digest
+    local id start=$SECONDS digest bats_version
     local -a flags=()
     mkdir -p "$dir"
     case $mode in
@@ -38,7 +38,12 @@ build_and_test() {
     echo "Verifying $tag ($arch) $id"
     case $tag in
         latest)
-            timeout 20m docker run --rm --pull=never -e ASDF_BATS_VERSION=1.14.0 \
+            bats_version=$(sed -n 's/^ARG BATS_VERSION=//p' "$file")
+            [[ $bats_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+                echo "Expected one numeric BATS_VERSION pin in $file" >&2
+                return 1
+            }
+            timeout 20m docker run --rm --pull=never -e "ASDF_BATS_VERSION=$bats_version" \
                 -v "$GITHUB_WORKSPACE:/repo" -w /repo/tests "$id" bash /repo/tests/run-image-tests.sh ;;
         opencode) timeout 20m bash "$here/verify-v1.sh" "$id" "$file" ;;
         opencode2) timeout 20m sh scripts/verify-opencode2.sh "$id" ;;

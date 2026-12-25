@@ -335,6 +335,18 @@ SH
     done
 }
 
+@test "native base verification selects the checkout BATS pin" {
+    native_fixture amd64 base-failed
+    export GITHUB_WORKSPACE="$F/checkout"
+    mkdir "$GITHUB_WORKSPACE"
+    echo 'ARG BATS_VERSION=9.8.7' > "$GITHUB_WORKSPACE/Dockerfile"
+    # Stop after recording the base invocation; no variant recipes are needed.
+    run native read
+    assert_failure
+    jq -es 'any(.[]; .argv[0]=="run" and
+        (.argv | index(["-e","ASDF_BATS_VERSION=9.8.7"]) != null))' "$EVENTS"
+}
+
 @test "a failed base blocks variants and either failed worker fails the job" {
     native_fixture arm64 base-failed
     run native fresh
