@@ -43,6 +43,12 @@ load_bats_helpers
     python3 -m venv "$BATS_TEST_TMPDIR/venv"
     "$BATS_TEST_TMPDIR/venv/bin/python" -m pip --version
     pipx --version
+    expected=$(sed -n 's/^ARG REUSE_VERSION=//p' "$REPO_ROOT/Dockerfile")
+    [[ -n $expected ]]
+    run pipx runpip reuse show reuse
+    assert_success
+    assert_line "Version: $expected"
+    reuse --version
     cz version
 }
 

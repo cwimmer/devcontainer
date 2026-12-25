@@ -1,7 +1,7 @@
 ---
 title: Repo Map
 type: repo-map
-updated: 2026-12-23
+updated: 2026-12-25
 confidence: high
 ---
 
@@ -67,6 +67,7 @@ The image and version-management relationships are summarized in
 - `tests/test_helper/runner-server-probe.go` — Runner.Server command, startup retries, and cleanup
 - `tests/test_helper/runner-server-probe_test.go` — offline lifecycle scenarios with real subprocesses
 - `scripts/image-prerequisites.sh` — shared startup and runtime prerequisite gate
+- `scripts/pre-commit-version.sh` — Dockerfile pin reader for startup and CI
 - `tests/test-container-startup-support.bats` — disposable-checkout startup scenarios
 - `tests/test-validation-hooks-support.bats` — staged-change and commit-gate scenarios using real Git and pre-commit
 - `scripts/update-devcontainer.sh` — deterministic remote update-and-test driver

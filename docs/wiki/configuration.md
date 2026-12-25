@@ -1,7 +1,7 @@
 ---
 title: Configuration
 type: configuration
-updated: 2026-12-23
+updated: 2026-12-25
 confidence: high
 ---
 
@@ -20,6 +20,11 @@ selects the Linux binary for the image architecture. Runner.Server instead uses 
 self-contained upstream release under `/opt/runner-server`; its Dockerfile ARG
 pins the release. The recipe links `Runner.Server` and `Runner.Client` into
 `/usr/local/bin`.
+
+The pipx requirements come from `PRE_COMMIT_VERSION` and `REUSE_VERSION`.
+CI installs the checkout's exact pre-commit version in its test environment.
+Startup rejects a different installed version. After a pin change, rebuild
+with the matching published base before running setup.
 
 Image tags and recipes:
 
@@ -98,6 +103,8 @@ for the checkout workflow.
 - https://opencode.ai/docs/instructions — OpenCode v2 instruction discovery
 - `.gitmodules` — Superpowers submodule source
 - `scripts/image-prerequisites.sh` — image prerequisite checks
+- `scripts/pre-commit-version.sh` — shared pre-commit pin reader
+- `.github/workflows/image-build.yaml` — source job provisioning
 - `scripts/bats-tools.sh` — source BATS pin and cache configuration
 - `tests/test_helper/common.bash` — helper-library path configuration
 - `tests/run-source-tests.sh` — selects the verified environment's BATS libraries

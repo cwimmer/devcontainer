@@ -30,6 +30,7 @@ if ! python3 -m venv --help >/dev/null || ! python3 -m ensurepip --version >/dev
     fail 'Python venv and ensurepip are required'
 fi
 
-if ! version=$(pre-commit --version) || [[ $version != 'pre-commit 4.7.0' ]]; then
-    fail 'pre-commit 4.7.0 required'
+pin=$(bash "$(dirname -- "${BASH_SOURCE[0]}")/pre-commit-version.sh")
+if ! version=$(pre-commit --version) || [[ $version != "pre-commit $pin" ]]; then
+    fail "pre-commit $pin required"
 fi

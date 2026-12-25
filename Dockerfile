@@ -11,6 +11,8 @@ ARG HELM_VERSION=4.3.3
 ARG KIND_VERSION=0.33.0
 ARG KUBECTX_VERSION=0.11.0
 ARG KUBECTL_VERSION=1.38.0
+ARG PRE_COMMIT_VERSION=4.7.0
+ARG REUSE_VERSION=6.3.0
 ARG RUNNER_SERVER_VERSION=3.14.0
 ARG TERRAFORM_DOCS_VERSION=0.25.1
 ARG TERRAFORM_VERSION=1.17.3
@@ -74,9 +76,9 @@ RUN asdf plugin add terraform
 RUN asdf install terraform $TERRAFORM_VERSION
 
 # Install Python-based development tools
-RUN pipx install pre-commit==4.7.0
+RUN pipx install "pre-commit==${PRE_COMMIT_VERSION}"
 RUN pipx install commitizen  # Tool for creating Conventional Commits
-RUN pipx install reuse==6.3.0
+RUN pipx install "reuse==${REUSE_VERSION}"
 
 RUN wget https://github.com/digitalocean/doctl/releases/download/v$DOCTL_VERSION/doctl-$DOCTL_VERSION-linux-amd64.tar.gz
 RUN tar xf doctl-$DOCTL_VERSION-linux-amd64.tar.gz

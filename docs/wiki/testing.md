@@ -1,7 +1,7 @@
 ---
 title: Testing
 type: testing
-updated: 2026-12-23
+updated: 2026-12-25
 confidence: high
 ---
 
@@ -10,7 +10,8 @@ confidence: high
 ## Source and commit gate
 
 The base image provides GNU Make, Bash 4+, Go, Python 3.10+ with venv and
-ensurepip, Git, jq, GNU sed/coreutils, and pre-commit `4.7.0`. Startup tests
+ensurepip, Git, jq, GNU sed/coreutils, and the Dockerfile's exact pre-commit
+version. CI tests exercise provisioning with a changed pin. Startup tests
 verify that a wrong pre-commit version stops setup and that restoring it
 allows hook installation.
 Post-start checks image prerequisites and provisions the separate source BATS
@@ -89,7 +90,8 @@ Before setup, `tests/runtime/test-base-runtime.bats` runs `check-installed`
 against the pinned asdf core and tagged helper trees without consulting the
 cache. It separately checks the version of the runner under `BATS_ROOT`.
 It runs the shared startup gate, Git, jq, system pip, pip in a fresh venv,
-pipx and cz offline. It exercises `file`, verifies the default asdf versions of
+pipx and cz offline. It compares the installed REUSE package version with
+`REUSE_VERSION` and runs `reuse --version`. It exercises `file`, verifies the default asdf versions of
 Updatecli and yq, and runs a basic YAML query. The Runner.Server case loads the
 same Bash/jq package gate used by the offline fixtures and applies it to the
 installed manifest, runtime files, and `PATH` apphost. BATS then builds the Go
@@ -168,6 +170,7 @@ summaries. Measure wall time separately from parallel step durations.
 - `tests/test_helper/runner-server-probe.go` — apphost startup, readiness retries, and shutdown
 - `tests/test_helper/runner-server-probe_test.go` — offline process and retry scenarios
 - `scripts/image-prerequisites.sh` — shared startup and runtime gate
+- `scripts/pre-commit-version.sh` — exact version shared with host CI
 - `.devcontainer/post-start.sh` — startup setup and hook installation
 - `scripts/ci/workflow-parser.sh` — parser setup and offline check
 - `.devcontainer/devcontainer.json` — startup lifecycle and image pull

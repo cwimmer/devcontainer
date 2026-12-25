@@ -1,7 +1,7 @@
 ---
 title: Architecture
 type: architecture
-updated: 2026-12-24
+updated: 2026-12-25
 confidence: high
 ---
 
@@ -9,10 +9,10 @@ confidence: high
 
 ## Image layers
 
-`Dockerfile` builds the base image. It installs `reuse` alongside `file` and
-`ripgrep` through apt. Ubuntu's package repositories determine their versions
-at build time. The recipe also installs standalone tools, Python CLI applications
-through pipx, and tools managed by asdf. It writes the pinned asdf tool versions to
+`Dockerfile` builds the base image. It installs `file` and `ripgrep` through
+apt and pins pre-commit and REUSE through pipx. Startup, runtime tests and
+host CI read the same pre-commit ARG through `scripts/pre-commit-version.sh`.
+The recipe also installs standalone tools and writes the pinned asdf tool versions to
 `/usr/local/share/asdf-tool-versions`.
 Updatecli and mikefarah/yq v4 are asdf-managed. Both OpenCode variants inherit
 yq from the base. Runner.Server uses a self-contained,
@@ -100,6 +100,7 @@ serialized release job checks provenance and promotes all three indexes.
 - `.devcontainer/devcontainer.json` — v2 recipe and persistent volume selection
 - `.devcontainer/post-start.sh` — automatic dependency and hook setup
 - `scripts/image-prerequisites.sh` — shared startup and runtime checks
+- `scripts/pre-commit-version.sh` — exact Dockerfile requirement for startup and CI
 - `scripts/bats-tools.sh` — installed verification and source cache setup and check
 - `scripts/ci/workflow-parser.sh` — separate parser environment
 - `.github/workflows/image-build.yaml` — CI build, test, verify, and conditional push stages

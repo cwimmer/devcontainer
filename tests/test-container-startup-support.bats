@@ -10,7 +10,7 @@ setup() {
     outside="$fixture/outside"
     mkdir -p -- "$fixture"/{bin,home,tmp} "$outside" "$repo"
 
-    for tool in bash cp dirname env git jq make pre-commit sed uname; do
+    for tool in awk bash cp dirname env git jq make pre-commit sed uname; do
         if ! executable=$(type -P "$tool"); then
             fail "$tool is required for the startup fixture"
             return 1
@@ -84,6 +84,11 @@ install_fixture_files() {
     local workspace=$1
     mkdir -p "$workspace/scripts/ci"
     cp -- "$REPO_ROOT/Makefile" "$workspace/"
+    cp -- "$REPO_ROOT/scripts/pre-commit-version.sh" "$workspace/scripts/"
+    local installed
+    installed=$(pre-commit --version)
+    sed "s/^ARG PRE_COMMIT_VERSION=.*/ARG PRE_COMMIT_VERSION=${installed#pre-commit }/" \
+        "$REPO_ROOT/Dockerfile" > "$workspace/Dockerfile"
     cp -- "$REPO_ROOT/scripts/image-prerequisites.sh" "$workspace/scripts/real-prerequisites.sh"
     cat > "$workspace/scripts/image-prerequisites.sh" <<'BASH'
 printf '%s\0' "$PWD" prerequisites "$#" "$@" >> "$STAGE_LOG"
@@ -179,13 +184,14 @@ assert_stage_failure() {
 }
 
 @test "incompatible pre-commit blocks setup until restored" {
-    run startup "$repo" BAD_VERSION='pre-commit 4.7.1'
+    sed -i 's/^ARG PRE_COMMIT_VERSION=.*/ARG PRE_COMMIT_VERSION=91.2.3/' "$repo/Dockerfile"
+    run startup "$repo" BAD_VERSION='pre-commit 91.2.2'
     assert_stage_failure 1 'image prerequisites; rebuild with the updated published base'
-    assert_output --partial 'pre-commit 4.7.0 required'
+    assert_output --partial 'pre-commit 91.2.3 required'
     assert_stages "$repo" 1
     [[ ! -e $repo/.git/hooks/pre-commit ]]
     rm -- "$fixture/stages"
-    run startup "$repo"
+    run startup "$repo" BAD_VERSION='pre-commit 91.2.3'
     assert_success
     assert_stages "$repo" 4
     [[ -x $repo/.git/hooks/pre-commit ]]

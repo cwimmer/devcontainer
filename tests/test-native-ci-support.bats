@@ -139,6 +139,56 @@ JQ
             '.=={paths:{".github/workflows/image-build.yaml":{ignore:[$pattern]}}}'
 }
 
+@test "pre-commit pin follows the script checkout and rejects ambiguous declarations" {
+    cd "$BATS_TEST_TMPDIR"
+    mkdir -p checkout/scripts
+    cp "$REPO_ROOT/scripts/pre-commit-version.sh" checkout/scripts/
+    echo 'ARG PRE_COMMIT_VERSION=2.0.0' > Dockerfile
+    local valid='ARG PRE_COMMIT_VERSION=91.2.3' declaration
+    printf '%s\n' "# $valid" 'ARG PRE_COMMIT_VERSION_EXTRA=bad' "$valid" > checkout/Dockerfile
+    run bash checkout/scripts/pre-commit-version.sh
+    assert_success
+    assert_output '91.2.3'
+    for declaration in '' 'ARG PRE_COMMIT_VERSION' "$valid"$'\n'"$valid" \
+        "$valid"$'\narg PRE_COMMIT_VERSION=bad' 'ARG PRE_COMMIT_VERSION=v1.2.3' \
+        'ARG PRE_COMMIT_VERSION=01.2.3' 'ARG PRE_COMMIT_VERSION=1.2.3rc1'; do
+        echo "$declaration" > checkout/Dockerfile
+        run bash checkout/scripts/pre-commit-version.sh
+        assert_failure
+        assert_output --partial PRE_COMMIT_VERSION
+    done
+}
+
+@test "CI provisions the checked-out pre-commit pin" {
+    cd "$BATS_TEST_TMPDIR"
+    mkdir -p scripts/ci bin
+    cp "$CI_SCRIPTS/updatecli-version.sh" scripts/ci/
+    cp "$REPO_ROOT/scripts/pre-commit-version.sh" scripts/
+    printf '%s\n' 'ARG UPDATECLI_VERSION=1.2.3' 'ARG PRE_COMMIT_VERSION=91.2.3' > Dockerfile
+    "$workflow_yq" -r '.jobs.source.steps[1].run' "$WORKFLOW" > provision
+    export RUNNER_TEMP="$PWD" GITHUB_PATH="$PWD/path" GITHUB_OUTPUT="$PWD/output"
+    printf '#!/bin/bash\nexit 99\n' > bin/sudo
+    cp bin/sudo bin/socat
+    cat > bin/python3 <<'SH'
+#!/bin/bash
+set -eu
+[[ $* == '-m venv --help' ]] && exit 0
+[[ $1 == -m && $2 == venv ]]
+mkdir -p "$3/bin"
+printf '#!/bin/bash\necho "$*" >> installs\n' > "$3/bin/python"
+chmod +x "$3/bin/python"
+SH
+    chmod +x bin/*
+    run env PATH="$PWD/bin:$PATH" bash -e provision
+    assert_success
+    [[ $(cat installs) == '-m pip install pre-commit==91.2.3' ]]
+    rm installs
+    sed -i 's/91.2.3/bad/' Dockerfile
+    run env PATH="$PWD/bin:$PATH" bash -e provision
+    assert_failure
+    [[ ! -s installs ]]
+}
+
 @test "host pin ignores image symlink" {
     ln -s missing "$BATS_TEST_TMPDIR/.tool-versions"
     pin_fixture $'# ARG UPDATECLI_VERSION=bad\nARG UPDATECLI_VERSION_EXTRA=bad\n\targ\tUPDATECLI_VERSION=0.126.0'
