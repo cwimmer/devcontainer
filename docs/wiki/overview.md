@@ -1,7 +1,7 @@
 ---
 title: Overview
 type: overview
-updated: 2026-12-24
+updated: 2026-12-25
 confidence: high
 ---
 
@@ -27,7 +27,15 @@ The root [README](../../README.md) starts downstream usage; the
 [contributor guide](../../CONTRIBUTING.md) covers developing the images and
 [BATS setup and recovery](../../CONTRIBUTING.md#standalone-bats-setup-and-check).
 
+The repository uses the [MIT license](../../LICENSE). [REUSE.toml](../../REUSE.toml)
+provides repository-wide copyright and license annotations. File-specific
+SPDX notices can take precedence. A separate [REUSE check](../../.github/workflows/reuse.yaml)
+runs on pushes and pull requests.
+
 ## Source map
+- `LICENSE` — repository license
+- `REUSE.toml` — copyright, license and annotation precedence
+- `.github/workflows/reuse.yaml` — standalone compliance check and file-specific SPDX notice
 - `README.md` — downstream image selection, variants, and available tools
 - `CONTRIBUTING.md` — image development, validation and BATS setup
 - `Dockerfile` — base image recipe and shared tool installation
@@ -38,5 +46,5 @@ The root [README](../../README.md) starts downstream usage; the
 - `tests/test-full-validation-support.bats` — offline Make build graph checks
 
 ## Confidence / gaps
-- Solid: The image recipes, tool-manager roles, and documented workflows are verified against repository source.
+- Solid: The image recipes, tool-manager roles, license metadata and workflow triggers are verified against repository source.
 - Uncertain / to verify: Actual published image contents and registry state require external build and registry evidence.

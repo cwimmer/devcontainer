@@ -28,8 +28,9 @@ The configured dev container pulls the published base during rebuild; delivery
 of base changes therefore requires publication before a rebuild can use them.
 Runtime tests verify the installed asdf BATS core, the selected runner and
 the helper trees under `/usr/local/share` without a checkout cache. They
-share a Bash prerequisite check with post-start. After checking the checkout,
-post-start runs `make setup_tests`, which reuses verified cache entries or
+share a Bash prerequisite check with `make install-dev-tools`, the configured
+post-start command. After verifying the checkout root, that target runs
+`make setup_tests`, which reuses verified cache entries or
 installed tools offline and fetches only unresolved pins. It then provisions
 the workflow parser separately and installs Git hooks.
 
@@ -82,28 +83,31 @@ updates when earlier stages succeed. The driver suite checks that handoff
 offline; real `test_all` adds both-architecture builds and host-native runtime
 checks.
 
-On GitHub Actions, host source validation and native AMD64 and ARM64 builds
-start independently. Each runner verifies its base, then supplies that exact
-manifest as the local build context for both parallel variants. Each image
+In the image workflow, host source validation and native AMD64 and ARM64 builds
+start independently. Both native runners select BATS from the checkout's
+`BATS_VERSION` for base verification. Each runner then supplies the verified
+base manifest as the local build context for both parallel variants. Each image
 must pass its runtime check. The aggregate `build` check requires the source
 job and selected matrix. Only trusted main runs stage digests, then one
 serialized release job checks provenance and promotes all three indexes.
+The separate REUSE compliance workflow has no job dependency in the image
+build or release gates.
 
 ## Source map
 - `Dockerfile` — base-image layer and asdf version-file generation
 - `Dockerfile.OpenCode` — v1-derived image
 - `Dockerfile.OpenCode2` — v2-derived image
-- `Makefile` — image targets and routing for aggregate and individual upgrades
+- `Makefile` — startup, image targets and routing for aggregate and individual upgrades
 - `updatecli.d/` — direct individual upgrade manifests
 - `updatecli.d/yq.yaml` — stable v4 gate and base-image pin update
 - `scripts/verify-opencode2.sh` — local v2 metadata and runtime-version check
-- `.devcontainer/devcontainer.json` — v2 recipe and persistent volume selection
-- `.devcontainer/post-start.sh` — automatic dependency and hook setup
+- `.devcontainer/devcontainer.json` — v2 recipe, post-start command and persistent volume selection
 - `scripts/image-prerequisites.sh` — shared startup and runtime checks
 - `scripts/pre-commit-version.sh` — exact Dockerfile requirement for startup and CI
 - `scripts/bats-tools.sh` — installed verification and source cache setup and check
 - `scripts/ci/workflow-parser.sh` — separate parser environment
 - `.github/workflows/image-build.yaml` — CI build, test, verify, and conditional push stages
+- `.github/workflows/reuse.yaml` — independent REUSE check
 - `.github/actions/native-image/action.yml` — native setup, validation and staging
 - `scripts/ci/native.sh` — per-architecture builds and parallel checks
 - `scripts/ci/identity.sh` — local image identity and base ancestry

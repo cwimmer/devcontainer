@@ -36,6 +36,11 @@ real version APIs.
 Unmocked Docker/curl/wget calls are denied and logged; even swallowed failures
 fail the outer runner.
 
+The updater tests substitute local JSON for GitHub and PyPI responses.
+Before changing `HOME`, `native_updatecli_binary` resolves Updatecli through
+asdf using an explicit `ASDF_UPDATECLI_VERSION` or the installed image's
+generated defaults when available. Without asdf it uses `updatecli` on `PATH`.
+
 The source runner suite exercises the real runner with recording shell stubs.
 It compares default selection with the source files on disk, including native
 CI, and checks invalid selections, stage failures, inherited Make controls and
@@ -65,15 +70,18 @@ including symlinks and submodules. It skips docs-only commits. Pre-commit
 filters deleted files, so deletion-only commits outside `docs/` and renames
 into `docs/` can skip the hook too.
 The yamllint, ShellCheck and actionlint hooks each check matching staged
-files independently of the source hook. Pre-commit
+files independently of the source hook. Only yamllint excludes
+`.github/workflows/reuse.yaml`. That workflow runs the standalone REUSE
+compliance check on pushes and pull requests. Pre-commit
 supplies staged/unstaged isolation. The BATS hook suite uses real Git,
 pre-commit, and Make in offline, disposable repositories. It checks these
 filename boundaries and Make's argument list, rejects missing tools, and
 verifies that an unstaged repair cannot hide a staged regression or be lost
 when the commit is rejected.
 
-The startup suite runs the lifecycle script from outside a checkout with spaces
-in its path. It checks stage failures, rejects attempts to use a parent
+The startup suite invokes `make -C "$workspace" install-dev-tools` from
+outside a checkout with spaces in its path. It checks stage failures,
+rejects attempts to use a parent
 checkout, and verifies that inherited Git selectors cannot redirect hook
 installation. A real commit after two starts runs both the existing hook and
 the installed check. A conflicting `core.hooksPath` stays unchanged.
@@ -89,6 +97,8 @@ locally; CI reruns source validation alongside the image builds.
 Before setup, `tests/runtime/test-base-runtime.bats` runs `check-installed`
 against the pinned asdf core and tagged helper trees without consulting the
 cache. It separately checks the version of the runner under `BATS_ROOT`.
+An offline native CI test changes `BATS_VERSION` in a disposable Dockerfile
+and checks that Docker receives the matching `ASDF_BATS_VERSION`.
 It runs the shared startup gate, Git, jq, system pip, pip in a fresh venv,
 pipx and cz offline. It compares the installed REUSE package version with
 `REUSE_VERSION` and runs `reuse --version`. It exercises `file`, verifies the default asdf versions of
@@ -156,7 +166,7 @@ summaries. Measure wall time separately from parallel step durations.
 
 ## Source map
 - `CONTRIBUTING.md` — setup, commands, dependency and evidence boundaries
-- `Makefile` — setup/source/full and native/multi-platform image targets
+- `Makefile` — post-start setup, hook installation, source/full and native/multi-platform image targets
 - `.pre-commit-config.yaml` — lint and filename-filtered source hook
 - `tests/run-source-tests.sh` — source suite selection, offline BATS cache check and external guards
 - `tests/run-bats.sh` — focused source wrapper
@@ -171,7 +181,6 @@ summaries. Measure wall time separately from parallel step durations.
 - `tests/test_helper/runner-server-probe_test.go` — offline process and retry scenarios
 - `scripts/image-prerequisites.sh` — shared startup and runtime gate
 - `scripts/pre-commit-version.sh` — exact version shared with host CI
-- `.devcontainer/post-start.sh` — startup setup and hook installation
 - `scripts/ci/workflow-parser.sh` — parser setup and offline check
 - `.devcontainer/devcontainer.json` — startup lifecycle and image pull
 - `tests/test-container-startup-support.bats` — startup failure, checkout isolation, and hook preservation scenarios
@@ -205,6 +214,8 @@ summaries. Measure wall time separately from parallel step durations.
 - `tests/test-remote-update-support.bats` — offline remote sequence and failure propagation
 - `scripts/verify-opencode2.sh` — actual v2 pin/runtime verification
 - `.github/workflows/image-build.yaml` — host source gate, image tests/publication
+- `.github/workflows/reuse.yaml` — separate compliance check
+- `scripts/ci/native.sh` — BATS selection for base image verification
 - `scripts/ci/release.sh` — promotion, skip conditions, and registry readback
 - [Run 50573287703](https://github.com/cwimmer/devcontainer/actions/runs/50573287703) — previous workflow at `08b1231`
 - [Run 50584381463](https://github.com/cwimmer/devcontainer/actions/runs/50584381463) — native CI job and release results at `6666e0e`

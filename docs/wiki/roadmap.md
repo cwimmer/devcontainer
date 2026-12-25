@@ -1,7 +1,7 @@
 ---
 title: Roadmap
 type: operations
-updated: 2026-12-23
+updated: 2026-12-25
 confidence: high
 ---
 
@@ -957,7 +957,7 @@ release. Preserve the existing source and native-image validation gates.
 - `tests/run-image-tests.sh` — installed helper selection
 - `scripts/ci/workflow-parser.sh` — separate parser setup and probe
 - `tests/test_helper/final-individual-updatecli.bash` — individual updater asdf lookup
-- `tests/test_helper/github-latest-updatecli.bash` — GitHub and final-three asdf lookup
+- `tests/test_helper/github-latest-updatecli.bash` — GitHub and PyPI fixtures using the shared Updatecli lookup
 - `tests/test_helper/opencode-updatecli.bash` — OpenCode asdf lookup
 - `tests/test_helper/opencode2-updatecli.bash` — OpenCode2 asdf lookup
 - `tests/test_helper/terraform-updatecli.bash` — Terraform asdf lookup
@@ -973,7 +973,7 @@ release. Preserve the existing source and native-image validation gates.
 - `tests/test_helper/runner-server-http_test.go` — offline wire response and deadline regressions
 - `tests/test_helper/runner-server-probe.go` — isolated apphost lifecycle
 - `tests/test_helper/runner-server-probe_test.go` — offline retries, early exits and shutdown regressions
-- `tests/test-opencode-support.bats` — updater, Make, and ordered image verifier contracts
+- `tests/test-opencode-support.bats` — shared Updatecli lookup, Make and ordered image verifier contracts
 - `tests/test-full-validation-support.bats` — full Make graph and source failure contract
 - `tests/test_helper/image-build.bash` — Docker fixture and jq comparison of complete argument traces
 - `tests/test_helper/image-docker.bash` — recording Docker executable for OpenCode and full-validation BATS
@@ -981,11 +981,13 @@ release. Preserve the existing source and native-image validation gates.
 - `scripts/update-devcontainer.sh` — remote update orchestration under test
 - `.opencode/commands/update-devcontainer.md` — remote update and validation instructions
 - `.pre-commit-config.yaml` — configured source and lint hooks
-- `Makefile` — full validation and image smoke commands
+- `Makefile` — current startup target, full validation and image smoke commands
+- `.tool-versions` — tracked symlink used during historical verification
 - `tests/test-source-runner-support.bats` — source inventory and runner boundary scenarios
 - `tests/test_helper/source-runner.bash` — shared runner fixture
 - `Dockerfile` — base tools, including developer-facing asdf yq, and image setup
-- `.devcontainer/post-start.sh` — startup sequence
+- `.devcontainer/devcontainer.json` — current `make install-dev-tools` startup command
+- [Historical startup script at RM-017 delivery](https://github.com/cwimmer/devcontainer/blob/efe7945e11ebe26a5b2fca7690d8793561a3140c/.devcontainer/post-start.sh) — superseded by the Make target in `7fc40e6`
 - `.github/workflows/image-build.yaml` — validation and publication order
 - `scripts/ci/native.sh` — native base and variant verification on each architecture
 - [Run 91](https://github.com/cwimmer/devcontainer/actions/runs/51355035911) — source, trusted builds, aggregate and release for `1e98ce4`

@@ -12,11 +12,12 @@ confidence: high
 | `Dockerfile` | Base Ubuntu image and shared development tools |
 | `Dockerfile.OpenCode` | Derived image with Node.js and OpenCode v1 |
 | `Dockerfile.OpenCode2` | Derived image with standalone OpenCode v2 |
-| `Makefile` | Image build/check targets and per-tool version upgrades |
+| `Makefile` | Startup (`make install-dev-tools`), image builds, validation and upgrades |
 | `README.md` | Downstream image selection, tool list, and asdf defaults |
 | `CONTRIBUTING.md` | Image development setup, validation, and maintenance |
 | `.devcontainer/` | Devcontainer build, automatic startup setup, extensions, mounts, and feature lock |
-| `.github/workflows/` | GitHub Actions image build, verification, and publication workflow |
+| `.github/workflows/` | Image validation and publication, plus a separate REUSE compliance check |
+| `LICENSE`, `LICENSES/`, `REUSE.toml` | MIT license, SPDX license texts and repository-wide annotations |
 | `.github/actions/native-image/` | Composite action for one architecture: build, verify, and stage trusted results |
 | `.opencode/` | OpenCode command configuration |
 | `scripts/` | Remote update-and-test driver, v2 verification, image prerequisites, BATS and workflow parser setup |
@@ -27,7 +28,7 @@ confidence: high
 | `superpowers` | Git submodule pointing to `obra/superpowers`; its files are maintained in that separate repository |
 | `opencode.json` | OpenCode plugin and skill source configuration |
 | `AGENTS.md` | Repository-wide OpenCode conventions and wiki workflow guidance |
-| `.tool-versions` | asdf versions used when working in the repository |
+| `.tool-versions` | Tracked symlink to the image's `/usr/local/share/asdf-tool-versions` |
 | `.pre-commit-config.yaml` | Pinned lint hooks and filename-filtered source test gate |
 
 The image and version-management relationships are summarized in
@@ -38,13 +39,17 @@ The image and version-management relationships are summarized in
 - `Dockerfile` — base image recipe
 - `Dockerfile.OpenCode` — v1 image recipe
 - `Dockerfile.OpenCode2` — v2 image recipe
-- `Makefile` — build and upgrade entry points
+- `Makefile` — startup, build and upgrade entry points
+- `LICENSE` — MIT license
+- `LICENSES/MIT.txt` — MIT license text for REUSE
+- `LICENSES/CC0-1.0.txt` — license text for the REUSE workflow
+- `REUSE.toml` — repository-wide SPDX annotations
 - `README.md` — downstream image and tool guide
 - `CONTRIBUTING.md` — contributor setup, validation, and maintenance procedures
-- `.devcontainer/devcontainer.json` — devcontainer build context, selected image, feature, extensions, and volume
-- `.devcontainer/post-start.sh` — startup prerequisite, dependency, and hook setup
+- `.devcontainer/devcontainer.json` — build context, selected image, startup command, feature, extensions and volume
 - `.devcontainer/devcontainer-lock.json` — locked devcontainer feature resolution
 - `.github/workflows/image-build.yaml` — automated image build and publication workflow
+- `.github/workflows/reuse.yaml` — standalone compliance check
 - `.github/actions/native-image/action.yml` — per-architecture validation and trusted staging
 - `scripts/ci/native.sh` — verifies the base before building both variants in parallel
 - `scripts/ci/identity.sh` — local image identity and base ancestry checks
@@ -76,14 +81,14 @@ The image and version-management relationships are summarized in
 - `tests/test_helper/bats-tools.bash` — isolated BATS provisioning fixtures
 - `tests/test-gh-support.bats` — GitHub CLI installation checks
 - `tests/test-file-support.bats` — file-command README contract
-- `tests/test-opencode-support.bats` — updater checks and ordered image and verifier call traces
+- `tests/test-opencode-support.bats` — Updatecli executable selection, updater checks and ordered image and verifier call traces
 - `tests/test-full-validation-support.bats` — full Make dependency and failure checks in an isolated checkout
 - `tests/test-devcontainer-support.bats` — dedicated devcontainer configuration and lock suite
 - `tests/test_helper/devcontainer-contract.jq` — v2 configuration and lock contract
 - `tests/test-source-runner-support.bats` — source selection, stage failures, and offline runner boundaries
 - `tests/test_helper/source-runner.bash` — shared disposable runner fixture
 - `tests/test_helper/common.bash` — shared repository-root setup
-- `tests/test_helper/github-latest-updatecli.bash` — native GitHub release fixtures and CLI/fallback sentinels
+- `tests/test_helper/github-latest-updatecli.bash` — GitHub and PyPI JSON fixtures and CLI/fallback sentinels
 - `tests/test_helper/aggregate-updatecli.bash` — sequential aggregate upgrade fixtures
 - `tests/test_helper/image-build.bash` — shared image fixture, expected calls, and jq trace comparison
 - `tests/test_helper/image-docker.bash` — Docker recorder for OpenCode and full-validation BATS
@@ -96,7 +101,7 @@ The image and version-management relationships are summarized in
 - `superpowers` — submodule checkout; source content belongs to the external repository
 - `opencode.json` — OpenCode plugin and curated skill configuration
 - `AGENTS.md` — repository instructions and wiki workflow references
-- `.tool-versions` — repository-local asdf version pins
+- `.tool-versions` — symlink to the generated asdf defaults
 - `.pre-commit-config.yaml` — contributor quality-gate configuration
 
 ## Confidence / gaps

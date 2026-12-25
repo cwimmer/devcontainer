@@ -42,7 +42,8 @@ one pipx pin. `make pre-commit` remains the separate hook maintenance command.
 See the [preview commands](../../CONTRIBUTING.md#tool-version-maintenance).
 
 The [contributor setup guide](../../CONTRIBUTING.md#development-setup-and-git-hooks)
-explains automatic post-start dependency and hook setup. The [source hook](testing.md#source-and-commit-gate)
+explains how `make install-dev-tools` provisions dependencies and installs
+hooks on each container start. The [source hook](testing.md#source-and-commit-gate)
 runs once for matching staged paths without building or testing images. Base image changes reach
 the configured container only after the updated base has been published.
 Restarting repairs the source BATS cache and the separate workflow
@@ -65,7 +66,7 @@ before it runs later commands.
 
 ## CI and publication
 
-The GitHub Actions workflow runs on pushes and pull requests targeting `main`,
+The image workflow runs on pushes and pull requests targeting `main`,
 and supports manual dispatch. Source tests overlap native builds. PRs and
 non-main dispatches do not write packages. Manual runs bypass cache imports
 by default; set `fresh=false` for a warm run. On main, each architecture
@@ -77,9 +78,18 @@ A configured push destination is
 not proof of a completed publication; inspect the workflow run and registry
 manifest for that evidence.
 
+The [REUSE workflow](../../.github/workflows/reuse.yaml) runs `fsfe/reuse-action@v6`
+on pushes and pull requests without a branch filter. Check its result separately:
+the image workflow does not require it for publication. From the checkout
+root in the development container, run `reuse --version` and `reuse lint`.
+Use the Dockerfile-pinned CLI: older installations such as REUSE 2.1.0
+can miss the repository-wide annotations in `REUSE.toml`.
+
 ## Source map
 - `CONTRIBUTING.md` — build, upgrade, and development setup guidance
-- `Makefile` — image build/check and upgrade commands
+- `Makefile` — startup, image build/check and upgrade commands
+- `Dockerfile` — installed REUSE CLI
+- `REUSE.toml` — repository license annotations
 - `Dockerfile.OpenCode2` — v2 version pin used for runtime verification
 - `updatecli.d/` — direct tool pin upgrade manifests
 - `updatecli.d/yq.yaml` — yq stable-v4 selection and Dockerfile target
@@ -95,17 +105,18 @@ manifest for that evidence.
 - `.pre-commit-config.yaml` — normal commit validation gate
 - `scripts/verify-opencode2.sh` — v2 image runtime verification
 - `.github/workflows/image-build.yaml` — CI triggers and conditional publication
+- `.github/workflows/reuse.yaml` — compliance action and triggers
 - `scripts/ci/select-cache.sh` — trust and freshness decisions
 - `scripts/ci/registry.sh` — digest staging and readback
 - `scripts/ci/release.sh` — serialized promotion, retry and verification
 - `scripts/ci/release.jq` — run binding and index assembly
 - `.devcontainer/devcontainer.json` — current v2 recipe and startup lifecycle
-- `.devcontainer/post-start.sh` — automatic development setup
 - `scripts/ci/workflow-parser.sh` — host-only parser recovery
 - `scripts/bats-tools.sh` — standalone BATS dependency setup and recovery
 - `scripts/image-prerequisites.sh` — startup prerequisite gate
-- `.opencode/commands/update-devcontainer.md` — local upgrade and evidence-reporting guidance
+- `.opencode/commands/update-devcontainer.md` — remote upgrade, validation and evidence-reporting guidance
 
 ## Confidence / gaps
 - Solid: Local commands, workflow trigger conditions, and automatic development setup are verified in source.
+- Verified locally: REUSE 6.3.0 passed `reuse lint` in the base image on 2026-12-25.
 - Uncertain / to verify: This page does not assert any current remote CI result or registry manifest.
