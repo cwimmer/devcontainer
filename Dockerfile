@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 FROM ubuntu.azurecr.io/ubuntu:24.04_stable
-ARG ASDF_VERSION=v0.20.2
+ARG ASDF_VERSION=v0.20.3
 ARG BATS_VERSION=1.14.0
 ARG BATS_ASSERT_VERSION=2.1.0
 ARG BATS_SUPPORT_VERSION=0.3.0
