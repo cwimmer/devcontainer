@@ -20,10 +20,15 @@ runner-server|ChristopherHX/runner.server|RUNNER_SERVER_VERSION|1.2.3|9.8.7
 CASES
 }
 
-github_latest_make_cases() {
+pypi_cases() {
+    printf '%s\n' 'pre-commit|pre-commit|PRE_COMMIT_VERSION' 'reuse|reuse|REUSE_VERSION'
+}
+
+json_make_cases() {
     github_latest_cases
     github_final_three_cases | cut -d'|' -f1-3
     printf '%s\n' 'yq|mikefarah/yq|YQ_VERSION'
+    pypi_cases
 }
 
 setup_github_latest_make() {
@@ -53,6 +58,16 @@ SH
 }
 
 setup_native_github_latest() {
+    setup_native_json "$1" "https://api.github.com/repos/$2/releases/latest" "$3" "$4" "${5:-1.2.3}" || return
+    printf '%s\n' '{"tag_name":"v9.8.7"}' > "$GITHUB_LATEST_RESPONSE"
+}
+
+setup_native_pypi() {
+    setup_native_json "$1" "https://pypi.org/pypi/$2/json" "$3" "$4" 1.2.3 || return
+    printf '%s\n' '{"info":{"version":"9.8.7","yanked":false}}' > "$GITHUB_LATEST_RESPONSE"
+}
+
+setup_native_json() {
     if [[ -z "${GITHUB_LATEST_NATIVE_BINARY:-}" ]]; then
         if command -v asdf >/dev/null 2>&1; then
             GITHUB_LATEST_NATIVE_BINARY="$(ASDF_UPDATECLI_VERSION=0.126.0 asdf which updatecli)" || return
@@ -69,10 +84,9 @@ setup_native_github_latest() {
     export GITHUB_LATEST_RESPONSE="$GITHUB_LATEST_REPO.response.json"
     mkdir -p "$GITHUB_LATEST_REPO/updatecli.d" || return
     cp "$REPO_ROOT"/updatecli.d/*.yaml "$GITHUB_LATEST_REPO/updatecli.d/" || return
-    local url="https://api.github.com/repos/$2/releases/latest"
+    local url=$2
     grep -Fxq "      file: $url" "$GITHUB_LATEST_MANIFEST" || return
     sed -i "s|$url|file://$GITHUB_LATEST_RESPONSE|" "$GITHUB_LATEST_MANIFEST" || return
-    printf '%s\n' '{"tag_name":"v9.8.7"}' > "$GITHUB_LATEST_RESPONSE"
     sed -i "s/^ARG $3=.*/ARG $3=${5:-1.2.3}/" "$GITHUB_LATEST_REPO/Dockerfile" || return
     printf '\n# unrelated dirty edit\nARG %s_EXTRA=keep-me\n' "$3" >> "$GITHUB_LATEST_REPO/Dockerfile"
     printf '\n# unrelated v1 edit\n' >> "$GITHUB_LATEST_REPO/Dockerfile.OpenCode"

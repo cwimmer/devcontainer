@@ -231,9 +231,11 @@ make upgrade-asdf             # asdf only, directly through Updatecli
 make upgrade-golang           # Go only, directly through Updatecli
 make upgrade-kubectl          # kubectl only, directly through Updatecli
 make upgrade-nodejs           # Node.js major only, directly through Updatecli
+make upgrade-pre-commit       # pre-commit CLI only
+make upgrade-reuse            # REUSE CLI only
 ```
 
-`make upgrade` iterates the nineteen individual targets in the explicit
+`make upgrade` iterates the 21 individual targets in the explicit
 `UPGRADE_TARGETS` list in `Makefile`, sequentially even under `make -j`.
 It stops with an error on the first failed target; later targets are not attempted,
 and earlier successful pin edits remain without rollback. Each target uses its
@@ -244,6 +246,23 @@ Aggregate and individual upgrade targets edit pins only. They do not refresh
 hooks, stage files, set up tests, run tests, or build images. Run the
 [source gate](#source-testing) before committing, or use the
 [remote driver](#image-builds-and-full-validation) for complete update-and-validation.
+
+`make upgrade-pre-commit` and `make upgrade-reuse` update `PRE_COMMIT_VERSION`
+and `REUSE_VERSION` respectively. Each reads the current release from PyPI,
+requires a non-yanked `major.minor.patch` version and uses it directly for
+pipx. Invalid releases fail without searching older versions. Preview either
+change without writing files:
+
+```sh
+updatecli pipeline diff --config updatecli.d/pre-commit.yaml \
+  --disable-changelog --disable-version-check
+updatecli pipeline diff --config updatecli.d/reuse.yaml \
+  --disable-changelog --disable-version-check
+```
+
+`make pre-commit` still installs, updates and runs hooks. After changing the
+CLI pin, CI provisions that exact version. Startup checks the same pin, so
+rebuild with the updated published base if the installed version differs.
 
 `make upgrade-terraform` uses the installed Updatecli with
 `updatecli.d/terraform.yaml`. It reads GitHub's latest Terraform release and
@@ -342,7 +361,7 @@ updatecli pipeline diff --config updatecli.d/nodejs.yaml \
     --disable-changelog --disable-version-check
 ```
 
-All nineteen individual upgrade targets invoke Updatecli directly. Aggregate
+All 21 individual upgrade targets invoke Updatecli directly. Aggregate
 and individual targets do not stage, commit, push, create backups, or modify
 existing `.backup` files. They only edit pins; success does not run validation.
 

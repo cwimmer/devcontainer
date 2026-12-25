@@ -38,11 +38,12 @@ SH
     ln -s -- ../bin/upgrade-guard "$checkout/tests/run-source-tests.sh"
 }
 
-@test "GitHub Latest batch Make uses exact direct CLI arguments" {
+@test "GitHub and PyPI Make targets use exact direct CLI arguments" {
     local tool repository arg
     while IFS='|' read -r tool repository arg; do
         echo "# direct route: $tool" >&3
         setup_github_latest_make "$tool"
+        touch "$GITHUB_LATEST_REPO/upgrade-$tool"
         stub_github_latest_updatecli
         install_upgrade_guards "$GITHUB_LATEST_REPO"
         run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" "upgrade-$tool"
@@ -53,10 +54,10 @@ SH
         cmp "$BATS_TEST_TMPDIR/expected-arguments" "$GITHUB_LATEST_ARGS"
         test ! -e "$GITHUB_LATEST_FALLBACK"
         test ! -s "$UPGRADE_FORBIDDEN_LOG"
-    done < <(github_latest_make_cases)
+    done < <(json_make_cases)
 }
 
-@test "GitHub Latest batch Make propagates CLI failures" {
+@test "GitHub and PyPI Make targets propagate CLI failures" {
     local tool repository arg
     while IFS='|' read -r tool repository arg; do
         echo "# failed CLI: $tool" >&3
@@ -72,7 +73,54 @@ SH
         cmp "$BATS_TEST_TMPDIR/expected-arguments" "$GITHUB_LATEST_ARGS"
         test ! -e "$GITHUB_LATEST_FALLBACK"
         test ! -s "$UPGRADE_FORBIDDEN_LOG"
-    done < <(github_latest_make_cases)
+    done < <(json_make_cases)
+}
+
+@test "PyPI preview and repeated upgrades edit only the selected pin" {
+    local tool package arg backups expected attempt
+    while IFS='|' read -r tool package arg; do
+        for backups in present absent; do
+            setup_native_pypi "$tool" "$package" "$arg" "$backups"
+            snapshot_github_latest_fixture
+            run updatecli pipeline diff --config "$GITHUB_LATEST_MANIFEST" --disable-changelog --disable-version-check
+            assert_success
+            assert_output --partial "-ARG ${arg}=1.2.3"
+            assert_output --partial "+ARG ${arg}=9.8.7"
+            assert_github_latest_fixture_unchanged
+            expected=$(mktemp -d "$BATS_TEST_TMPDIR/pypi-expected.XXXXXX")
+            cp -a "$GITHUB_LATEST_BEFORE/." "$expected/"
+            sed -i "s/^ARG ${arg}=1.2.3$/ARG ${arg}=9.8.7/" "$expected/Dockerfile"
+            for attempt in 1 2; do
+                run make --no-print-directory -s "upgrade-$tool"
+                assert_success
+                diff -r "$expected" "$GITHUB_LATEST_REPO"
+            done
+        done
+    done < <(pypi_cases)
+}
+
+@test "PyPI rejects unusable releases without edits" {
+    local tool package arg edit
+    while IFS='|' read -r tool package arg; do
+        setup_native_pypi "$tool" "$package" "$arg" present
+        for edit in '.info.yanked=true' 'del(.info.yanked)' '.info.yanked="false"' \
+            'del(.info.version)' '.info.version="9.8.7rc1"' '.info.version="v9.8.7"' \
+            '.info.version="09.8.7"' '.info.version="9.8"' '.info.version="9.8.7+local"'; do
+            echo "# $tool: $edit" >&3
+            jq -n "{info:{version:\"9.8.7\",yanked:false}} | $edit" > "$GITHUB_LATEST_RESPONSE"
+            assert_native_github_latest_rejected_release
+        done
+        echo '{' > "$GITHUB_LATEST_RESPONSE"
+        assert_native_github_latest_rejected_release
+        setup_native_pypi "$tool" "$package" "$arg" absent
+        sed -i "s|file://$GITHUB_LATEST_RESPONSE|http://127.0.0.1:0/latest.json|" "$GITHUB_LATEST_MANIFEST"
+        assert_native_github_latest_rejected_release
+        setup_native_pypi "$tool" "$package" "$arg" absent
+        sed -i "/^ARG ${arg}=/d" Dockerfile
+        assert_native_github_latest_failure
+        rm Dockerfile
+        assert_native_github_latest_failure
+    done < <(pypi_cases)
 }
 
 @test "GitHub Latest batch missing executable fails without Bash fallback" {
@@ -441,7 +489,7 @@ ARGS
 
 @test "aggregate Make upgrade stops on first middle or final failure retaining earlier edits" {
     local failed_tool backups
-    for failed_tool in terraform gh opencode2; do
+    for failed_tool in terraform gh opencode2 pre-commit reuse; do
         for backups in present absent; do
             echo "# aggregate failure: tool=$failed_tool backups=$backups" >&3
             setup_aggregate_upgrade "$backups"
@@ -465,7 +513,8 @@ ARGS
     while read -r tool; do
         assert_output --partial "updatecli pipeline apply --config updatecli.d/$tool.yaml"
     done < <(aggregate_upgrade_tools)
-    refute_output --regexp 'test_source|test_all|setup_tests|pre-commit|docker |scripts/update-versions.sh'
+    refute_output --regexp 'test_source|test_all|setup_tests|docker |scripts/update-versions.sh'
+    refute_line --regexp '^[[:space:]]*(make[[:space:]]+)?pre-commit([[:space:]]|$)'
     test ! -s "$AGGREGATE_LOG"
     test ! -e "$GITHUB_LATEST_FALLBACK"
     assert_github_latest_fixture_unchanged

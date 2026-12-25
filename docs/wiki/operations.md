@@ -1,7 +1,7 @@
 ---
 title: Operations
 type: operations
-updated: 2026-12-23
+updated: 2026-12-25
 confidence: high
 ---
 
@@ -26,7 +26,7 @@ and share the base checks between the variants.
 The [contributor maintenance guide](../../CONTRIBUTING.md#tool-version-maintenance)
 owns version update and check-only commands. Upgrade targets remain pin-only:
 they do not refresh hooks, stage files, set up tests, run tests, or build images.
-All nineteen individual targets use Updatecli manifests. `make upgrade` iterates
+All 21 individual targets use Updatecli manifests. `make upgrade` iterates
 the explicit individual-target list sequentially, even under `make -j`, and
 inherits their selection policies, including GitHub Latest stable 2.x for
 OpenCode v2 and GitHub Latest stable v4 for mikefarah/yq. `make upgrade-yq`
@@ -35,6 +35,11 @@ history. The aggregate stops at the first failed target without attempting later
 targets or rolling back earlier edits. No Make upgrade route creates or
 modifies backups. Make targets and native manifest previews are the supported
 upgrade interfaces; there is no separate Bash updater.
+
+`make upgrade-pre-commit` and `make upgrade-reuse` select the current
+non-yanked numeric `major.minor.patch` release from PyPI. Each updates
+one pipx pin. `make pre-commit` remains the separate hook maintenance command.
+See the [preview commands](../../CONTRIBUTING.md#tool-version-maintenance).
 
 The [contributor setup guide](../../CONTRIBUTING.md#development-setup-and-git-hooks)
 explains automatic post-start dependency and hook setup. The [source hook](testing.md#source-and-commit-gate)
@@ -78,6 +83,8 @@ manifest for that evidence.
 - `Dockerfile.OpenCode2` — v2 version pin used for runtime verification
 - `updatecli.d/` — direct tool pin upgrade manifests
 - `updatecli.d/yq.yaml` — yq stable-v4 selection and Dockerfile target
+- `updatecli.d/pre-commit.yaml` — PyPI pre-commit release and CLI pin
+- `updatecli.d/reuse.yaml` — PyPI REUSE release and CLI pin
 - `tests/test-opencode-support.bats` — pin-only routing and image command traces on success and failure
 - `tests/test-full-validation-support.bats` — offline serial and parallel `test_all` checks
 - `tests/test_helper/image-docker.bash` — offline recorder for OpenCode and full-validation checks

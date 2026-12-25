@@ -186,7 +186,9 @@ summaries. Measure wall time separately from parallel step durations.
 - `tests/test-full-validation-support.bats` — offline serial and parallel Make graph, source gate, image identity, and failure propagation
 - `tests/test_helper/image-build.bash` — Docker fixture and UTF-8 JSONL argument-array comparison
 - `tests/test_helper/image-docker.bash` — strict Bash Docker recorder for OpenCode and full-validation scenarios
-- `tests/test_helper/github-latest-updatecli.bash` — local release fixtures and CLI/fallback sentinels
+- `tests/test_helper/github-latest-updatecli.bash` — GitHub and PyPI JSON fixtures and CLI/fallback sentinels
+- `updatecli.d/pre-commit.yaml` — offline preview, apply, repeat and invalid PyPI release checks
+- `updatecli.d/reuse.yaml` — same offline PyPI checks for REUSE
 - `tests/test_helper/aggregate-updatecli.bash` — sequential aggregate fixtures and retained-edit assertions
 - `updatecli.d/yq.yaml` — manifest exercised with local release fixtures for v4 selection and pin-only updates
 - `tests/test-devcontainer-support.bats` — standalone configuration and lock scenarios

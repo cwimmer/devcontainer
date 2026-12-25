@@ -36,7 +36,7 @@ the workflow parser separately and installs Git hooks.
 ## Version flow
 
 Version pins live in Dockerfile `ARG` values. `make upgrade` iterates the explicit
-list of nineteen individual targets sequentially, including under parallel Make,
+list of 21 individual targets sequentially, including under parallel Make,
 and stops at the first failure without rolling back earlier edits. Each individual
 target invokes its manifest under `updatecli.d/`, as listed in the
 [contributor guide](../../CONTRIBUTING.md#tool-version-maintenance); aggregate
@@ -130,6 +130,6 @@ serialized release job checks provenance and promotes all three indexes.
 
 ## Confidence / gaps
 - Solid: Image ancestry, configured mount, updater mapping, and workflow stages are verified in source.
-- Uncertain / to verify: The recipe requests `reuse`; its installation in a
-  built image and publication to the registry have not been verified.
+- Verified locally: `make test_native` checked both pipx pins in the native base image.
+- Uncertain / to verify: Publication of this build has not been verified.
   Repository configuration alone cannot establish whether a CI run succeeded.

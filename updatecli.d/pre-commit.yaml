@@ -1,0 +1,23 @@
+---
+name: Upgrade pre-commit
+
+sources:
+  version:
+    kind: json
+    spec:
+      file: https://pypi.org/pypi/pre-commit/json
+      engine: dasel/v3
+      key: 'if (info.yanked == false) { info.version } else { "" }'
+    transformers:
+      - find: '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+      # Reject an empty match; PyPI versions are already bare.
+      - trimprefix: v
+
+targets:
+  pre-commit:
+    kind: file
+    sourceid: version
+    spec:
+      file: Dockerfile
+      matchpattern: '(?m)^ARG PRE_COMMIT_VERSION=.*$'
+      replacepattern: 'ARG PRE_COMMIT_VERSION={{ source "version" }}'

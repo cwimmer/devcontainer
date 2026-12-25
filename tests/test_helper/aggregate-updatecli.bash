@@ -20,6 +20,8 @@ asdf
 nodejs
 opencode
 opencode2
+pre-commit
+reuse
 TOOLS
 }
 

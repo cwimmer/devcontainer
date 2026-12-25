@@ -98,7 +98,7 @@ UPGRADE_TARGETS := \
 	upgrade-doctl upgrade-gh upgrade-bats upgrade-helm \
 	upgrade-kind upgrade-kubectx upgrade-updatecli upgrade-yq \
 	upgrade-runner-server upgrade-asdf upgrade-nodejs \
-	upgrade-opencode upgrade-opencode2
+	upgrade-opencode upgrade-opencode2 upgrade-pre-commit upgrade-reuse
 
 .PHONY: upgrade
 upgrade:
@@ -270,5 +270,19 @@ upgrade-opencode:
 upgrade-opencode2:
 	@echo "Updating OpenCode v2 version in Dockerfile.OpenCode2..."
 	updatecli pipeline apply --config updatecli.d/opencode2.yaml \
+		--commit=false --push=false \
+		--disable-changelog --disable-version-check
+
+.PHONY: upgrade-pre-commit
+upgrade-pre-commit:
+	@echo "Updating pre-commit version in Dockerfile..."
+	updatecli pipeline apply --config updatecli.d/pre-commit.yaml \
+		--commit=false --push=false \
+		--disable-changelog --disable-version-check
+
+.PHONY: upgrade-reuse
+upgrade-reuse:
+	@echo "Updating REUSE version in Dockerfile..."
+	updatecli pipeline apply --config updatecli.d/reuse.yaml \
 		--commit=false --push=false \
 		--disable-changelog --disable-version-check
