@@ -1,0 +1,7 @@
+version = 1
+
+[[annotations]]
+path = "**"
+precedence = "closest"
+SPDX-FileCopyrightText = "2024-2026 Charles Wimmer"
+SPDX-License-Identifier = "MIT"
