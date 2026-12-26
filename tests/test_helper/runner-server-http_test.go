@@ -94,6 +94,9 @@ func TestProbeConnectionData(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			port := fixturePort(t, func(conn net.Conn) { io.WriteString(conn, tc.wire) })
 			retry, err := probeConnectionData(context.Background(), port, time.Second)
+			if tc.name == "unavailable" && (err == nil || !strings.Contains(err.Error(), "503")) {
+				t.Fatalf("missing HTTP 503 diagnostic: %v", err)
+			}
 			if (err == nil) != tc.ready || retry != tc.retry {
 				t.Fatalf("retry = %t, err = %v; want retry = %t, ready = %t", retry, err, tc.retry, tc.ready)
 			}

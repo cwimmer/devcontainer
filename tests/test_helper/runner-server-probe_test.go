@@ -136,6 +136,9 @@ func runFixture(t *testing.T, scenario string, want ...string) []string {
 	limits := probeLimits{700 * time.Millisecond, 150 * time.Millisecond, 25 * time.Millisecond, 200 * time.Millisecond, 300 * time.Millisecond}
 	start := time.Now()
 	err := smokeRunnerServer(executable, limits)
+	if scenario == "persistent" && !persistentRetryError(err) {
+		t.Errorf("expected readiness timeout with last request error, got %v", err)
+	}
 	if len(want) == 0 && err != nil {
 		t.Fatal(err)
 	}
@@ -180,12 +183,62 @@ func TestRunnerServerLaunchAndEarlyExit(t *testing.T) {
 	runFixture(t, "early", "startup", "status 23", "fixture log: early")
 }
 
+func persistentRetryError(err error) bool {
+	if err == nil {
+		return false
+	}
+	line, _, _ := strings.Cut(err.Error(), "\n")
+	cause, ok := strings.CutPrefix(line, "Runner.Server readiness timed out: ")
+	if !ok {
+		return false
+	}
+	// The final request may hit the startup deadline before receiving the 503.
+	if cause == "HTTP 503 Service Unavailable" {
+		return true
+	}
+	request := strings.HasPrefix(cause, "connect to ") ||
+		strings.HasPrefix(cause, "read HTTP response: ") ||
+		strings.HasPrefix(cause, "write readiness request: ")
+	return request && (errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, net.ErrClosed))
+}
+
+func TestPersistentRetryError(t *testing.T) {
+	timeout := func(cause error) error {
+		return fmt.Errorf("Runner.Server readiness timed out: %w\nRunner.Server output:\nfixture log: persistent", cause)
+	}
+	for _, tc := range []struct {
+		err  error
+		want bool
+	}{
+		{timeout(errors.New("HTTP 503 Service Unavailable")), true},
+		{timeout(fmt.Errorf("connect to 127.0.0.1:80: %w", context.DeadlineExceeded)), true},
+		{timeout(fmt.Errorf("read HTTP response: %w", os.ErrDeadlineExceeded)), true},
+		{timeout(fmt.Errorf("write readiness request: %w", net.ErrClosed)), true},
+		{nil, false},
+		{errors.New("Runner.Server readiness timed out"), false},
+		{timeout(os.ErrDeadlineExceeded), false},
+		{timeout(errors.New("HTTP 404 Not Found")), false},
+		{errors.New("Runner.Server readiness timed out\nRunner.Server output:\nHTTP 503"), false},
+	} {
+		if got := persistentRetryError(tc.err); got != tc.want {
+			t.Errorf("persistentRetryError(%v) = %t, want %t", tc.err, got, tc.want)
+		}
+	}
+}
+
 func TestRunnerServerRetry(t *testing.T) {
 	if got := runFixture(t, "retry"); strings.Join(got, ",") != "503,200" {
 		t.Fatalf("requests: %v", got)
 	}
-	if got := runFixture(t, "persistent", "timed out", "503", "fixture log: persistent"); len(got) < 2 {
+	got := runFixture(t, "persistent", "fixture log: persistent")
+	if len(got) < 2 {
 		t.Fatalf("only %d requests before timeout", len(got))
+	}
+	for _, status := range got {
+		if status != "503" {
+			t.Fatalf("persistent fixture responses: %v", got)
+		}
 	}
 	runFixture(t, "silent", "timed out", "fixture log: silent")
 }
