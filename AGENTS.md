@@ -1,5 +1,7 @@
 # Repository instructions
 
+- Prefer native defaults. Introduce explicit constraints only when they
+  address a demonstrated failure mode or a stated requirement.
 - Use `repo-wiki-superpowers` for wiki maintenance and wiki context
   during brainstorming, planning, and design. Use `personal-repo-wiki`
   for retained ideas and planned work.
