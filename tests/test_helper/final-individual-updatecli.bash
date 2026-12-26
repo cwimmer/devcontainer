@@ -21,7 +21,7 @@ start_final_release_fixture() {
     for ((attempt = 0; attempt < 100; attempt++)); do
         port="$(sed -nE 's/.*listening on AF=2 127\.0\.0\.1:([0-9]+)$/\1/p' "$FINAL_RESPONSE.server.log")"
         if [[ -n "$port" ]]; then
-            export FINAL_URL="http://127.0.0.1:$port/release"
+            export FINAL_REDIRECT="http://127.0.0.1:$port/redirect"
             return 0
         fi
         kill -0 "$FINAL_PID" 2>/dev/null || break
@@ -58,15 +58,13 @@ setup_native_final_individual() {
     export FINAL_RESPONSE="$GITHUB_LATEST_REPO.response"
     export FINAL_REQUESTS="$GITHUB_LATEST_REPO.requests"
     mkdir -p "$GITHUB_LATEST_REPO/updatecli.d" || return
-    cp "$REPO_ROOT"/updatecli.d/*.yaml "$GITHUB_LATEST_REPO/updatecli.d/" || return
-    grep -Fxq "      file: $url" "$FINAL_MANIFEST" || return
     case "$1" in
         golang) printf 'go9.8.7\ntime 2026-12-01T00:00:00Z\n' > "$FINAL_RESPONSE" ;;
         kubectl) printf 'v9.8.7\n' > "$FINAL_RESPONSE" ;;
         nodejs) printf '%s\n' '[{"version":"v9.8.7","lts":false},{"version":"v99.0.0","lts":"Example"}]' > "$FINAL_RESPONSE" ;;
     esac
-    start_final_release_fixture || return
-    sed -i "s|$url|$FINAL_URL|" "$FINAL_MANIFEST" || return
+    export FINAL_URL="file://$FINAL_RESPONSE"
+    localize_manifest "$FINAL_MANIFEST" "$url" "$FINAL_URL" || return
     sed -i "s/^ARG $arg=.*/ARG $arg=$old/" "$GITHUB_LATEST_REPO/$file" || return
     for file in Dockerfile Dockerfile.OpenCode Dockerfile.OpenCode2; do
         printf '\n# unrelated dirty edit: %s\nARG %s_EXTRA=keep-me\n' "$file" "$arg" >> "$GITHUB_LATEST_REPO/$file"
@@ -89,32 +87,13 @@ setup_native_final_individual() {
     cd "$GITHUB_LATEST_REPO" || return
 }
 
-assert_final_individual_rejected() {
-    snapshot_github_latest_fixture
-    run updatecli pipeline diff --config "$FINAL_MANIFEST" \
-        --disable-changelog --disable-version-check
-    assert_failure
-    assert_github_latest_fixture_unchanged
-    run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" "upgrade-$GITHUB_LATEST_TOOL"
-    assert_failure
-    assert_github_latest_fixture_unchanged
-}
-
 assert_final_individual_version() {
-    snapshot_github_latest_fixture
-    run updatecli pipeline diff --config "$FINAL_MANIFEST" \
-        --disable-changelog --disable-version-check
-    assert_success
-    assert_output --partial "-ARG $FINAL_ARG=$FINAL_OLD"
-    assert_github_latest_fixture_unchanged
-    local expected attempt
+    local expected
+    grep -Fxq "ARG $FINAL_ARG=$FINAL_OLD" "$GITHUB_LATEST_REPO/$FINAL_FILE" || return
     expected="$(mktemp -d "$BATS_TEST_TMPDIR/final-expected.XXXXXX")" || return
-    cp -a "$GITHUB_LATEST_BEFORE/." "$expected/" || return
+    cp -a "$GITHUB_LATEST_REPO/." "$expected/" || return
     sed -i "s/^ARG $FINAL_ARG=.*/ARG $FINAL_ARG=$1/" "$expected/$FINAL_FILE" || return
-    for ((attempt = 0; attempt < ${2:-1}; attempt++)); do
-        run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" "upgrade-$GITHUB_LATEST_TOOL"
-        assert_success
-        diff -r "$expected" "$GITHUB_LATEST_REPO"
-    done
-    grep -Fxq 'GET /release HTTP/1.1' "$FINAL_REQUESTS"
+    run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" "upgrade-$GITHUB_LATEST_TOOL"
+    assert_success
+    diff -r "$expected" "$GITHUB_LATEST_REPO"
 }

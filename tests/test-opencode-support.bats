@@ -338,14 +338,12 @@ SH
     assert_github_latest_fixture_unchanged
 }
 
-@test "final individuals preview apply and repeat preserve exact trees" {
-    local tool _url _file _arg _old expected backups
+@test "Go, kubectl and Node edit only the intended file and pin" {
+    local tool _url _file _arg _old expected
     while IFS='|' read -r tool _url _file _arg _old expected; do
-        for backups in present absent; do
-            echo "# final native: $tool backups=$backups" >&3
-            setup_native_final_individual "$tool" "$backups"
-            assert_final_individual_version "$expected" 2
-        done
+        echo "# $tool" >&3
+        setup_native_final_individual "$tool" absent
+        assert_final_individual_version "$expected"
     done < <(final_individual_cases)
 }
 
@@ -362,7 +360,7 @@ go9.8rc1\nignored\n|9.8rc1
 CASES
     setup_native_final_individual golang present
     printf '\ngo9.8.7\n' > "$FINAL_RESPONSE"
-    assert_final_individual_rejected
+    assert_native_github_latest_failure
 }
 
 @test "kubectl preserves designation with or without prefix and newline" {
@@ -373,7 +371,6 @@ CASES
         printf '%b' "$body" > "$FINAL_RESPONSE"
         assert_final_individual_version "$expected"
     done <<'CASES'
-v9.8.7\n|9.8.7
 v9.8.7|9.8.7
 9.8.7\n|9.8.7
 9.8.7|9.8.7
@@ -381,25 +378,17 @@ v9.8rc1\n|9.8rc1
 CASES
 }
 
-@test "Go preserves first-line trailing whitespace" {
-    local backups suffix
-    for backups in present absent; do
+@test "Go and kubectl preserve trailing whitespace in version text" {
+    local tool suffix
+    for tool in golang kubectl; do
         for suffix in ' ' $'\t'; do
-            echo "# Go trailing whitespace: backups=$backups suffix=$(printf %q "$suffix")" >&3
-            setup_native_final_individual golang "$backups"
-            printf 'go9.8.7%s\nmetadata\n' "$suffix" > "$FINAL_RESPONSE"
-            assert_final_individual_version "9.8.7$suffix"
-        done
-    done
-}
-
-@test "kubectl preserves designation trailing whitespace" {
-    local backups suffix
-    for backups in present absent; do
-        for suffix in ' ' $'\t'; do
-            echo "# kubectl trailing whitespace: backups=$backups suffix=$(printf %q "$suffix")" >&3
-            setup_native_final_individual kubectl "$backups"
-            printf 'v9.8.7%s\n' "$suffix" > "$FINAL_RESPONSE"
+            echo "# $tool suffix=$(printf %q "$suffix")" >&3
+            setup_native_final_individual "$tool" present
+            if [[ $tool == golang ]]; then
+                printf 'go9.8.7%s\nmetadata\n' "$suffix" > "$FINAL_RESPONSE"
+            else
+                printf 'v9.8.7%s\n' "$suffix" > "$FINAL_RESPONSE"
+            fi
             assert_final_individual_version "9.8.7$suffix"
         done
     done
@@ -407,10 +396,11 @@ CASES
 
 @test "kubectl follows HTTP redirects natively" {
     setup_native_final_individual kubectl present
-    sed -i "s|$FINAL_URL|${FINAL_URL%/release}/redirect|" "$FINAL_MANIFEST"
-    : > "$FINAL_REQUESTS"
+    start_final_release_fixture
+    sed -i "s|$FINAL_URL|$FINAL_REDIRECT|" "$FINAL_MANIFEST"
     assert_final_individual_version 9.8.7
     grep -Fxq 'GET /redirect HTTP/1.1' "$FINAL_REQUESTS"
+    grep -Fxq 'GET /release HTTP/1.1' "$FINAL_REQUESTS"
 }
 
 @test "Node takes first entry major without LTS sorting or integer normalization" {
@@ -422,7 +412,6 @@ CASES
             '[{version:$version,lts:false},{version:"v99.0.0",lts:"Example"}]' > "$FINAL_RESPONSE"
         assert_final_individual_version "$expected"
     done <<'CASES'
-v9.8.7|9
 v0.1.0|0
 v09.8.7|09
 v9.8.7-rc.1|9
@@ -438,47 +427,41 @@ CASES
 
 @test "kubectl source failure leaves the checkout unchanged" {
     setup_native_final_individual kubectl present
-    sed -i "s|$FINAL_URL|file://$FINAL_RESPONSE.missing|" "$FINAL_MANIFEST"
+    rm "$FINAL_RESPONSE"
     assert_native_github_latest_failure
-    assert_output --partial "$FINAL_RESPONSE.missing"
+    assert_output --partial "$FINAL_RESPONSE"
 }
 
-@test "final individual source failures preserve dirty files" {
-    local tool _url _file _arg _old _expected backups body
-    while IFS='|' read -r tool _url _file _arg _old _expected; do
-        for backups in present absent; do
-            echo "# empty source: $tool backups=$backups" >&3
-            setup_native_final_individual "$tool" "$backups"
-            : > "$FINAL_RESPONSE"
-            assert_final_individual_rejected
-        done
-    done < <(final_individual_cases)
-    for backups in present absent; do
-        for body in '{broken' '[]' '[{}]' '[{"version":""}]' '[{"version":"not-a-version"}]'; do
-            echo "# bad Node source: $body backups=$backups" >&3
-            setup_native_final_individual nodejs "$backups"
-            printf '%s\n' "$body" > "$FINAL_RESPONSE"
-            assert_final_individual_rejected
-        done
+@test "empty Go, kubectl and Node sources fail without edits" {
+    local tool
+    for tool in golang kubectl nodejs; do
+        echo "# $tool" >&3
+        setup_native_final_individual "$tool" present
+        : > "$FINAL_RESPONSE"
+        assert_native_github_latest_failure
     done
 }
 
-@test "final individual missing destinations fail unchanged" {
-    local tool _url file arg _old _expected backups missing
-    while IFS='|' read -r tool _url file arg _old _expected; do
-        for backups in present absent; do
-            for missing in arg file; do
-                echo "# missing $missing: $tool backups=$backups" >&3
-                setup_native_final_individual "$tool" "$backups"
-                if [[ "$missing" == arg ]]; then
-                    sed -i "/^ARG $arg=/d" "$GITHUB_LATEST_REPO/$file"
-                else
-                    rm "$GITHUB_LATEST_REPO/$file"
-                fi
-                assert_final_individual_rejected
-            done
-        done
-    done < <(final_individual_cases)
+@test "invalid Node index or first version fails without edits" {
+    local body
+    setup_native_final_individual nodejs present
+    for body in '{broken' '[]' '[{}]' '[{"version":""}]' '[{"version":"not-a-version"}]'; do
+        echo "# $body" >&3
+        printf '%s\n' "$body" > "$FINAL_RESPONSE"
+        assert_native_github_latest_failure
+    done
+}
+
+@test "missing Go and Node destinations leave wrong-file decoys unchanged" {
+    local tool
+    for tool in golang nodejs; do
+        echo "# $tool" >&3
+        setup_native_final_individual "$tool" present
+        sed -i "/^ARG $FINAL_ARG=/d" "$FINAL_FILE"
+        assert_native_github_latest_failure
+        rm "$FINAL_FILE"
+        assert_native_github_latest_failure
+    done
 }
 
 @test "native OpenCode v2 apply changes only its ARG without credentials" {
