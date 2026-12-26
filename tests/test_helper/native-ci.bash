@@ -105,12 +105,9 @@ older_same_sha() {
     GITHUB_RUN_ID=90 GITHUB_RUN_NUMBER=9 bash "$CI_SCRIPTS/release.sh" "$REG/old"
 }
 
-# workflow_yq is checked and exported by the suite's setup_file.
-# shellcheck disable=SC2154
-workflow_check() (
-    set -o pipefail
-    "$workflow_yq" '.' "$1" | jq -e -L "$REPO_ROOT/tests/test_helper" -f "$REPO_ROOT/tests/test_helper/native-workflow.jq"
-)
+workflow_check() {
+    jq -e -L "$REPO_ROOT/tests/test_helper" -f "$REPO_ROOT/tests/test_helper/native-workflow.jq" "$1"
+}
 
 composite_check() (
     set -o pipefail
@@ -135,18 +132,20 @@ composite_check() (
       then true else error("\($where): build, trusted staging or upload contract") end
 JQ
     )
-    "$workflow_yq" '.' "$1" | jq -e -L "$REPO_ROOT/tests/test_helper" "$contract"
+    jq -e -L "$REPO_ROOT/tests/test_helper" "$contract" "$1"
 )
 
 action_fixture() {
     local check=$1 filter=$2 source fixture
     case $check in
-        workflow_check) source=$WORKFLOW ;;
-        composite_check) source="$REPO_ROOT/.github/actions/native-image/action.yml" ;;
+        workflow_check) source=$WORKFLOW_JSON ;;
+        composite_check) source=$COMPOSITE_JSON ;;
         *) echo "unknown action fixture check: $check" >&2; return 2 ;;
     esac
     fixture=$(mktemp "$BATS_TEST_TMPDIR/action.XXXXXX.json") || return 2
-    if ! (set -o pipefail; "$workflow_yq" '.' "$source" | jq -e "$filter" > "$fixture"); then
+    if ! jq -e ". as \$original | [($filter)] |
+        if length == 1 and (.[0]|type == \"object\") and .[0] != \$original
+        then .[0] else error(\"expected one changed object\") end" "$source" > "$fixture"; then
         echo "could not prepare action fixture from $source" >&2
         return 2
     fi
@@ -154,9 +153,9 @@ action_fixture() {
 }
 
 composite_run() {
-    "$workflow_yq" -er '[.runs.steps[]|select(.id=="build_native")] |
+    jq -er '[.runs.steps[]|select(.id=="build_native")] |
       if length==1 then .[0].run else error("expected one build_native step") end' \
-      "$REPO_ROOT/.github/actions/native-image/action.yml"
+      "$COMPOSITE_JSON"
 }
 
 # Interpret only the previously allowlisted expressions, without shell eval.
