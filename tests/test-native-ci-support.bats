@@ -487,39 +487,6 @@ SH
     [[ ! -s $REG/tags ]]
 }
 
-@test "partial retry only promotes missing tags and stale releases cannot displace main" {
-    release_fixture
-    HEAD_SHA=1111111111111111111111111111111111111111 run promote
-    assert_success
-    [[ ! -s $REG/tags ]]
-    FAIL_TAG=opencode run promote
-    assert_failure
-    assert_equal "$(cat "$REG/tags")" latest
-    : > "$REG/tags"
-    : > "$REG/blob.reads"
-    run promote
-    assert_success
-    assert_equal "$(cat "$REG/tags")" $'opencode\nopencode2'
-    [[ -z $(sort "$REG/blob.reads" | uniq -d) ]]
-    for tag in latest opencode opencode2; do
-        jq -e '(.manifests|length)==4 and
-          ([.manifests[]|select(.platform.os=="linux")|.platform.architecture]==["amd64","arm64"])
-          and .annotations["io.cwimmer.run-number"]=="10"' "$REG/$tag"
-    done
-    : > "$REG/tags"
-    run promote
-    assert_success
-    [[ ! -s $REG/tags ]]
-    CORRUPT=latest run promote
-    assert_failure
-    : > "$REG/tags"
-    jq '.annotations["io.cwimmer.run-number"]="11"' "$REG/latest" > "$REG/opencode"
-    run promote
-    assert_success
-    [[ ! -s $REG/tags ]]
-    grep -q release_verification "$GITHUB_STEP_SUMMARY"
-}
-
 @test "main moving during preflight stops promotion before the first tag" {
     release_fixture
     NEXT_SHA=1111111111111111111111111111111111111111 run promote
@@ -532,7 +499,7 @@ SH
     for order in stale-first current-first; do
         release_fixture
         if [[ $order == stale-first ]]; then
-            GITHUB_SHA=$older run promote
+            HEAD_SHA=$older run promote
             assert_success
             [[ ! -s $REG/tags ]]
         fi
@@ -546,12 +513,31 @@ SH
         run older_same_sha
         assert_success
         assert_equal "$(cat "$REG/tags")" latest
+        : > "$REG/blob.reads"
+        : > "$GITHUB_STEP_SUMMARY"
         run promote
         assert_success
         assert_equal "$(cat "$REG/tags")" $'latest\nopencode\nopencode2'
+        [[ -s $REG/blob.reads && -z $(sort "$REG/blob.reads" | uniq -d) ]]
+        grep -q release_verification "$GITHUB_STEP_SUMMARY"
         for tag in latest opencode opencode2; do
-            jq -e '.annotations["org.opencontainers.image.revision"]==$ENV.GITHUB_SHA and
+            jq -e '(.manifests|length)==4 and
+              ([.manifests[]|select(.platform.os=="linux")|.platform.architecture]==["amd64","arm64"]) and
+              .annotations["org.opencontainers.image.revision"]==$ENV.GITHUB_SHA and
               .annotations["io.cwimmer.run-number"]==$ENV.GITHUB_RUN_NUMBER' "$REG/$tag"
         done
     done
+
+    # Once complete, a retry must verify existing tags without rewriting them.
+    : > "$REG/tags"
+    run promote
+    assert_success
+    [[ ! -s $REG/tags ]]
+    CORRUPT=latest run promote
+    assert_failure
+    : > "$REG/tags"
+    jq '.annotations["io.cwimmer.run-number"]="11"' "$REG/latest" > "$REG/opencode"
+    run promote
+    assert_success
+    [[ ! -s $REG/tags ]]
 }
