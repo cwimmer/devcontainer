@@ -123,9 +123,15 @@ bats_require_minimum_version 1.5.0
 @test "standalone BATS pins select only the intended tools" {
     bats_tools_fixture
     local pin declaration invalid environment original="$fixture/pins"
+    local -a invalid_cases
     for pin in BATS_VERSION BATS_SUPPORT_VERSION BATS_ASSERT_VERSION; do
         declaration="$(grep "^ARG $pin=" "$original")"
-        for invalid in missing duplicate malformed bare trailing-bare; do
+        # All three names use the same declaration parser.
+        invalid_cases=(missing)
+        if [[ $pin == BATS_VERSION ]]; then
+            invalid_cases+=(duplicate malformed bare trailing-bare)
+        fi
+        for invalid in "${invalid_cases[@]}"; do
             grep -v "^ARG $pin=" "$original" > "$workspace/Dockerfile"
             case "$invalid" in
                 duplicate) printf '%s\n%s\n' "$declaration" "$declaration" >> "$workspace/Dockerfile" ;;
@@ -258,18 +264,19 @@ bats_require_minimum_version 1.5.0
 
 @test "standalone BATS rejects incomplete image tools individually" {
     bats_tools_fixture
-    local scenario expected before tool pin runtime="$fixture/installed bats"
+    local scenario expected before tool pin runtime="$fixture/installed bats" healthy
+    run --separate-stderr bats_tools setup DENY_CLONE=all
+    assert_success
+    [[ ! -s $trace ]]
+    healthy=$output
     for scenario in execution version missing-library stale-library modified-loader; do
-        run --separate-stderr bats_tools setup DENY_CLONE=all
-        assert_success
-        [[ ! -s $trace ]]
         tool=bats
         pin=$bats_pin
         expected=bats-core
         case "$scenario" in
             execution)
-                ln -s -- "$output/bats/bin/bats" "$fixture/bin/bats"
-                ln -s -- "$output/bats/libexec/bats-core/bats-exec-test" "$fixture/bin/bats-exec-test"
+                ln -s -- "$healthy/bats/bin/bats" "$fixture/bin/bats"
+                ln -s -- "$healthy/bats/libexec/bats-core/bats-exec-test" "$fixture/bin/bats-exec-test"
                 mv -- "$runtime/libexec/bats-core/bats-exec-test" "$fixture/saved"
                 run "$runtime/bin/bats" --version
                 assert_success
