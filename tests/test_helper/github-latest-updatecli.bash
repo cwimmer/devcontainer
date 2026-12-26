@@ -35,10 +35,9 @@ setup_github_latest_make() {
     GITHUB_LATEST_REPO="$(mktemp -d "$BATS_TEST_TMPDIR/github latest checkout.XXXXXX")" || return
     export GITHUB_LATEST_REPO GITHUB_LATEST_TOOL="$1"
     export GITHUB_LATEST_ARGS="$GITHUB_LATEST_REPO.arguments"
-    export GITHUB_LATEST_FALLBACK="$GITHUB_LATEST_REPO.fallback"
     GITHUB_LATEST_MAKE_BINARY="$(command -v make)" || return
     export GITHUB_LATEST_MAKE_BINARY
-    mkdir -p "$GITHUB_LATEST_REPO/scripts" "$GITHUB_LATEST_REPO/bin" || return
+    mkdir -p "$GITHUB_LATEST_REPO/bin" || return
     cp "$REPO_ROOT/Makefile" "$GITHUB_LATEST_REPO/" || return
     cp "$REPO_ROOT"/Dockerfile{,.OpenCode,.OpenCode2} "$GITHUB_LATEST_REPO/" || return
     export PATH="$GITHUB_LATEST_REPO/bin:$PATH"
@@ -50,11 +49,7 @@ stub_github_latest_updatecli() {
 printf '%s\n' "$@" > "$GITHUB_LATEST_ARGS"
 exit "${GITHUB_LATEST_UPDATECLI_STATUS:-0}"
 SH
-    chmod +x "$GITHUB_LATEST_REPO/bin/updatecli" || return
-    cat > "$GITHUB_LATEST_REPO/scripts/update-versions.sh" <<'SH'
-printf '%s\n' "$@" > "$GITHUB_LATEST_FALLBACK"
-exit 97
-SH
+    chmod +x "$GITHUB_LATEST_REPO/bin/updatecli"
 }
 
 setup_native_github_latest() {

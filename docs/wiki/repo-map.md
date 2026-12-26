@@ -1,7 +1,7 @@
 ---
 title: Repo Map
 type: repo-map
-updated: 2026-12-25
+updated: 2026-12-26
 confidence: high
 ---
 
@@ -88,7 +88,7 @@ The image and version-management relationships are summarized in
 - `tests/test-source-runner-support.bats` — source selection, stage failures, and offline runner boundaries
 - `tests/test_helper/source-runner.bash` — shared disposable runner fixture
 - `tests/test_helper/common.bash` — shared repository-root setup
-- `tests/test_helper/github-latest-updatecli.bash` — GitHub and PyPI JSON fixtures and CLI/fallback sentinels
+- `tests/test_helper/github-latest-updatecli.bash` — GitHub and PyPI JSON fixtures and Updatecli argument recorder
 - `tests/test_helper/aggregate-updatecli.bash` — sequential aggregate upgrade fixtures
 - `tests/test_helper/image-build.bash` — shared image fixture, expected calls, and jq trace comparison
 - `tests/test_helper/image-docker.bash` — Docker recorder for OpenCode and full-validation BATS

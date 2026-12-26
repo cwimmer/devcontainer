@@ -28,7 +28,6 @@ TOOLS
 
 setup_aggregate_upgrade() {
     setup_github_latest_make terraform || return
-    stub_github_latest_updatecli || return
     export AGGREGATE_LOG="$GITHUB_LATEST_REPO.calls"
     export AGGREGATE_LOCK="$GITHUB_LATEST_REPO.lock"
     export AGGREGATE_OVERLAP="$GITHUB_LATEST_REPO.overlap"
@@ -64,6 +63,7 @@ if [[ "$tool" == "$AGGREGATE_FAIL_TOOL" ]]; then
 fi
 sed -i "s/^ARG $tool=old$/ARG $tool=new/" Dockerfile
 SH
+    chmod +x "$GITHUB_LATEST_REPO/bin/updatecli" || return
     snapshot_github_latest_fixture || return
 }
 
@@ -82,6 +82,5 @@ assert_aggregate_upgrade_result() {
     done < <(aggregate_upgrade_tools)
     cmp "$expected_log" "$AGGREGATE_LOG" || return
     diff -r "$expected_tree" "$GITHUB_LATEST_REPO" || return
-    test ! -e "$GITHUB_LATEST_FALLBACK" || return
     test ! -e "$AGGREGATE_OVERLAP"
 }

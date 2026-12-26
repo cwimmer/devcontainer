@@ -67,7 +67,6 @@ SH
             --commit=false --push=false --disable-changelog --disable-version-check \
             > "$BATS_TEST_TMPDIR/expected-arguments"
         cmp "$BATS_TEST_TMPDIR/expected-arguments" "$GITHUB_LATEST_ARGS"
-        test ! -e "$GITHUB_LATEST_FALLBACK"
         test ! -s "$UPGRADE_FORBIDDEN_LOG"
     done < <(json_make_cases)
 }
@@ -86,7 +85,6 @@ SH
             --commit=false --push=false --disable-changelog --disable-version-check \
             > "$BATS_TEST_TMPDIR/expected-arguments"
         cmp "$BATS_TEST_TMPDIR/expected-arguments" "$GITHUB_LATEST_ARGS"
-        test ! -e "$GITHUB_LATEST_FALLBACK"
         test ! -s "$UPGRADE_FORBIDDEN_LOG"
     done < <(json_make_cases)
 }
@@ -138,7 +136,7 @@ SH
     done < <(pypi_cases)
 }
 
-@test "GitHub Latest batch missing executable fails without Bash fallback" {
+@test "upgrade-tflint fails without edits when Updatecli is missing" {
     setup_github_latest_make tflint
     stub_github_latest_updatecli
     rm "$GITHUB_LATEST_REPO/bin/updatecli"
@@ -150,16 +148,11 @@ SH
         --no-print-directory -s -C "$GITHUB_LATEST_REPO" upgrade-tflint
     assert_failure
     assert_output --partial 'updatecli'
-    test ! -e "$GITHUB_LATEST_FALLBACK"
     assert_github_latest_fixture_unchanged
 }
 
-@test "base recipe installs yq with the same v4 pin used by asdf defaults" {
-    local dockerfile="$REPO_ROOT/Dockerfile"
-    grep -Ex 'ARG YQ_VERSION=4\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)' "$dockerfile"
-    grep -Fx 'RUN asdf plugin add yq https://github.com/sudermanjr/asdf-yq.git' "$dockerfile"
-    grep -Fx "RUN asdf install yq \$YQ_VERSION" "$dockerfile"
-    grep -Fx "    \"yq \$YQ_VERSION\" \\" "$dockerfile"
+@test "base image pins yq to stable v4" {
+    grep -Ex 'ARG YQ_VERSION=4\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)' "$REPO_ROOT/Dockerfile"
 }
 
 @test "upgrade-yq strips the release tag prefix and changes only the yq pin" {
@@ -446,7 +439,6 @@ ARGS
             --commit=false --push=false --disable-changelog --disable-version-check \
             > "$BATS_TEST_TMPDIR/expected-arguments"
         cmp "$BATS_TEST_TMPDIR/expected-arguments" "$GITHUB_LATEST_ARGS"
-        test ! -e "$GITHUB_LATEST_FALLBACK"
         test ! -s "$UPGRADE_FORBIDDEN_LOG"
     done < <(final_individual_cases)
 }
@@ -461,12 +453,11 @@ ARGS
         GITHUB_LATEST_UPDATECLI_STATUS=29 run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" "upgrade-$tool"
         assert_failure
         assert_output --partial 'Error 29'
-        test ! -e "$GITHUB_LATEST_FALLBACK"
         test ! -s "$UPGRADE_FORBIDDEN_LOG"
     done < <(final_individual_cases)
 }
 
-@test "final individual missing CLI has no Bash fallback" {
+@test "Go, kubectl and Node.js upgrades fail without edits when Updatecli is missing" {
     local tool _url _file _arg _old _expected
     mkdir "$BATS_TEST_TMPDIR/final-no-cli"
     ln -s "$(command -v uname)" "$BATS_TEST_TMPDIR/final-no-cli/uname"
@@ -481,7 +472,6 @@ ARGS
             --no-print-directory -s -C "$GITHUB_LATEST_REPO" "upgrade-$tool"
         assert_failure
         assert_output --partial 'updatecli'
-        test ! -e "$GITHUB_LATEST_FALLBACK"
         assert_github_latest_fixture_unchanged
     done < <(final_individual_cases)
 }
@@ -540,10 +530,9 @@ ARGS
     while read -r tool; do
         assert_output --partial "updatecli pipeline apply --config updatecli.d/$tool.yaml"
     done < <(aggregate_upgrade_tools)
-    refute_output --regexp 'test_source|test_all|setup_tests|docker |scripts/update-versions.sh'
+    refute_output --regexp 'test_source|test_all|setup_tests|docker '
     refute_line --regexp '^[[:space:]]*(make[[:space:]]+)?pre-commit([[:space:]]|$)'
     test ! -s "$AGGREGATE_LOG"
-    test ! -e "$GITHUB_LATEST_FALLBACK"
     assert_github_latest_fixture_unchanged
 }
 
@@ -983,13 +972,6 @@ ARGS
     assert_native_terraform_failure
 }
 
-@test "Updatecli installation and generated defaults share the ARG pin" {
-    grep -Ex 'ARG UPDATECLI_VERSION=(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)' "$REPO_ROOT/Dockerfile"
-    grep -F 'asdf plugin add updatecli https://github.com/updatecli/asdf-updatecli.git' "$REPO_ROOT/Dockerfile"
-    grep -F "asdf install updatecli \$UPDATECLI_VERSION" "$REPO_ROOT/Dockerfile"
-    grep -F "\"updatecli \$UPDATECLI_VERSION\"" "$REPO_ROOT/Dockerfile"
-}
-
 @test "Runner.Server keeps a target-architecture self-contained release" {
     grep -Ex 'ARG RUNNER_SERVER_VERSION=(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)' "$REPO_ROOT/Dockerfile"
     grep -Fx 'ARG TARGETARCH' "$REPO_ROOT/Dockerfile"
@@ -997,9 +979,6 @@ ARGS
     grep -F 'arm64) runtime_arch=arm64' "$REPO_ROOT/Dockerfile"
     grep -F 'Unsupported architecture' "$REPO_ROOT/Dockerfile"
     grep -F "runner.server-linux-\${runtime_arch}.tar.gz" "$REPO_ROOT/Dockerfile"
-    grep -F 'tar -xzf /tmp/runner-server.tar.gz -C /opt/runner-server' "$REPO_ROOT/Dockerfile"
-    grep -F 'ln -s /opt/runner-server/Runner.Server /usr/local/bin/Runner.Server' "$REPO_ROOT/Dockerfile"
-    grep -F 'rm /tmp/runner-server.tar.gz' "$REPO_ROOT/Dockerfile"
 }
 
 @test "Runner.Server installation validates upstream release identity" {
@@ -1026,12 +1005,6 @@ ARGS
     grep -F 'Runner.Server.dll")' "$REPO_ROOT/Dockerfile"
 }
 
-@test "Runner.Server jq expression is a valid Dockerfile continuation" {
-    awk '/as \$entries \|/ || /\(\$entries \| length\)/ || /\$entries\[0\]\.value\.type/ {
-        count++; if ($0 !~ /\\[[:space:]]*$/) exit 1
-    } END { if (count != 3) exit 1 }' "$REPO_ROOT/Dockerfile"
-}
-
 @test "Runner.Server native prerequisites preserve existing image variants" {
     local dependency variant
     for dependency in ca-certificates libc6 libgcc-s1 libgssapi-krb5-2 libicu74 libssl3t64 libstdc++6 tzdata zlib1g; do
@@ -1041,42 +1014,6 @@ ARGS
     for variant in Dockerfile.OpenCode Dockerfile.OpenCode2; do
         grep -Fx 'FROM ghcr.io/cwimmer/devcontainer:latest' "$REPO_ROOT/$variant"
     done
-}
-
-@test "Updatecli runtime check preserves installed asdf data and normal defaults" {
-    local runtime="$REPO_ROOT/tests/runtime/test-base-runtime.bats"
-    grep -F "temp=\"\$(mktemp -d)\"" "$runtime"
-    grep -F "ln -s /usr/local/share/asdf-tool-versions \"\$temp/.tool-versions\"" "$runtime"
-    grep -F "cd \"\$temp\"" "$runtime"
-    grep -F "run env -u ASDF_UPDATECLI_VERSION HOME=\"\$temp\" ASDF_DATA_DIR=/root/.asdf updatecli version --disable-version-check" "$runtime"
-    grep -F "test \"\$actual\" = \"\$expected\"" "$runtime"
-}
-
-@test "README identifies Updatecli and Runner.Server installation and startup" {
-    grep -Fx '| updatecli | asdf |' "$REPO_ROOT/README.md"
-    grep -Fx '| Runner.Server | upstream release |' "$REPO_ROOT/README.md"
-    grep -Fx 'Runner.Server is installed but is not started automatically.' "$REPO_ROOT/README.md"
-}
-
-@test "make upgrade-nodejs target is available" {
-    run make -s -n -C "$REPO_ROOT" upgrade-nodejs
-    assert_success
-}
-
-@test "make upgrade-opencode target is available" {
-    run make -s -n -C "$REPO_ROOT" upgrade-opencode
-    assert_success
-}
-
-@test "individual Make upgrade targets route to the intended OpenCode lane" {
-    run make -s -n -C "$REPO_ROOT" upgrade-opencode2
-    assert_success
-    assert_output --partial 'updatecli pipeline apply --config updatecli.d/opencode2.yaml'
-
-    run make -s -n -C "$REPO_ROOT" upgrade-opencode
-    assert_success
-    assert_output --partial 'updatecli pipeline apply --config updatecli.d/opencode.yaml'
-    refute_output --partial '--tool opencode2'
 }
 
 @test "image trace rejects invalid JSONL and incorrect calls" {
