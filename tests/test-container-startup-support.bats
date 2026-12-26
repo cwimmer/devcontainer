@@ -3,6 +3,11 @@
 load 'test_helper/common'
 load_bats_helpers
 
+setup_file() {
+    installed_pre_commit=$(pre-commit --version) || return
+    export installed_pre_commit
+}
+
 setup() {
     local tool executable
     fixture="$BATS_TEST_TMPDIR/startup fixture"
@@ -85,9 +90,7 @@ install_fixture_files() {
     mkdir -p "$workspace/scripts/ci"
     cp -- "$REPO_ROOT/Makefile" "$workspace/"
     cp -- "$REPO_ROOT/scripts/pre-commit-version.sh" "$workspace/scripts/"
-    local installed
-    installed=$(pre-commit --version)
-    sed "s/^ARG PRE_COMMIT_VERSION=.*/ARG PRE_COMMIT_VERSION=${installed#pre-commit }/" \
+    sed "s/^ARG PRE_COMMIT_VERSION=.*/ARG PRE_COMMIT_VERSION=${installed_pre_commit#pre-commit }/" \
         "$REPO_ROOT/Dockerfile" > "$workspace/Dockerfile"
     cp -- "$REPO_ROOT/scripts/image-prerequisites.sh" "$workspace/scripts/real-prerequisites.sh"
     cat > "$workspace/scripts/image-prerequisites.sh" <<'BASH'

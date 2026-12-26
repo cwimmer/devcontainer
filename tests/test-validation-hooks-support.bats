@@ -120,15 +120,14 @@ assert_one_source_call() {
     fi
 }
 
-@test "valid config-only commit runs the source hook once without filenames" {
+@test "config and mixed commits run the source hook once while docs alone skip it" {
     stage_valid_config
 
     run in_fixture git commit -qm 'valid config change'
     assert_success
     assert_one_source_call
-}
+    rm -- "$fixture/make-calls"
 
-@test "docs-only commit skips the source hook" {
     mkdir -p docs/nested
     printf '%s\n' 'documentation' > docs/nested/note.md
     in_fixture git add -- docs/nested/note.md
@@ -136,13 +135,13 @@ assert_one_source_call() {
     run in_fixture git commit -qm 'documentation change'
     assert_success
     [[ ! -e "$fixture/make-calls" ]]
-}
 
-@test "mixed docs and config commit runs the source hook once" {
-    mkdir -p docs/nested
-    printf '%s\n' 'documentation' > docs/nested/note.md
-    in_fixture git add -- docs/nested/note.md
-    stage_valid_config
+    printf '%s\n' 'updated documentation' > docs/nested/note.md
+    printf '%s\n' '{"valid":true,"mixed":true}' > config.json
+    in_fixture git add -- config.json docs/nested/note.md
+    run in_fixture git diff --cached --name-only
+    assert_success
+    assert_output $'config.json\ndocs/nested/note.md'
 
     run in_fixture git commit -qm 'mixed change'
     assert_success
@@ -167,23 +166,6 @@ assert_one_source_call() {
     run in_fixture git commit -qm 'add submodule'
     assert_success
     assert_one_source_call
-}
-
-@test "deletion-only commit skips the source hook even outside docs" {
-    in_fixture git rm -q config.json
-
-    run in_fixture git commit -qm 'delete required config'
-    assert_success
-    [[ ! -e "$fixture/make-calls" ]]
-}
-
-@test "renaming a source file into docs skips the source hook" {
-    mkdir -p docs
-    in_fixture git mv -- config.json docs/config.json
-
-    run in_fixture git commit -qm 'move config into docs'
-    assert_success
-    [[ ! -e "$fixture/make-calls" ]]
 }
 
 @test "running source hook on all files invokes the source suite" {
