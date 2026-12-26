@@ -70,6 +70,12 @@ suite uses disposable offline fixtures to check per-tool reuse, rejection of
 damaged installations even with a good cache, pinned local clones, nested
 helper loading, cache repair, Git isolation and concurrent setup.
 
+The Runner.Server retry fixture records each request and its intended
+response. Persistent unavailability must produce multiple attempts, a
+bounded readiness timeout with a cause, captured logs and child cleanup.
+The HTTP test checks the 503 diagnostic for a complete response. A final
+request interrupted by the deadline can instead report a transport error.
+
 The pre-commit `source-tests` hook runs the complete source suite once, without
 passing filenames, when a staged existing path outside `docs/` matches,
 including symlinks and submodules. It skips docs-only commits. Pre-commit
@@ -80,8 +86,9 @@ files independently of the source hook. Only yamllint excludes
 `.github/workflows/reuse.yaml`. That workflow runs the standalone REUSE
 compliance check on pushes and pull requests. Pre-commit
 supplies staged/unstaged isolation. The BATS hook suite uses real Git,
-pre-commit, and Make in offline, disposable repositories. It checks these
-filename boundaries and Make's argument list, rejects missing tools, and
+pre-commit, and Make in offline, disposable repositories. It checks config,
+docs, mixed commits, symlinks, gitlinks, all-files runs and Make's argument
+list. It leaves deleted-file filtering to pre-commit, rejects missing tools, and
 verifies that an unstaged repair cannot hide a staged regression or be lost
 when the commit is rejected.
 
@@ -143,7 +150,10 @@ Make and Git arguments and working directories, verifying that each failed stage
 stops later work. Its recorded `test_all` call establishes invocation only.
 CI requires source validation and both architectures before tagging. The
 native CI suite checks the workflow gates, immutable image graph, cache
-choices, readback and partial retry offline. Hosted runner timings, queue
+choices, readback and partial retry offline. It parses the workflow and
+composite once and validates mutations in private JSON files. Release
+fixtures copy the same staged bytes into separate registries. Both queue
+orders exercise interrupted writes, stale attempts and recovery. Hosted runner timings, queue
 behavior and GHCR publication still require independent hosted evidence.
 
 ## Native CI verification — 2026-12-20

@@ -91,6 +91,7 @@ bash tests/run-bats.sh tests/test-remote-update-support.bats
 bash tests/run-bats.sh tests/test-full-validation-support.bats
 bash tests/run-bats.sh tests/test-runner-server-support.bats
 bash tests/run-bats.sh tests/test-native-ci-support.bats
+bash tests/run-bats.sh tests/test-runner-server-support.bats
 bash tests/run-bats.sh tests/test-bats-support.bats tests/test-source-runner-support.bats
 ```
 
@@ -99,7 +100,10 @@ arbitrary BATS options. BATS remains the integration runner: keep command
 orchestration and readable scenarios in BATS, and use jq for JSON checks such
 as the repository devcontainer config and feature lock. The hook suite uses
 real Git, pre-commit, and Make in offline, disposable repositories to check
-staged content and preservation of rejected changes. The startup suite uses
+staged content and preservation of rejected changes. It verifies that
+config-only and mixed commits run `make test_source` once without filenames
+and docs-only commits skip it. Run the gate explicitly for deletions and
+renames into `docs/`, which pre-commit can filter out. The startup suite uses
 disposable checkouts to check stage failures, checkout isolation, and hook
 execution after repeated starts. An incompatible pre-commit version stops
 startup before setup. The built-base suite runs the same prerequisite check,
@@ -119,11 +123,15 @@ variants build and verify. It also checks image references and failure
 propagation. Follow the [testing philosophy](AGENTS.md#testing-philosophy) for
 new checks. The native CI suite uses `tests/test_helper/native-workflow.jq`,
 local fixtures and command recorders to check workflow policy, OCI identity,
-release gates and recovery. The Runner.Server suite exercises the same Bash/jq
+release gates and recovery. Each simulated release gets private registry
+data and tag history. Hosted queues and live publication require separate
+verification. The Runner.Server suite exercises the same Bash/jq
 package checks as the base image, using offline x64 and arm64 fixtures. It also
 uses the installed Go compiler to test the startup and shutdown probe with
-disposable processes and loopback HTTP. It does not download modules or a
-toolchain.
+disposable processes and loopback HTTP. The retry test checks the responses
+sent by the fixture separately from the final error: a deadline can interrupt
+the last request before a 503 reaches the probe. These checks run without
+downloading modules or a toolchain.
 
 Source BATS files are explicitly selected from `tests/test-*-support.bats`;
 the source runner suite compares the default selection against that inventory
