@@ -101,24 +101,13 @@ append_raw_metadata() {
     reject_package 'Runner.Server.deps.json: expected readable UTF-8'
 }
 
-@test "Runner.Server rejects non-JSON numeral 01" {
-    append_raw_metadata 01
-    reject_package 'valid JSON literals and numbers'
-}
-
-@test "Runner.Server rejects non-JSON numeral +1" {
-    append_raw_metadata +1
-    reject_package 'valid JSON literals and numbers'
-}
-
-@test "Runner.Server rejects non-JSON numeral .1" {
-    append_raw_metadata .1
-    reject_package 'valid JSON literals and numbers'
-}
-
-@test "Runner.Server rejects non-JSON numeral 1." {
-    append_raw_metadata 1.
-    reject_package 'valid JSON literals and numbers'
+@test "Runner.Server rejects non-JSON numerals" {
+    local numeral
+    for numeral in 01 +1 .1 1.; do
+        echo "# non-JSON numeral: $numeral" >&3
+        append_raw_metadata "$numeral"
+        reject_package 'valid JSON literals and numbers'
+    done
 }
 
 @test "Runner.Server rejects duplicate project entries" {

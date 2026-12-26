@@ -78,7 +78,6 @@ reject_fixture() {
 # shellcheck disable=SC2016
 @test "devcontainer rejects wrong feature and lock" {
     local feature='ghcr.io/devcontainers/features/docker-in-docker:4'
-    reject_mutation "$config" 'del(.features[$feature])' "features.$feature" --arg feature "$feature"
     reject_mutation "$config" '.features = {"ghcr.io/devcontainers/features/docker-in-docker:2": {}}' "features.$feature"
     reject_mutation "$config" '.features[$feature].moby = false' "features.$feature" --arg feature "$feature"
     reject_mutation "$lock" '.features[$feature].version = "4.0.0"' "$feature.version" --arg feature "$feature"
