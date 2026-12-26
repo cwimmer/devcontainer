@@ -1,9 +1,12 @@
 # YAML is parsed before these checks. Keep the accepted Actions expression
 # grammar deliberately narrow so gate tests cannot execute arbitrary YAML.
+include "action-refs";
+
 def check($ok; $where): if $ok then . else error($where) end;
-def checkout:
-  .steps[0] | .uses=="actions/checkout@v6" and .with.ref=="${{ github.sha }}" and
-    .with["persist-credentials"]==false;
+def checkout($where):
+  .steps[0] | require_action("actions/checkout"; $where) |
+  check(.with.ref=="${{ github.sha }}" and .with["persist-credentials"]==false;
+    "\($where): actions/checkout has incorrect with inputs") | true;
 def write: .permissions=={contents:"read",packages:"write"};
 def matrix($trusted):
   (has("needs")|not) and .["runs-on"]=="${{ matrix.runner }}" and
@@ -17,6 +20,15 @@ def strict:
   all(.steps[]; (has("if")|not) and (.["continue-on-error"] // false)==false and
     ((has("run")|not) or (.run|type=="string")) and
     ((has("id")|not) or (.id|type=="string")));
+def downloads:
+  "actions/download-artifact" as $id |
+  [.steps[]|select(action_id==$id)] as $steps |
+  (["amd64","arm64"]|map({name:("native-${{ github.run_id }}-"+.),path:"${{ runner.temp }}/records"})) as $inputs |
+  check(($steps|length)==2; "release: \($id) expected 2 steps, found \($steps|length)") |
+  check($steps|consistent_refs("release"); "release: \($id) references") |
+  check([$steps[].with.name]==[$inputs[].name]; "release: \($id) has incorrect with.name") |
+  check([$steps[].with.path]==[$inputs[].path]; "release: \($id) has incorrect with.path") |
+  check([$steps[].with]==$inputs; "release: \($id) has unexpected with inputs") | true;
 
 "github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')" as $eligible |
 check(.on.push.branches==["main"] and .on.pull_request.branches==["main"] and
@@ -24,15 +36,17 @@ check(.on.push.branches==["main"] and .on.pull_request.branches==["main"] and
   (.on|keys)==["pull_request","push","workflow_dispatch"]; "triggers") |
 check(.permissions=={contents:"read"} and (.jobs|keys)==["build","native","release","source","trusted"];
   "permissions or unexpected jobs") |
-check(all(.jobs[]; strict and checkout); "checkout, step types or failure bypass") |
+check(all(.jobs|to_entries[]; .key as $job |
+  .value | check(strict; "\($job): step types or failure bypass") | checkout($job)); "checkout") |
 check(all(.jobs.source,.jobs.native,.jobs.build; has("permissions")|not); "read-only jobs") |
+check(.jobs.source.steps[2] | require_action("updatecli/updatecli-action"; "source") |
+  check(.with.version=="${{ steps.host_prerequisites.outputs.updatecli }}";
+    "source: updatecli/updatecli-action has incorrect with.version") | true; "source setup") |
 check(.jobs.source | (has("needs")|not) and (has("if")|not) and
   .steps[1].id=="host_prerequisites" and
   (.steps[1].run|contains("bash scripts/ci/updatecli-version.sh Dockerfile >> \"$GITHUB_OUTPUT\"")) and
-  .steps[2].uses=="updatecli/updatecli-action@v3.14.0" and
-  .steps[2].with.version=="${{ steps.host_prerequisites.outputs.updatecli }}" and
   [.steps[3:][]|.run]==["make setup_tests","bash scripts/ci/workflow-parser.sh setup","make test_source"];
-  "source order or pin") |
+  "source order") |
 check(.jobs.native | matrix("false") and .if==("${{ !("+$eligible+") }}"); "PR lane") |
 check(.jobs.trusted | write and matrix("true") and .if==("${{ "+$eligible+" }}"); "trusted lane") |
 check(.jobs.build | .name=="build" and .if=="${{ always() }}" and .needs==["source","native","trusted"] and
@@ -42,9 +56,10 @@ check(.jobs.build | .name=="build" and .if=="${{ always() }}" and .needs==["sour
   "aggregate") |
 check(([..|objects|select(has("queue"))]|length)==1 and (has("concurrency")|not) and
   .jobs.release.concurrency=={group:"native-image-release",queue:"max","cancel-in-progress":false}; "queue") |
+check(.jobs.release | downloads; "release downloads") |
+check(all(.jobs|to_entries[]; .key as $job | .value.steps | consistent_refs($job)); "job action references") |
+check([.jobs[].steps[]] | consistent_refs("workflow"); "workflow action references") |
 check(.jobs.release | write and .needs==["source","trusted","build"] and
   .if==("${{ !cancelled() && "+$eligible+" && needs.source.result == 'success' && needs.trusted.result == 'success' && needs.build.result == 'success' }}") and
-  [.steps[]|select(.uses=="actions/download-artifact@v4")|.with]==
-    (["amd64","arm64"]|map({name:("native-${{ github.run_id }}-"+.),path:"${{ runner.temp }}/records"})) and
   .steps[-1].env.GH_TOKEN=="${{ github.token }}" and .steps[-1].run=="bash scripts/ci/release.sh \"$RECORDS_DIR\"";
   "release") | true

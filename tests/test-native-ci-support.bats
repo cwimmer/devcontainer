@@ -56,6 +56,86 @@ setup() {
     done
 }
 
+@test "both downloads can change version together" {
+    for tag in v4 v8 v99 v99.2.1; do
+        run action_fixture workflow_check "(.jobs.release.steps[1,2].uses)=\"actions/download-artifact@$tag\""
+        assert_success
+    done
+}
+
+@test "download validation includes malformed extras and mixed tags" {
+    run action_fixture workflow_check '.jobs.release.steps |= (.[0:3]+[{uses:"actions/download-artifact@main"}]+.[3:])'
+    assert_failure
+    assert_output --partial 'download-artifact'
+    run action_fixture workflow_check '.jobs.release.steps[1].uses="actions/download-artifact@v98" | .jobs.release.steps[2].uses="actions/download-artifact@v99"'
+    assert_failure
+    assert_output --partial 'release: actions/download-artifact has inconsistent tags'
+}
+
+@test "workflow checkout and Updatecli setup accept stable future tags" {
+    local tag
+    for tag in v99 v99.2.1; do
+        run action_fixture workflow_check "(.jobs[].steps[0].uses)=\"actions/checkout@$tag\""
+        assert_success
+        run action_fixture workflow_check ".jobs.source.steps[2].uses=\"updatecli/updatecli-action@$tag\""
+        assert_success
+    done
+}
+
+@test "composite login and upload accept stable future tags" {
+    local tag
+    for tag in v99 v99.2.1; do
+        run action_fixture composite_check ".runs.steps[4].uses=\"docker/login-action@$tag\""
+        assert_success
+        run action_fixture composite_check ".runs.steps[6].uses=\"actions/upload-artifact@$tag\""
+        assert_success
+    done
+}
+
+@test "each workflow fixture has its own uniform checkout tag" {
+    run action_fixture workflow_check '(.jobs[].steps[0].uses)="actions/checkout@v4"'
+    assert_success
+    run action_fixture workflow_check '(.jobs[].steps[0].uses)="actions/checkout@v6"'
+    assert_success
+    run action_fixture workflow_check '
+        (.jobs[].steps[0].uses)="actions/checkout@v4" |
+        .jobs.source.steps[0].uses="actions/checkout@v6"'
+    assert_failure
+    assert_output --partial 'actions/checkout has inconsistent tags'
+}
+
+@test "invalid action references report the action and failure class" {
+    local check edit reason
+    while IFS='|' read -r check edit reason; do
+        run action_fixture "$check" "$edit"
+        assert_failure
+        assert_output --partial "$reason"
+    done <<'CASES'
+workflow_check|.jobs.build.steps[0].uses="fork/checkout@v6"|build: expected actions/checkout
+workflow_check|.jobs.source.steps[2].uses="updatecli/updatecli-action@main"|source: updatecli/updatecli-action has invalid tag
+workflow_check|.jobs.release.steps[1].uses="actions/download-artifact@v8@v9"|release: actions/download-artifact has invalid tag
+workflow_check|.jobs.release.steps[2].uses="actions/download-artifact@v8\n"|release: actions/download-artifact has invalid tag
+composite_check|.runs.steps[4].uses="docker/login-action@v8-rc.1"|native-image: docker/login-action has invalid tag
+composite_check|.runs.steps[6].uses="actions/upload-artifact"|native-image: actions/upload-artifact has invalid tag
+workflow_check|.jobs.source.steps[2].with.version="v99"|source: updatecli/updatecli-action has incorrect with.version
+CASES
+}
+
+@test "download validation distinguishes count, name and path failures" {
+    local edit reason
+    while IFS='|' read -r edit reason; do
+        run action_fixture workflow_check "$edit"
+        assert_failure
+        assert_output --partial "release: actions/download-artifact $reason"
+    done <<'CASES'
+del(.jobs.release.steps[2])|expected 2 steps, found 1
+.jobs.release.steps += [.jobs.release.steps[1]]|expected 2 steps, found 3
+.jobs.release.steps[2].with.name=.jobs.release.steps[1].with.name|has incorrect with.name
+.jobs.release.steps[2].with.path="other"|has incorrect with.path
+.jobs.release.steps[2].with.pattern="other"|has unexpected with inputs
+CASES
+}
+
 @test "only selected matrix may satisfy build; actual cancellation-aware release guard" {
     workflow_check "$WORKFLOW"
     export GATES="$BATS_TEST_TMPDIR/gates"
@@ -108,31 +188,14 @@ setup() {
 }
 
 @test "only trusted composite runs can stage and upload records after verification" {
-    local action="$REPO_ROOT/.github/actions/native-image/action.yml"
-    "$workflow_yq" '.' "$action" > "$BATS_TEST_TMPDIR/action"
-    local contract
-    contract=$(cat <<'JQ'
-      .runs.steps as $s |
-      $s[2].id=="build_native" and $s[2].env=={
-        TRUSTED:"${{ inputs.trusted }}", FRESH:"${{ inputs.fresh }}",
-        ARCH:"${{ inputs.arch }}", OUT:"${{ runner.temp }}/native"} and
-      ($s[2].run|contains("select-cache.sh \"$TRUSTED\" \"$FRESH\"")) and
-      ($s|length)==7 and all($s[]; (has("continue-on-error")|not)) and
-      all($s[:3][]; has("if")|not) and
-      all($s[3:][]; .if=="inputs.trusted == 'true'") and
-      $s[4].uses=="docker/login-action@v4" and
-      $s[5].run=="bash scripts/ci/registry.sh stage \"$ARCH\" \"$RUNNER_TEMP/native\"" and
-      $s[6].uses=="actions/upload-artifact@v4" and
-      $s[6].with.name=="native-${{ github.run_id }}-${{ inputs.arch }}" and
-      $s[6].with["if-no-files-found"]=="error"
-JQ
-    )
-    jq -e "$contract" "$BATS_TEST_TMPDIR/action"
+    local edit
+    run composite_check "$REPO_ROOT/.github/actions/native-image/action.yml"
+    assert_success
     for edit in 'del(.runs.steps[4].if)' '.runs.steps[2].env.TRUSTED="true"' \
         '.runs.steps[2].run|=sub("TRUSTED";"FRESH")' 'del(.runs.steps[2])'; do
-        jq "$edit" "$BATS_TEST_TMPDIR/action" > "$BATS_TEST_TMPDIR/mutated"
-        run jq -e "$contract" "$BATS_TEST_TMPDIR/mutated"
-        assert_failure 1
+        run action_fixture composite_check "$edit"
+        assert_failure
+        assert_output --partial 'native-image:'
     done
     "$workflow_yq" . "$REPO_ROOT/.github/actionlint.yaml" |
         jq -e --arg pattern '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$' \

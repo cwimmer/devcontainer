@@ -90,8 +90,49 @@ older_same_sha() {
 # shellcheck disable=SC2154
 workflow_check() (
     set -o pipefail
-    "$workflow_yq" '.' "$1" | jq -e -f "$REPO_ROOT/tests/test_helper/native-workflow.jq"
+    "$workflow_yq" '.' "$1" | jq -e -L "$REPO_ROOT/tests/test_helper" -f "$REPO_ROOT/tests/test_helper/native-workflow.jq"
 )
+
+composite_check() (
+    set -o pipefail
+    local contract
+    contract=$(cat <<'JQ'
+      include "action-refs";
+      "native-image" as $where |
+      .runs.steps as $s |
+      if ($s[4]|require_action("docker/login-action"; $where)) and
+      ($s[6]|require_action("actions/upload-artifact"; $where)) and
+      ($s|consistent_refs($where)) and
+      $s[2].id=="build_native" and $s[2].env=={
+        TRUSTED:"${{ inputs.trusted }}", FRESH:"${{ inputs.fresh }}",
+        ARCH:"${{ inputs.arch }}", OUT:"${{ runner.temp }}/native"} and
+      ($s[2].run|contains("select-cache.sh \"$TRUSTED\" \"$FRESH\"")) and
+      ($s|length)==7 and all($s[]; (has("continue-on-error")|not)) and
+      all($s[:3][]; has("if")|not) and
+      all($s[3:][]; .if=="inputs.trusted == 'true'") and
+      $s[5].run=="bash scripts/ci/registry.sh stage \"$ARCH\" \"$RUNNER_TEMP/native\"" and
+      $s[6].with.name=="native-${{ github.run_id }}-${{ inputs.arch }}" and
+      $s[6].with["if-no-files-found"]=="error"
+      then true else error("\($where): build, trusted staging or upload contract") end
+JQ
+    )
+    "$workflow_yq" '.' "$1" | jq -e -L "$REPO_ROOT/tests/test_helper" "$contract"
+)
+
+action_fixture() {
+    local check=$1 filter=$2 source fixture
+    case $check in
+        workflow_check) source=$WORKFLOW ;;
+        composite_check) source="$REPO_ROOT/.github/actions/native-image/action.yml" ;;
+        *) echo "unknown action fixture check: $check" >&2; return 2 ;;
+    esac
+    fixture=$(mktemp "$BATS_TEST_TMPDIR/action.XXXXXX.json") || return 2
+    if ! (set -o pipefail; "$workflow_yq" '.' "$source" | jq -e "$filter" > "$fixture"); then
+        echo "could not prepare action fixture from $source" >&2
+        return 2
+    fi
+    "$check" "$fixture"
+}
 
 composite_run() {
     "$workflow_yq" -er '[.runs.steps[]|select(.id=="build_native")] |
