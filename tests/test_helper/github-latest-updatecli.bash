@@ -24,13 +24,6 @@ pypi_cases() {
     printf '%s\n' 'pre-commit|pre-commit|PRE_COMMIT_VERSION' 'reuse|reuse|REUSE_VERSION'
 }
 
-json_make_cases() {
-    github_latest_cases
-    github_final_three_cases | cut -d'|' -f1-3
-    printf '%s\n' 'yq|mikefarah/yq|YQ_VERSION'
-    pypi_cases
-}
-
 setup_github_latest_make() {
     GITHUB_LATEST_REPO="$(mktemp -d "$BATS_TEST_TMPDIR/github latest checkout.XXXXXX")" || return
     export GITHUB_LATEST_REPO GITHUB_LATEST_TOOL="$1"
@@ -46,7 +39,7 @@ setup_github_latest_make() {
 stub_github_latest_updatecli() {
     cat > "$GITHUB_LATEST_REPO/bin/updatecli" <<'SH'
 #!/usr/bin/env bash
-printf '%s\n' "$@" > "$GITHUB_LATEST_ARGS"
+printf '%s\n' "$@" >> "$GITHUB_LATEST_ARGS"
 exit "${GITHUB_LATEST_UPDATECLI_STATUS:-0}"
 SH
     chmod +x "$GITHUB_LATEST_REPO/bin/updatecli"

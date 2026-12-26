@@ -1,19 +1,9 @@
 setup_terraform_make() {
     export TERRAFORM_REPO="$BATS_TEST_TMPDIR/terraform checkout"
-    export TERRAFORM_UPDATECLI_ARGS="$BATS_TEST_TMPDIR/updatecli-arguments"
     mkdir -p "$TERRAFORM_REPO/bin"
     cp "$REPO_ROOT/Makefile" "$TERRAFORM_REPO/"
     cp "$REPO_ROOT"/Dockerfile{,.OpenCode,.OpenCode2} "$TERRAFORM_REPO/"
     export PATH="$TERRAFORM_REPO/bin:$PATH"
-}
-
-stub_terraform_updatecli() {
-    cat > "$TERRAFORM_REPO/bin/updatecli" <<'SH'
-#!/usr/bin/env bash
-printf '%s\n' "$@" > "$TERRAFORM_UPDATECLI_ARGS"
-exit "${TERRAFORM_UPDATECLI_STATUS:-0}"
-SH
-    chmod +x "$TERRAFORM_REPO/bin/updatecli"
 }
 
 setup_native_terraform() {
