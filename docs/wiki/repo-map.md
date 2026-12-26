@@ -63,7 +63,7 @@ The image and version-management relationships are summarized in
 - `tests/run-bats.sh` — focused source-test wrapper
 - `tests/run-source-tests.sh` — offline host BATS source gate
 - `tests/run-image-tests.sh` — built-base-image runtime BATS entry point
-- `tests/runtime/test-base-runtime.bats` — prerequisites, selected BATS runner, helper trees, Python tools, yq and Runner.Server
+- `tests/runtime/test-base-runtime.bats` — prerequisites, BATS and helpers, gh package pin, file identification, Python tools, Updatecli, yq and Runner.Server
 - `tests/test-runner-server-support.bats` — Runner.Server package and probe fixtures
 - `tests/test_helper/runner-server-package.bash` — shared Runner.Server package verification
 - `tests/test_helper/runner-server-go.bash` — offline native Go commands for Runner.Server
@@ -79,7 +79,6 @@ The image and version-management relationships are summarized in
 - `tests/test-remote-update-support.bats` — offline remote sequence and failure propagation
 - `tests/test-bats-support.bats` — BATS wiring, standalone setup and independent focused runner selection
 - `tests/test_helper/bats-tools.bash` — isolated BATS provisioning fixtures
-- `tests/test-gh-support.bats` — pinned gh installation
 - `tests/test-opencode-support.bats` — Updatecli executable selection, updater checks and ordered image and verifier call traces
 - `tests/test-full-validation-support.bats` — full Make dependency and failure checks in an isolated checkout
 - `tests/test-devcontainer-support.bats` — dedicated devcontainer configuration and lock suite

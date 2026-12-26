@@ -6,7 +6,6 @@ unset MAKEFLAGS MFLAGS MAKELEVEL MAKEOVERRIDES GNUMAKEFLAGS MAKEFILES
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 files=(
     "$repo/tests/test-bats-support.bats"
-    "$repo/tests/test-gh-support.bats"
     "$repo/tests/test-opencode-support.bats"
     "$repo/tests/test-devcontainer-support.bats"
     "$repo/tests/test-validation-hooks-support.bats"

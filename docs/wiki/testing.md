@@ -95,7 +95,8 @@ locally; CI reruns source validation alongside the image builds.
 
 ## Image and complete remote checks
 
-Before setup, `tests/runtime/test-base-runtime.bats` runs `check-installed`
+`tests/runtime/test-base-runtime.bats` checks the installed `gh` package
+status and version against `GH_VERSION` with `dpkg-query`. It runs `check-installed`
 against the pinned asdf core and tagged helper trees without consulting the
 cache. It separately checks the version of the runner under `BATS_ROOT`.
 An offline native CI test changes `BATS_VERSION` in a disposable Dockerfile
@@ -190,7 +191,6 @@ summaries. Measure wall time separately from parallel step durations.
 - `scripts/bats-tools.sh` — standalone BATS setup and offline verification
 - `tests/test-bats-support.bats` — BATS wiring, standalone setup and independent focused runner selection
 - `tests/test_helper/bats-tools.bash` — isolated local Git, installed tool and nested BATS fixtures
-- `tests/test-gh-support.bats` — pinned gh installation
 - `tests/test-opencode-support.bats` — native Updatecli, pin-only Make routing, ordered image and verifier traces
 - `tests/test-full-validation-support.bats` — offline serial and parallel Make graph, source gate, image identity, and failure propagation
 - `tests/test_helper/image-build.bash` — Docker fixture and UTF-8 JSONL argument-array comparison

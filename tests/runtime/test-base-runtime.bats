@@ -5,6 +5,15 @@ load '../test_helper/runner-server-package'
 load '../test_helper/runner-server-go'
 load_bats_helpers
 
+@test "installed gh package matches the checkout pin" {
+    local expected
+    expected=$(sed -n 's/^ARG GH_VERSION=//p' "$REPO_ROOT/Dockerfile")
+    [[ -n $expected ]]
+    run dpkg-query -W -f='${Status} ${Version}' gh
+    assert_success
+    assert_output "install ok installed $expected"
+}
+
 @test "file --version succeeds" {
     run file --version
     assert_success
