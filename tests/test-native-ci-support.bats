@@ -121,7 +121,7 @@ workflow_check|.jobs.source.steps[2].with.version="v99"|source: updatecli/update
 CASES
 }
 
-@test "download validation distinguishes count, name and path failures" {
+@test "download validation distinguishes count and artifact input failures" {
     local edit reason
     while IFS='|' read -r edit reason; do
         run action_fixture workflow_check "$edit"
@@ -130,6 +130,7 @@ CASES
     done <<'CASES'
 del(.jobs.release.steps[2])|expected 2 steps, found 1
 .jobs.release.steps += [.jobs.release.steps[1]]|expected 2 steps, found 3
+.jobs.release.steps[2].with=[]|requires an object for with inputs
 .jobs.release.steps[2].with.name=.jobs.release.steps[1].with.name|has incorrect with.name
 .jobs.release.steps[2].with.path="other"|has incorrect with.path
 .jobs.release.steps[2].with.pattern="other"|has unexpected with inputs

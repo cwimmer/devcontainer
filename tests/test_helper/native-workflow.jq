@@ -26,6 +26,7 @@ def downloads:
   (["amd64","arm64"]|map({name:("native-${{ github.run_id }}-"+.),path:"${{ runner.temp }}/records"})) as $inputs |
   check(($steps|length)==2; "release: \($id) expected 2 steps, found \($steps|length)") |
   check($steps|consistent_refs("release"); "release: \($id) references") |
+  check(all($steps[]; (.with|type)=="object"); "release: \($id) requires an object for with inputs") |
   check([$steps[].with.name]==[$inputs[].name]; "release: \($id) has incorrect with.name") |
   check([$steps[].with.path]==[$inputs[].path]; "release: \($id) has incorrect with.path") |
   check([$steps[].with]==$inputs; "release: \($id) has unexpected with inputs") | true;
