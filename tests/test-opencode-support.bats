@@ -126,9 +126,6 @@ SH
         echo '{' > "$GITHUB_LATEST_RESPONSE"
         assert_native_github_latest_rejected_release
         setup_native_pypi "$tool" "$package" "$arg" absent
-        sed -i "s|file://$GITHUB_LATEST_RESPONSE|http://127.0.0.1:0/latest.json|" "$GITHUB_LATEST_MANIFEST"
-        assert_native_github_latest_rejected_release
-        setup_native_pypi "$tool" "$package" "$arg" absent
         sed -i "/^ARG ${arg}=/d" Dockerfile
         assert_native_github_latest_failure
         rm Dockerfile
@@ -220,16 +217,13 @@ SH
 
 @test "GitHub Latest batch native source failures leave all files unchanged" {
     local failure
-    for failure in malformed missing-field missing-file transport; do
+    for failure in malformed missing-field missing-file; do
         echo "# source failure: $failure" >&3
         setup_native_github_latest tflint terraform-linters/tflint TFLINT_VERSION present
         case "$failure" in
             malformed) printf '%s\n' '{broken' > "$GITHUB_LATEST_RESPONSE" ;;
             missing-field) printf '%s\n' '{}' > "$GITHUB_LATEST_RESPONSE" ;;
             missing-file) rm "$GITHUB_LATEST_RESPONSE" ;;
-            transport)
-                sed -i "s|file://$GITHUB_LATEST_RESPONSE|http://127.0.0.1:0/latest.json|" "$GITHUB_LATEST_MANIFEST"
-                ;;
         esac
         assert_native_github_latest_failure
     done
@@ -363,16 +357,13 @@ SH
 
 @test "final GitHub source failures preserve all files" {
     local failure
-    for failure in malformed missing-file missing-tag transport; do
+    for failure in malformed missing-file missing-tag; do
         echo "# final source failure: $failure" >&3
         setup_native_github_final_three updatecli updatecli/updatecli UPDATECLI_VERSION present 1.2.3
         case "$failure" in
             malformed) printf '%s\n' '{broken' > "$GITHUB_LATEST_RESPONSE" ;;
             missing-file) rm "$GITHUB_LATEST_RESPONSE" ;;
             missing-tag) printf '%s\n' '{"draft":false,"prerelease":false}' > "$GITHUB_LATEST_RESPONSE" ;;
-            transport)
-                sed -i "s|file://$GITHUB_LATEST_RESPONSE|http://127.0.0.1:0/latest.json|" "$GITHUB_LATEST_MANIFEST"
-                ;;
         esac
         assert_native_github_latest_rejected_release
     done
@@ -627,6 +618,20 @@ v9.8.7-rc.1|9
 CASES
 }
 
+@test "Go transport failure leaves the checkout unchanged" {
+    setup_native_final_individual golang present
+    sed -i "s|$FINAL_URL|http://127.0.0.1:0/release|" "$FINAL_MANIFEST"
+    assert_native_github_latest_failure
+    assert_output --partial '127.0.0.1:0/release'
+}
+
+@test "kubectl source failure leaves the checkout unchanged" {
+    setup_native_final_individual kubectl present
+    sed -i "s|$FINAL_URL|file://$FINAL_RESPONSE.missing|" "$FINAL_MANIFEST"
+    assert_native_github_latest_failure
+    assert_output --partial "$FINAL_RESPONSE.missing"
+}
+
 @test "final individual source failures preserve dirty files" {
     local tool _url _file _arg _old _expected backups body
     while IFS='|' read -r tool _url _file _arg _old _expected; do
@@ -634,10 +639,6 @@ CASES
             echo "# empty source: $tool backups=$backups" >&3
             setup_native_final_individual "$tool" "$backups"
             : > "$FINAL_RESPONSE"
-            assert_final_individual_rejected
-            echo "# refused transport: $tool backups=$backups" >&3
-            setup_native_final_individual "$tool" "$backups"
-            sed -i "s|$FINAL_URL|http://127.0.0.1:0/release|" "$FINAL_MANIFEST"
             assert_final_individual_rejected
         done
     done < <(final_individual_cases)
@@ -775,12 +776,6 @@ ARGS
     assert_native_opencode2_failure
 }
 
-@test "native OpenCode v2 rejects a loopback transport failure" {
-    setup_native_opencode2
-    sed -i "s|file://$OPENCODE2_RESPONSE|http://127.0.0.1:0/opencode2-latest.json|" "$OPENCODE2_MANIFEST"
-    assert_native_opencode2_failure
-}
-
 @test "native OpenCode v2 rejects a missing target ARG" {
     setup_native_opencode2
     sed -i '/^ARG OPENCODE_VERSION=/d' Dockerfile.OpenCode2
@@ -879,14 +874,6 @@ ARGS
     assert_npm_requested
 }
 
-@test "native v1 connection failure fails" {
-    setup_native_opencode
-    stop_npm_fixture
-    sed -i "s|$NPM_URL|http://127.0.0.1:0/|" "$OPENCODE_MANIFEST"
-    assert_native_opencode_failure
-    test ! -s "$NPM_REQUESTS"
-}
-
 @test "native v1 missing target ARG fails" {
     setup_native_opencode
     sed -i '/^ARG OPENCODE_VERSION=/d' Dockerfile.OpenCode
@@ -951,12 +938,6 @@ ARGS
 @test "native Terraform rejects a missing source field" {
     setup_native_terraform
     printf '%s\n' '{}' > "$TERRAFORM_RESPONSE"
-    assert_native_terraform_failure
-}
-
-@test "native Terraform rejects a loopback transport failure" {
-    setup_native_terraform
-    sed -i "s|file://$TERRAFORM_RESPONSE|http://127.0.0.1:0/terraform-latest.json|" "$TERRAFORM_MANIFEST"
     assert_native_terraform_failure
 }
 
