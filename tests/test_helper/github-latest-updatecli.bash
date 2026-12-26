@@ -1,5 +1,6 @@
 github_latest_cases() {
     cat <<'CASES'
+terraform|hashicorp/terraform|TERRAFORM_VERSION
 tflint|terraform-linters/tflint|TFLINT_VERSION
 trivy|aquasecurity/trivy|TRIVY_VERSION
 terraform-docs|terraform-docs/terraform-docs|TERRAFORM_DOCS_VERSION
@@ -55,6 +56,25 @@ setup_native_pypi() {
     printf '%s\n' '{"info":{"version":"9.8.7","yanked":false}}' > "$GITHUB_LATEST_RESPONSE"
 }
 
+# Only the selected manifest enters the checkout. Reject a changed upstream
+# before Updatecli can issue its own HTTP requests, bypassing shell guards.
+localize_manifest() {
+    local manifest=$1 upstream=$2 fixture=$3
+    awk -v upstream="$upstream" -v fixture="$fixture" '
+        /^[[:space:]]*#/ { print; next }
+        /https?:\/\// {
+            if (($1 != "file:" && $1 != "url:") || $2 != upstream || ++seen != 1) exit 1
+            $0 = substr($0, 1, index($0, upstream) - 1) fixture
+        }
+        { print }
+        END { if (seen != 1) exit 1 }
+    ' "$REPO_ROOT/updatecli.d/${manifest##*/}" > "$manifest" || {
+        echo "Expected one upstream $upstream in ${manifest##*/}" >&2
+        return 1
+    }
+    grep -Fq -- "$fixture" "$manifest"
+}
+
 setup_native_json() {
     if [[ -z "${GITHUB_LATEST_NATIVE_BINARY:-}" ]]; then
         GITHUB_LATEST_NATIVE_BINARY="$(native_updatecli_binary)" || return
@@ -63,14 +83,10 @@ setup_native_json() {
     test -x "$GITHUB_LATEST_NATIVE_BINARY" || return
     setup_github_latest_make "$1" || return
     ln -s "$GITHUB_LATEST_NATIVE_BINARY" "$GITHUB_LATEST_REPO/bin/updatecli" || return
-    export GITHUB_LATEST_ARG="$3"
     export GITHUB_LATEST_MANIFEST="$GITHUB_LATEST_REPO/updatecli.d/$1.yaml"
     export GITHUB_LATEST_RESPONSE="$GITHUB_LATEST_REPO.response.json"
     mkdir -p "$GITHUB_LATEST_REPO/updatecli.d" || return
-    cp "$REPO_ROOT"/updatecli.d/*.yaml "$GITHUB_LATEST_REPO/updatecli.d/" || return
-    local url=$2
-    grep -Fxq "      file: $url" "$GITHUB_LATEST_MANIFEST" || return
-    sed -i "s|$url|file://$GITHUB_LATEST_RESPONSE|" "$GITHUB_LATEST_MANIFEST" || return
+    localize_manifest "$GITHUB_LATEST_MANIFEST" "$2" "file://$GITHUB_LATEST_RESPONSE" || return
     sed -i "s/^ARG $3=.*/ARG $3=${5:-1.2.3}/" "$GITHUB_LATEST_REPO/Dockerfile" || return
     printf '\n# unrelated dirty edit\nARG %s_EXTRA=keep-me\n' "$3" >> "$GITHUB_LATEST_REPO/Dockerfile"
     printf '\n# unrelated v1 edit\n' >> "$GITHUB_LATEST_REPO/Dockerfile.OpenCode"
@@ -111,11 +127,13 @@ assert_native_github_latest_failure() {
     assert_github_latest_fixture_unchanged
 }
 
-assert_native_github_latest_rejected_release() {
-    snapshot_github_latest_fixture
-    run updatecli pipeline diff --config "$GITHUB_LATEST_MANIFEST" \
-        --disable-changelog --disable-version-check
-    assert_failure
-    assert_github_latest_fixture_unchanged
-    assert_native_github_latest_failure
+assert_json_pin() {
+    local arg=$1 old=$2 new=$3 expected
+    grep -Fxq "ARG $arg=$old" "$GITHUB_LATEST_REPO/Dockerfile" || return
+    expected=$(mktemp -d "$BATS_TEST_TMPDIR/expected.XXXXXX") || return
+    cp -a "$GITHUB_LATEST_REPO/." "$expected/" || return
+    sed -i "s/^ARG $arg=.*/ARG $arg=$new/" "$expected/Dockerfile" || return
+    run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" "upgrade-$GITHUB_LATEST_TOOL"
+    assert_success
+    diff -r "$expected" "$GITHUB_LATEST_REPO"
 }

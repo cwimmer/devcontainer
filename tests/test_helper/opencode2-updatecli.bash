@@ -18,9 +18,8 @@ setup_native_opencode2() {
     mkdir -p "$HOME" "$OPENCODE2_REPO/updatecli.d"
     export OPENCODE2_MANIFEST="$OPENCODE2_REPO/updatecli.d/opencode2.yaml"
     export OPENCODE2_RESPONSE="$BATS_TEST_TMPDIR/opencode2-latest.json"
-    cp "$REPO_ROOT/updatecli.d/opencode2.yaml" "$OPENCODE2_MANIFEST"
-    grep -Fq 'file: https://api.github.com/repos/anomalyco/opencode/releases/latest' "$OPENCODE2_MANIFEST" || return
-    sed -i "s|https://api.github.com/repos/anomalyco/opencode/releases/latest|file://$OPENCODE2_RESPONSE|" "$OPENCODE2_MANIFEST"
+    localize_manifest "$OPENCODE2_MANIFEST" https://api.github.com/repos/anomalyco/opencode/releases/latest \
+        "file://$OPENCODE2_RESPONSE" || return
     printf '%s\n' '{"tag_name":"v2.6.4"}' > "$OPENCODE2_RESPONSE"
     sed -i 's/^ARG OPENCODE_VERSION=.*/ARG OPENCODE_VERSION=2.0.0/' "$OPENCODE2_REPO/Dockerfile.OpenCode2"
     printf '\n# unrelated dirty edit\nARG OPENCODE_VERSION_EXTRA=keep-me\n' >> "$OPENCODE2_REPO/Dockerfile.OpenCode2"

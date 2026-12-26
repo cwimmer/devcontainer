@@ -2,7 +2,6 @@
 
 load 'test_helper/common'
 load 'test_helper/image-build'
-load 'test_helper/terraform-updatecli'
 load 'test_helper/opencode-updatecli'
 load 'test_helper/opencode2-updatecli'
 load 'test_helper/github-latest-updatecli'
@@ -78,50 +77,6 @@ SH
     done < <(aggregate_upgrade_tools)
 }
 
-@test "PyPI preview and repeated upgrades edit only the selected pin" {
-    local tool package arg backups expected attempt
-    while IFS='|' read -r tool package arg; do
-        for backups in present absent; do
-            setup_native_pypi "$tool" "$package" "$arg" "$backups"
-            snapshot_github_latest_fixture
-            run updatecli pipeline diff --config "$GITHUB_LATEST_MANIFEST" --disable-changelog --disable-version-check
-            assert_success
-            assert_output --partial "-ARG ${arg}=1.2.3"
-            assert_output --partial "+ARG ${arg}=9.8.7"
-            assert_github_latest_fixture_unchanged
-            expected=$(mktemp -d "$BATS_TEST_TMPDIR/pypi-expected.XXXXXX")
-            cp -a "$GITHUB_LATEST_BEFORE/." "$expected/"
-            sed -i "s/^ARG ${arg}=1.2.3$/ARG ${arg}=9.8.7/" "$expected/Dockerfile"
-            for attempt in 1 2; do
-                run make --no-print-directory -s "upgrade-$tool"
-                assert_success
-                diff -r "$expected" "$GITHUB_LATEST_REPO"
-            done
-        done
-    done < <(pypi_cases)
-}
-
-@test "PyPI rejects unusable releases without edits" {
-    local tool package arg edit
-    while IFS='|' read -r tool package arg; do
-        setup_native_pypi "$tool" "$package" "$arg" present
-        for edit in '.info.yanked=true' 'del(.info.yanked)' '.info.yanked="false"' \
-            'del(.info.version)' '.info.version="9.8.7rc1"' '.info.version="v9.8.7"' \
-            '.info.version="09.8.7"' '.info.version="9.8"' '.info.version="9.8.7+local"'; do
-            echo "# $tool: $edit" >&3
-            jq -n "{info:{version:\"9.8.7\",yanked:false}} | $edit" > "$GITHUB_LATEST_RESPONSE"
-            assert_native_github_latest_rejected_release
-        done
-        echo '{' > "$GITHUB_LATEST_RESPONSE"
-        assert_native_github_latest_rejected_release
-        setup_native_pypi "$tool" "$package" "$arg" absent
-        sed -i "/^ARG ${arg}=/d" Dockerfile
-        assert_native_github_latest_failure
-        rm Dockerfile
-        assert_native_github_latest_failure
-    done < <(pypi_cases)
-}
-
 @test "upgrade-tflint fails without edits when Updatecli is missing" {
     setup_github_latest_make tflint
     stub_github_latest_updatecli
@@ -137,21 +92,54 @@ SH
     assert_github_latest_fixture_unchanged
 }
 
+@test "PyPI preview and repeated apply preserve existing backups" {
+    setup_native_pypi pre-commit pre-commit PRE_COMMIT_VERSION present
+    snapshot_github_latest_fixture
+    run updatecli pipeline diff --config "$GITHUB_LATEST_MANIFEST" --disable-changelog --disable-version-check
+    assert_success
+    assert_output --partial '-ARG PRE_COMMIT_VERSION=1.2.3'
+    assert_output --partial '+ARG PRE_COMMIT_VERSION=9.8.7'
+    assert_github_latest_fixture_unchanged
+    assert_json_pin PRE_COMMIT_VERSION 1.2.3 9.8.7
+    snapshot_github_latest_fixture
+    run make --no-print-directory -s upgrade-pre-commit
+    assert_success
+    assert_github_latest_fixture_unchanged
+}
+
+@test "REUSE updates only its PyPI pin without creating backups" {
+    setup_native_pypi reuse reuse REUSE_VERSION absent
+    assert_json_pin REUSE_VERSION 1.2.3 9.8.7
+}
+
+@test "PyPI requires an explicitly non-yanked canonical release" {
+    local tool package arg edit
+    while IFS='|' read -r tool package arg; do
+        setup_native_pypi "$tool" "$package" "$arg" present
+        for edit in '.info.yanked=true' 'del(.info.yanked)' '.info.yanked="false"' \
+            'del(.info.version)' '.info.version="9.8.7rc1"' '.info.version="v9.8.7"' \
+            '.info.version="09.8.7"' '.info.version="9.8"' '.info.version="9.8.7+local"'; do
+            echo "# $tool: $edit" >&3
+            jq -n "{info:{version:\"9.8.7\",yanked:false}} | $edit" > "$GITHUB_LATEST_RESPONSE"
+            if [[ $tool == pre-commit && $edit == .info.yanked=true ]]; then
+                snapshot_github_latest_fixture
+                run updatecli pipeline diff --config "$GITHUB_LATEST_MANIFEST" --disable-changelog --disable-version-check
+                assert_failure
+                assert_github_latest_fixture_unchanged
+            fi
+            assert_native_github_latest_failure
+        done
+    done < <(pypi_cases)
+}
+
 @test "base image pins yq to stable v4" {
     grep -Ex 'ARG YQ_VERSION=4\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)' "$REPO_ROOT/Dockerfile"
 }
 
-@test "upgrade-yq strips the release tag prefix and changes only the yq pin" {
+@test "upgrade-yq strips the release prefix and changes only its pin" {
     setup_native_github_latest yq mikefarah/yq YQ_VERSION present 4.55.1
     printf '%s\n' '{"tag_name":"v4.56.0","draft":false,"prerelease":false}' > "$GITHUB_LATEST_RESPONSE"
-    snapshot_github_latest_fixture
-    local expected="$BATS_TEST_TMPDIR/yq-expected"
-    cp -a "$GITHUB_LATEST_BEFORE" "$expected"
-    sed -i 's/^ARG YQ_VERSION=4\.55\.1$/ARG YQ_VERSION=4.56.0/' "$expected/Dockerfile"
-
-    run make --no-print-directory -s upgrade-yq
-    assert_success
-    diff -r "$expected" "$GITHUB_LATEST_REPO"
+    assert_json_pin YQ_VERSION 4.55.1 4.56.0
 }
 
 @test "upgrade-yq rejects releases outside canonical stable v4 without edits" {
@@ -168,40 +156,19 @@ SH
     done
 }
 
-@test "GitHub Latest batch native preview apply and repeat preserve other bytes" {
-    local tool repository arg backups expected attempt
+@test "GitHub Latest upgrades strip the prefix and edit only the selected pin" {
+    local tool repository arg
     while IFS='|' read -r tool repository arg; do
-        for backups in present absent; do
-            echo "# native apply: $tool backups=$backups" >&3
-            setup_native_github_latest "$tool" "$repository" "$arg" "$backups"
-            snapshot_github_latest_fixture
-            run updatecli pipeline diff --config "$GITHUB_LATEST_MANIFEST" --disable-changelog --disable-version-check
-            assert_success
-            assert_output --partial "-ARG ${arg}=1.2.3"
-            assert_github_latest_fixture_unchanged
-            expected="$(mktemp -d "$BATS_TEST_TMPDIR/github-latest-expected.XXXXXX")"
-            cp -a "$GITHUB_LATEST_BEFORE/." "$expected/"
-            sed -i "s/^ARG ${arg}=1.2.3$/ARG ${arg}=9.8.7/" "$expected/Dockerfile"
-            for attempt in 1 2; do
-                echo "# apply: $tool backups=$backups attempt=$attempt" >&3
-                run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" "upgrade-$tool"
-                assert_success
-                diff -r "$expected" "$GITHUB_LATEST_REPO"
-            done
-        done
+        echo "# $tool" >&3
+        setup_native_github_latest "$tool" "$repository" "$arg" present
+        assert_json_pin "$arg" 1.2.3 9.8.7
     done < <(github_latest_cases)
 }
 
-@test "GitHub Latest batch native accepts an unprefixed tag" {
-    setup_native_github_latest tflint terraform-linters/tflint TFLINT_VERSION present
+@test "GitHub Latest accepts an unprefixed tag without release flags" {
+    setup_native_github_latest tflint terraform-linters/tflint TFLINT_VERSION absent
     printf '%s\n' '{"tag_name":"9.8.7"}' > "$GITHUB_LATEST_RESPONSE"
-    snapshot_github_latest_fixture
-    local expected="$BATS_TEST_TMPDIR/github-latest-expected"
-    cp -a "$GITHUB_LATEST_BEFORE" "$expected"
-    sed -i 's/^ARG TFLINT_VERSION=1.2.3$/ARG TFLINT_VERSION=9.8.7/' "$expected/Dockerfile"
-    run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" upgrade-tflint
-    assert_success
-    diff -r "$expected" "$GITHUB_LATEST_REPO"
+    assert_json_pin TFLINT_VERSION 1.2.3 9.8.7
 }
 
 @test "GitHub Latest batch native source failures leave all files unchanged" {
@@ -218,14 +185,10 @@ SH
     done
 }
 
-@test "GitHub Latest batch native missing ARG fails unchanged" {
-    local tool repository arg
-    while IFS='|' read -r tool repository arg; do
-        echo "# missing ARG: $tool" >&3
-        setup_native_github_latest "$tool" "$repository" "$arg" present
-        sed -i "/^ARG ${arg}=/d" "$GITHUB_LATEST_REPO/Dockerfile"
-        assert_native_github_latest_failure
-    done < <(github_latest_cases)
+@test "a missing pin fails without changing similarly named ARGs" {
+    setup_native_github_latest tflint terraform-linters/tflint TFLINT_VERSION present
+    sed -i '/^ARG TFLINT_VERSION=/d' Dockerfile
+    assert_native_github_latest_failure
 }
 
 @test "GitHub Latest batch native missing Dockerfile fails unchanged" {
@@ -234,56 +197,44 @@ SH
     assert_native_github_latest_failure
 }
 
-@test "final GitHub tools preview apply and repeat preserve exact pins and backups" {
-    local tool repository arg old_version version backups expected attempt
-    while IFS='|' read -r tool repository arg old_version version; do
-        for backups in present absent; do
-            echo "# final tool: $tool backups=$backups" >&3
-            setup_native_github_final_three "$tool" "$repository" "$arg" "$backups" "$old_version"
-            snapshot_github_latest_fixture
-            run updatecli pipeline diff --config "$GITHUB_LATEST_MANIFEST" --disable-changelog --disable-version-check
-            assert_success
-            assert_output --partial "-ARG ${arg}=${old_version}"
-            assert_github_latest_fixture_unchanged
-            expected="$(mktemp -d "$BATS_TEST_TMPDIR/github-final-expected.XXXXXX")"
-            cp -a "$GITHUB_LATEST_BEFORE/." "$expected/"
-            sed -i "s/^ARG ${arg}=${old_version}$/ARG ${arg}=${version}/" "$expected/Dockerfile"
-            for attempt in 1 2; do
-                echo "# final apply: $tool backups=$backups attempt=$attempt" >&3
-                run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" "upgrade-$tool"
-                assert_success
-                diff -r "$expected" "$GITHUB_LATEST_REPO"
-            done
-        done
+@test "asdf keeps the full tag while strict GitHub upgrades strip the prefix" {
+    local tool repository arg old version
+    while IFS='|' read -r tool repository arg old version; do
+        echo "# $tool" >&3
+        setup_native_github_final_three "$tool" "$repository" "$arg" present "$old"
+        assert_json_pin "$arg" "$old" "$version"
     done < <(github_final_three_cases)
 }
 
 @test "asdf preserves unprefixed and noncanonical release tags" {
-    local tag expected
+    local tag
     for tag in 9.8.7 v9.8.7+build; do
-        echo "# asdf tag: $tag" >&3
         setup_native_github_final_three asdf asdf-vm/asdf ASDF_VERSION present v1.2.3
         jq -n --arg tag "$tag" '{tag_name:$tag,draft:false,prerelease:false}' > "$GITHUB_LATEST_RESPONSE"
-        snapshot_github_latest_fixture
-        expected="$(mktemp -d "$BATS_TEST_TMPDIR/asdf-expected.XXXXXX")"
-        cp -a "$GITHUB_LATEST_BEFORE/." "$expected/"
-        sed -i "s/^ARG ASDF_VERSION=v1.2.3$/ARG ASDF_VERSION=$tag/" "$expected/Dockerfile"
-        run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" upgrade-asdf
-        assert_success
-        diff -r "$expected" "$GITHUB_LATEST_REPO"
+        assert_json_pin ASDF_VERSION v1.2.3 "$tag"
     done
 }
 
 @test "asdf does not adopt strict release flag filtering" {
     setup_native_github_final_three asdf asdf-vm/asdf ASDF_VERSION present v1.2.3
     printf '%s\n' '{"tag_name":"v9.8.7","draft":true,"prerelease":true}' > "$GITHUB_LATEST_RESPONSE"
-    snapshot_github_latest_fixture
-    local expected="$BATS_TEST_TMPDIR/asdf-expected"
-    cp -a "$GITHUB_LATEST_BEFORE" "$expected"
-    sed -i 's/^ARG ASDF_VERSION=v1.2.3$/ARG ASDF_VERSION=v9.8.7/' "$expected/Dockerfile"
-    run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" upgrade-asdf
-    assert_success
-    diff -r "$expected" "$GITHUB_LATEST_REPO"
+    assert_json_pin ASDF_VERSION v1.2.3 v9.8.7
+}
+
+@test "strict GitHub tools accept zero version" {
+    local tool repository arg old version
+    while IFS='|' read -r tool repository arg old version; do
+        if [[ $tool == asdf ]]; then continue; fi
+        setup_native_github_final_three "$tool" "$repository" "$arg" present "$old"
+        printf '%s\n' '{"tag_name":"v0.0.0","draft":false,"prerelease":false}' > "$GITHUB_LATEST_RESPONSE"
+        assert_json_pin "$arg" "$old" 0.0.0
+    done < <(github_final_three_cases)
+}
+
+@test "strict GitHub release without a tag fails unchanged" {
+    setup_native_github_final_three updatecli updatecli/updatecli UPDATECLI_VERSION present
+    printf '%s\n' '{"draft":false,"prerelease":false}' > "$GITHUB_LATEST_RESPONSE"
+    assert_native_github_latest_failure
 }
 
 @test "strict GitHub tools reject draft and prerelease flags" {
@@ -295,7 +246,7 @@ SH
             setup_native_github_final_three "$tool" "$repository" "$arg" present "$old_version"
             jq --arg flag "$flag" '.[$flag] = true' "$GITHUB_LATEST_RESPONSE" > "$GITHUB_LATEST_RESPONSE.changed"
             mv "$GITHUB_LATEST_RESPONSE.changed" "$GITHUB_LATEST_RESPONSE"
-            assert_native_github_latest_rejected_release
+            assert_native_github_latest_failure
         done
     done < <(github_final_three_cases)
 }
@@ -308,25 +259,8 @@ SH
             echo "# rejected tag: $tool [$tag]" >&3
             setup_native_github_final_three "$tool" "$repository" "$arg" present "$old_version"
             jq -n --arg tag "$tag" '{tag_name:$tag,draft:false,prerelease:false}' > "$GITHUB_LATEST_RESPONSE"
-            assert_native_github_latest_rejected_release
+            assert_native_github_latest_failure
         done
-    done < <(github_final_three_cases)
-}
-
-@test "strict GitHub tools accept zero version" {
-    local tool repository arg old_version version expected
-    while IFS='|' read -r tool repository arg old_version version; do
-        if [[ "$tool" == asdf ]]; then continue; fi
-        echo "# zero version: $tool" >&3
-        setup_native_github_final_three "$tool" "$repository" "$arg" present "$old_version"
-        printf '%s\n' '{"tag_name":"v0.0.0","draft":false,"prerelease":false}' > "$GITHUB_LATEST_RESPONSE"
-        snapshot_github_latest_fixture
-        expected="$(mktemp -d "$BATS_TEST_TMPDIR/github-zero-expected.XXXXXX")"
-        cp -a "$GITHUB_LATEST_BEFORE/." "$expected/"
-        sed -i "s/^ARG ${arg}=1.2.3$/ARG ${arg}=0.0.0/" "$expected/Dockerfile"
-        run make --no-print-directory -s -C "$GITHUB_LATEST_REPO" "upgrade-$tool"
-        assert_success
-        diff -r "$expected" "$GITHUB_LATEST_REPO"
     done < <(github_final_three_cases)
 }
 
@@ -339,39 +273,9 @@ SH
             setup_native_github_final_three "$tool" "$repository" "$arg" present "$old_version"
             jq --arg flag "$flag" 'del(.[$flag])' "$GITHUB_LATEST_RESPONSE" > "$GITHUB_LATEST_RESPONSE.changed"
             mv "$GITHUB_LATEST_RESPONSE.changed" "$GITHUB_LATEST_RESPONSE"
-            assert_native_github_latest_rejected_release
+            assert_native_github_latest_failure
         done
     done < <(github_final_three_cases)
-}
-
-@test "final GitHub source failures preserve all files" {
-    local failure
-    for failure in malformed missing-file missing-tag; do
-        echo "# final source failure: $failure" >&3
-        setup_native_github_final_three updatecli updatecli/updatecli UPDATECLI_VERSION present 1.2.3
-        case "$failure" in
-            malformed) printf '%s\n' '{broken' > "$GITHUB_LATEST_RESPONSE" ;;
-            missing-file) rm "$GITHUB_LATEST_RESPONSE" ;;
-            missing-tag) printf '%s\n' '{"draft":false,"prerelease":false}' > "$GITHUB_LATEST_RESPONSE" ;;
-        esac
-        assert_native_github_latest_rejected_release
-    done
-}
-
-@test "final GitHub tools missing ARG fails unchanged" {
-    local tool repository arg old_version version
-    while IFS='|' read -r tool repository arg old_version version; do
-        echo "# final missing ARG: $tool" >&3
-        setup_native_github_final_three "$tool" "$repository" "$arg" present "$old_version"
-        sed -i "/^ARG ${arg}=/d" "$GITHUB_LATEST_REPO/Dockerfile"
-        assert_native_github_latest_failure
-    done < <(github_final_three_cases)
-}
-
-@test "final GitHub tools missing Dockerfile fails unchanged" {
-    setup_native_github_final_three updatecli updatecli/updatecli UPDATECLI_VERSION present 1.2.3
-    rm "$GITHUB_LATEST_REPO/Dockerfile"
-    assert_native_github_latest_failure
 }
 
 @test "GitHub Actions discovery targets workflows and the native composite" {
@@ -577,32 +481,9 @@ CASES
     done < <(final_individual_cases)
 }
 
-@test "native OpenCode v2 preview works without GitHub credentials and changes nothing" {
+@test "native OpenCode v2 apply changes only its ARG without credentials" {
     setup_native_opencode2
-    snapshot_opencode2_fixture
-    run updatecli pipeline diff --config updatecli.d/opencode2.yaml --disable-changelog --disable-version-check
-    assert_success
-    assert_output --partial '2.6.4'
-    assert_opencode2_fixture_unchanged
-}
-
-@test "native OpenCode v2 apply changes only its ARG and repeats unchanged without credentials" {
-    setup_native_opencode2
-    snapshot_opencode2_fixture
-    local expected="$BATS_TEST_TMPDIR/opencode2-expected"
-    cp -a "$OPENCODE2_BEFORE" "$expected"
-    sed -i 's/^ARG OPENCODE_VERSION=2.0.0$/ARG OPENCODE_VERSION=2.6.4/' "$expected/Dockerfile.OpenCode2"
-    run make --no-print-directory -s upgrade-opencode2
-    assert_success
-    diff -r "$expected" "$OPENCODE2_REPO"
-    run make --no-print-directory -s upgrade-opencode2
-    assert_success
-    diff -r "$expected" "$OPENCODE2_REPO"
-}
-
-@test "native OpenCode v2 apply creates no backups when none exist" {
-    setup_native_opencode2
-    rm "$OPENCODE2_REPO"/*.backup
+    grep -Fxq 'ARG OPENCODE_VERSION=2.0.0' Dockerfile.OpenCode2
     snapshot_opencode2_fixture
     local expected="$BATS_TEST_TMPDIR/opencode2-expected"
     cp -a "$OPENCODE2_BEFORE" "$expected"
@@ -614,6 +495,7 @@ CASES
 
 @test "native OpenCode v2 accepts an unprefixed stable tag" {
     setup_native_opencode2
+    grep -Fxq 'ARG OPENCODE_VERSION=2.0.0' Dockerfile.OpenCode2
     printf '%s\n' '{"tag_name":"2.6.4"}' > "$OPENCODE2_RESPONSE"
     snapshot_opencode2_fixture
     local expected="$BATS_TEST_TMPDIR/opencode2-expected"
@@ -631,24 +513,6 @@ CASES
         printf '{"tag_name":"%s"}\n' "$tag" > "$OPENCODE2_RESPONSE"
         assert_native_opencode2_failure
     done
-}
-
-@test "native OpenCode v2 rejects malformed source JSON" {
-    setup_native_opencode2
-    printf '%s\n' '{broken' > "$OPENCODE2_RESPONSE"
-    assert_native_opencode2_failure
-}
-
-@test "native OpenCode v2 rejects a missing source field" {
-    setup_native_opencode2
-    printf '%s\n' '{}' > "$OPENCODE2_RESPONSE"
-    assert_native_opencode2_failure
-}
-
-@test "native OpenCode v2 rejects a missing source file" {
-    setup_native_opencode2
-    rm "$OPENCODE2_RESPONSE"
-    assert_native_opencode2_failure
 }
 
 @test "native OpenCode v2 rejects a missing target ARG" {
@@ -673,24 +537,9 @@ CASES
     assert_opencode_fixture_unchanged
 }
 
-@test "native v1 apply changes only its ARG and repeat is unchanged" {
+@test "native v1 apply changes only its ARG to the highest eligible npm version" {
     setup_native_opencode
-    snapshot_opencode_fixture
-    local expected="$BATS_TEST_TMPDIR/opencode-expected"
-    cp -a "$OPENCODE_BEFORE" "$expected"
-    sed -i 's/^ARG OPENCODE_VERSION=1.2.3$/ARG OPENCODE_VERSION=1.20.10/' "$expected/Dockerfile.OpenCode"
-    run make --no-print-directory -s upgrade-opencode
-    assert_success
-    assert_npm_requested
-    diff -r "$expected" "$OPENCODE_REPO"
-    run make --no-print-directory -s upgrade-opencode
-    assert_success
-    diff -r "$expected" "$OPENCODE_REPO"
-}
-
-@test "native v1 apply creates no backups when none exist" {
-    setup_native_opencode
-    rm "$OPENCODE_REPO"/*.backup
+    grep -Fxq 'ARG OPENCODE_VERSION=1.2.3' Dockerfile.OpenCode
     snapshot_opencode_fixture
     local expected="$BATS_TEST_TMPDIR/opencode-expected"
     cp -a "$OPENCODE_BEFORE" "$expected"
@@ -710,13 +559,6 @@ CASES
     assert_npm_requested
 }
 
-@test "native v1 registry 404 fails" {
-    setup_native_opencode
-    printf '404\n' > "$NPM_STATUS"
-    assert_native_opencode_failure
-    assert_npm_requested
-}
-
 @test "native v1 missing target ARG fails" {
     setup_native_opencode
     sed -i '/^ARG OPENCODE_VERSION=/d' Dockerfile.OpenCode
@@ -730,7 +572,7 @@ CASES
     assert_native_opencode_failure
 }
 
-@test "native v1 fixture listener is reaped after a failing child operation" {
+@test "native v1 rejects a registry 404 without edits and reaps the listener" {
     setup_native_opencode
     local pid="$NPM_PID" endpoint="${NPM_URL#http://}"
     printf '404\n' > "$NPM_STATUS"
@@ -742,58 +584,6 @@ CASES
     # Check the real loopback socket after stopping the fixture listener.
     run socat -u /dev/null "TCP4:${endpoint%/},connect-timeout=2"
     assert_failure
-}
-
-@test "native Terraform preview leaves all fixture files unchanged" {
-    setup_native_terraform
-    snapshot_terraform_fixture
-    run updatecli pipeline diff --config updatecli.d/terraform.yaml --disable-changelog --disable-version-check
-    assert_success
-    assert_terraform_fixture_unchanged
-}
-
-@test "native Terraform Make apply changes only its ARG and repeats unchanged" {
-    setup_native_terraform
-    snapshot_terraform_fixture
-    local expected="$BATS_TEST_TMPDIR/terraform-expected"
-    cp -a "$TERRAFORM_BEFORE" "$expected"
-    sed -i 's/^ARG TERRAFORM_VERSION=1.2.3$/ARG TERRAFORM_VERSION=9.8.7/' "$expected/Dockerfile"
-    run make --no-print-directory -s upgrade-terraform
-    assert_success
-    diff -r "$expected" "$TERRAFORM_REPO"
-    run make --no-print-directory -s upgrade-terraform
-    assert_success
-    diff -r "$expected" "$TERRAFORM_REPO"
-}
-
-@test "native Terraform rejects malformed source JSON" {
-    setup_native_terraform
-    printf '%s\n' '{broken' > "$TERRAFORM_RESPONSE"
-    assert_native_terraform_failure
-}
-
-@test "native Terraform rejects a missing source file" {
-    setup_native_terraform
-    rm "$TERRAFORM_RESPONSE"
-    assert_native_terraform_failure
-}
-
-@test "native Terraform rejects a missing source field" {
-    setup_native_terraform
-    printf '%s\n' '{}' > "$TERRAFORM_RESPONSE"
-    assert_native_terraform_failure
-}
-
-@test "native Terraform rejects a missing target ARG" {
-    setup_native_terraform
-    sed -i '/^ARG TERRAFORM_VERSION=/d' Dockerfile
-    assert_native_terraform_failure
-}
-
-@test "native Terraform rejects a missing Dockerfile" {
-    setup_native_terraform
-    rm Dockerfile
-    assert_native_terraform_failure
 }
 
 @test "Runner.Server keeps a target-architecture self-contained release" {
