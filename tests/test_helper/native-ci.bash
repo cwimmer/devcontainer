@@ -52,8 +52,17 @@ family_fixture() {
 
 stage() { bash "$CI_SCRIPTS/registry.sh" stage "$ARCH" "$OUT"; }
 
+copy_release_inputs() {
+    local from=$1 to=$2 arch
+    cp "$from"/sha256:* "$from"/records-*.json "$to/" || return
+    for arch in amd64 arm64; do
+        mkdir "$to/$arch" || return
+        cp "$from/$arch/records-$arch.json" "$to/$arch/" || return
+    done
+}
+
 release_fixture() {
-    local arch
+    local arch seed="$BATS_FILE_TMPDIR/release-inputs"
     registry_fixture
     export GH_TOKEN=test HEAD_SHA=$GITHUB_SHA
     cat > "$REG/bin/gh" <<'SH'
@@ -67,11 +76,21 @@ else
 fi
 SH
     chmod +x "$REG/bin/gh"
-    for arch in amd64 arm64; do
-        family_fixture "$arch"
-        stage
-        cp "$OUT/records-$arch.json" "$REG/"
-    done
+    # All release cases start from the same verified two-architecture build.
+    # Copy only the staged bytes; every invocation owns its registry and logs.
+    if [[ -d $seed ]]; then
+        copy_release_inputs "$seed" "$REG" || return
+    else
+        for arch in amd64 arm64; do
+            family_fixture "$arch"
+            stage
+            cp "$OUT/records-$arch.json" "$REG/" || return
+        done
+        mkdir "$seed.tmp" || return
+        copy_release_inputs "$REG" "$seed.tmp" || return
+        mv "$seed.tmp" "$seed" || return
+    fi
+    [[ ! -s $REG/tags && ! -e $REG/first-head ]] || return 1
     : > "$REG/blob.reads"
 }
 
