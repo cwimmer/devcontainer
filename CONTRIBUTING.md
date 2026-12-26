@@ -91,7 +91,6 @@ bash tests/run-bats.sh tests/test-remote-update-support.bats
 bash tests/run-bats.sh tests/test-full-validation-support.bats
 bash tests/run-bats.sh tests/test-runner-server-support.bats
 bash tests/run-bats.sh tests/test-native-ci-support.bats
-bash tests/run-bats.sh tests/test-runner-server-support.bats
 bash tests/run-bats.sh tests/test-bats-support.bats tests/test-source-runner-support.bats
 ```
 
