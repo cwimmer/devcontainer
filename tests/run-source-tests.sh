@@ -7,6 +7,7 @@ repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 files=(
     "$repo/tests/test-bats-support.bats"
     "$repo/tests/test-opencode-support.bats"
+    "$repo/tests/test-updatecli-support.bats"
     "$repo/tests/test-devcontainer-support.bats"
     "$repo/tests/test-validation-hooks-support.bats"
     "$repo/tests/test-container-startup-support.bats"

@@ -1,7 +1,7 @@
 ---
 title: Operations
 type: operations
-updated: 2026-12-25
+updated: 2026-12-26
 confidence: high
 ---
 
@@ -22,6 +22,9 @@ check that serial and parallel `test_all` gate Docker work on source success
 and share the base checks between the variants.
 
 ## Upgrade pinned tools
+
+Run `bash tests/run-bats.sh tests/test-updatecli-support.bats` for offline
+upgrade checks, including aggregate order and retained edits on failure.
 
 The [contributor maintenance guide](../../CONTRIBUTING.md#tool-version-maintenance)
 owns version update and check-only commands. Upgrade targets remain pin-only:
@@ -95,7 +98,8 @@ can miss the repository-wide annotations in `REUSE.toml`.
 - `updatecli.d/yq.yaml` — yq stable-v4 selection and Dockerfile target
 - `updatecli.d/pre-commit.yaml` — PyPI pre-commit release and CLI pin
 - `updatecli.d/reuse.yaml` — PyPI REUSE release and CLI pin
-- `tests/test-opencode-support.bats` — pin-only routing and image command traces on success and failure
+- `tests/test-opencode-support.bats` — image command traces on success and failure
+- `tests/test-updatecli-support.bats` — direct and aggregate upgrade routing
 - `tests/test-full-validation-support.bats` — offline serial and parallel `test_all` checks
 - `tests/test_helper/image-docker.bash` — offline recorder for OpenCode and full-validation checks
 - `tests/test_helper/aggregate-updatecli.bash` — offline aggregate fixtures

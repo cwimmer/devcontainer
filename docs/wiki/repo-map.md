@@ -79,7 +79,8 @@ The image and version-management relationships are summarized in
 - `tests/test-remote-update-support.bats` — offline remote sequence and failure propagation
 - `tests/test-bats-support.bats` — BATS wiring, standalone setup and independent focused runner selection
 - `tests/test_helper/bats-tools.bash` — isolated BATS provisioning fixtures
-- `tests/test-opencode-support.bats` — Updatecli executable selection, updater checks and ordered image and verifier call traces
+- `tests/test-opencode-support.bats` — image recipes and ordered image and verifier call traces
+- `tests/test-updatecli-support.bats` — Updatecli executable selection, upgrade routes and native policies
 - `tests/test-full-validation-support.bats` — full Make dependency and failure checks in an isolated checkout
 - `tests/test-devcontainer-support.bats` — dedicated devcontainer configuration and lock suite
 - `tests/test_helper/devcontainer-contract.jq` — v2 configuration and lock contract

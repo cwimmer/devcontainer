@@ -37,7 +37,12 @@ real version APIs.
 Unmocked Docker/curl/wget calls are denied and logged; even swallowed failures
 fail the outer runner.
 
-The updater tests substitute local JSON for GitHub and PyPI responses.
+The Updatecli suite records all 22 Make routes and exercises native updates
+for 21 pins against local fixtures. Actions uses manifest discovery only.
+Tests compare entire fixture trees, including unrelated edits and backups.
+Pre-commit represents preview and repeat behavior. Go exercises refused
+transport, kubectl follows a local redirect and npm uses a loopback registry.
+The OpenCode image suite runs independently. Both run in `make test_source`.
 Before changing `HOME`, `native_updatecli_binary` resolves Updatecli through
 asdf using an explicit `ASDF_UPDATECLI_VERSION` or the installed image's
 generated defaults when available. Without asdf it uses `updatecli` on `PATH`.
@@ -191,13 +196,14 @@ summaries. Measure wall time separately from parallel step durations.
 - `scripts/bats-tools.sh` — standalone BATS setup and offline verification
 - `tests/test-bats-support.bats` — BATS wiring, standalone setup and independent focused runner selection
 - `tests/test_helper/bats-tools.bash` — isolated local Git, installed tool and nested BATS fixtures
-- `tests/test-opencode-support.bats` — native Updatecli, pin-only Make routing, ordered image and verifier traces
+- `tests/test-opencode-support.bats` — ordered image and verifier traces
+- `tests/test-updatecli-support.bats` — native Updatecli and Make routing
 - `tests/test-full-validation-support.bats` — offline serial and parallel Make graph, source gate, image identity, and failure propagation
 - `tests/test_helper/image-build.bash` — Docker fixture and UTF-8 JSONL argument-array comparison
 - `tests/test_helper/image-docker.bash` — strict Bash Docker recorder for OpenCode and full-validation scenarios
 - `tests/test_helper/github-latest-updatecli.bash` — GitHub and PyPI JSON fixtures and Updatecli argument recorder
 - `updatecli.d/pre-commit.yaml` — offline preview, apply, repeat and invalid PyPI release checks
-- `updatecli.d/reuse.yaml` — same offline PyPI checks for REUSE
+- `updatecli.d/reuse.yaml` — REUSE pin update and invalid PyPI release checks
 - `tests/test_helper/aggregate-updatecli.bash` — sequential aggregate fixtures and retained-edit assertions
 - `updatecli.d/yq.yaml` — manifest exercised with local release fixtures for v4 selection and pin-only updates
 - `tests/test-devcontainer-support.bats` — standalone configuration and lock scenarios
@@ -223,6 +229,9 @@ summaries. Measure wall time separately from parallel step durations.
 - `Dockerfile` — dependency pins and known amd64-only doctl archive
 
 ## Confidence / gaps
+
+Offline fixtures verify selection and edits. They cannot verify live release
+availability. Preview, retry and backup scenarios use representative cases.
 - Solid: source and mock suites and lint hooks have run successfully; per-change
   verification is recorded in the [roadmap](roadmap.md#entries).
 - Verified: [RM-009](roadmap.md#rm-009) records warm local source timings for two

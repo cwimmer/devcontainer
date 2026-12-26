@@ -1,7 +1,7 @@
 ---
 title: Architecture
 type: architecture
-updated: 2026-12-25
+updated: 2026-12-26
 confidence: high
 ---
 
@@ -113,7 +113,8 @@ build or release gates.
 - `scripts/ci/identity.sh` — local image identity and base ancestry
 - `scripts/ci/oci.sh` — descriptor and layer verification
 - `scripts/ci/oci.jq` — platform and provenance selection
-- `tests/test-opencode-support.bats` — updater and ordered image-build and v2 verifier checks
+- `tests/test-opencode-support.bats` — ordered image-build and v2 verifier checks
+- `tests/test-updatecli-support.bats` — upgrade routing and native manifest behavior
 - `tests/test-full-validation-support.bats` — offline source gate and shared Make image graph
 - `tests/test_helper/aggregate-updatecli.bash` — offline aggregate upgrade fixtures
 - `tests/test-devcontainer-support.bats` — devcontainer configuration, storage mount, and feature lock checks

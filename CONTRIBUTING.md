@@ -70,14 +70,20 @@ pre-commit run --all-files
 and mocked updater/Docker orchestration. It needs no Python test venv and
 never builds, pulls, or runs images. For full
 image validation, see [Image builds and full validation](#image-builds-and-full-validation).
-Source tests check which Updatecli manifest each Make target invokes.
+Source tests record each Make upgrade route, run native Updatecli against
+local release fixtures for all 21 pins and check GitHub Actions discovery.
 Built-base tests compare the installed `gh` package with `GH_VERSION` and
 check that `file` identifies text and ELF binaries.
 
 Run a focused source BATS suite if needed:
 
 ```sh
+# Image recipes and Docker command traces
 bash tests/run-bats.sh tests/test-opencode-support.bats
+# Upgrade routes, selection policies and failure handling
+bash tests/run-bats.sh tests/test-updatecli-support.bats
+# Equivalent to the former combined OpenCode suite
+bash tests/run-bats.sh tests/test-opencode-support.bats tests/test-updatecli-support.bats
 bash tests/run-bats.sh tests/test-devcontainer-support.bats
 bash tests/run-bats.sh tests/test-validation-hooks-support.bats
 bash tests/run-bats.sh tests/test-container-startup-support.bats
