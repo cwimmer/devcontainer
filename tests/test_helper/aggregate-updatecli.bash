@@ -22,6 +22,7 @@ opencode
 opencode2
 pre-commit
 reuse
+github-actions
 TOOLS
 }
 

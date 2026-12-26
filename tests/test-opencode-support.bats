@@ -486,6 +486,18 @@ ARGS
     done < <(final_individual_cases)
 }
 
+@test "GitHub Actions discovery targets workflows and the native composite" {
+    local cli
+    cli=$(native_updatecli_binary)
+    cd "$REPO_ROOT"
+    run "$cli" manifest show --config updatecli.d/github-actions.yaml --disable-version-check
+    assert_success
+    assert_output --partial 'file: .github/workflows/image-build.yaml'
+    assert_output --partial 'file: .github/workflows/reuse.yaml'
+    assert_output --partial 'file: .github/actions/native-image/action.yml'
+    refute_output --partial 'file: .github/dependabot.yml'
+}
+
 @test "aggregate Make upgrade runs all individual routes sequentially including under parallel Make" {
     local jobs backups
     for jobs in 1 8; do
@@ -504,7 +516,7 @@ ARGS
 
 @test "aggregate Make upgrade stops on first middle or final failure retaining earlier edits" {
     local failed_tool backups
-    for failed_tool in terraform gh opencode2 pre-commit reuse; do
+    for failed_tool in terraform gh opencode2 pre-commit reuse github-actions; do
         for backups in present absent; do
             echo "# aggregate failure: tool=$failed_tool backups=$backups" >&3
             setup_aggregate_upgrade "$backups"

@@ -98,7 +98,8 @@ UPGRADE_TARGETS := \
 	upgrade-doctl upgrade-gh upgrade-bats upgrade-helm \
 	upgrade-kind upgrade-kubectx upgrade-updatecli upgrade-yq \
 	upgrade-runner-server upgrade-asdf upgrade-nodejs \
-	upgrade-opencode upgrade-opencode2 upgrade-pre-commit upgrade-reuse
+	upgrade-opencode upgrade-opencode2 upgrade-pre-commit upgrade-reuse \
+	upgrade-github-actions
 
 .PHONY: upgrade
 upgrade:
@@ -284,5 +285,12 @@ upgrade-pre-commit:
 upgrade-reuse:
 	@echo "Updating REUSE version in Dockerfile..."
 	updatecli pipeline apply --config updatecli.d/reuse.yaml \
+		--commit=false --push=false \
+		--disable-changelog --disable-version-check
+
+.PHONY: upgrade-github-actions
+upgrade-github-actions:
+	@echo "Updating GitHub Actions..."
+	updatecli pipeline apply --config updatecli.d/github-actions.yaml \
 		--commit=false --push=false \
 		--disable-changelog --disable-version-check
