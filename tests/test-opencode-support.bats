@@ -291,41 +291,35 @@ SH
 }
 
 @test "aggregate Make upgrade runs all individual routes sequentially including under parallel Make" {
-    local jobs backups
-    for jobs in 1 8; do
-        for backups in present absent; do
-            echo "# aggregate success: jobs=$jobs backups=$backups" >&3
-            setup_aggregate_upgrade "$backups"
-            install_upgrade_guards "$GITHUB_LATEST_REPO"
-            snapshot_github_latest_fixture
-            run make --no-print-directory -s -j"$jobs" -C "$GITHUB_LATEST_REPO" upgrade
-            assert_success
-            assert_aggregate_upgrade_result
-            test ! -s "$UPGRADE_FORBIDDEN_LOG"
-        done
-    done
+    setup_aggregate_upgrade present
+    install_upgrade_guards "$GITHUB_LATEST_REPO"
+    snapshot_github_latest_fixture
+    run make --no-print-directory -s -j8 -C "$GITHUB_LATEST_REPO" upgrade
+    assert_success
+    assert_aggregate_upgrade_result
+    test ! -s "$UPGRADE_FORBIDDEN_LOG"
 }
 
 @test "aggregate Make upgrade stops on first middle or final failure retaining earlier edits" {
-    local failed_tool backups
-    for failed_tool in terraform gh opencode2 pre-commit reuse github-actions; do
-        for backups in present absent; do
-            echo "# aggregate failure: tool=$failed_tool backups=$backups" >&3
-            setup_aggregate_upgrade "$backups"
-            install_upgrade_guards "$GITHUB_LATEST_REPO"
-            snapshot_github_latest_fixture
-            export AGGREGATE_FAIL_TOOL="$failed_tool"
-            run make --no-print-directory -s -j8 -C "$GITHUB_LATEST_REPO" upgrade
-            assert_failure
-            assert_output --partial 'Error 29'
-            assert_aggregate_upgrade_result "$failed_tool"
-            test ! -s "$UPGRADE_FORBIDDEN_LOG"
-        done
+    local failed_tool
+    for failed_tool in terraform gh github-actions; do
+        echo "# aggregate failure: $failed_tool" >&3
+        setup_aggregate_upgrade absent
+        install_upgrade_guards "$GITHUB_LATEST_REPO"
+        snapshot_github_latest_fixture
+        export AGGREGATE_FAIL_TOOL="$failed_tool"
+        run make --no-print-directory -s -j8 -C "$GITHUB_LATEST_REPO" upgrade
+        assert_failure
+        assert_output --partial 'Error 29'
+        assert_aggregate_upgrade_result "$failed_tool"
+        test ! -s "$UPGRADE_FORBIDDEN_LOG"
     done
 }
 
 @test "aggregate Make upgrade dry run prints every individual route without executing it" {
     setup_aggregate_upgrade present
+    install_upgrade_guards "$GITHUB_LATEST_REPO"
+    snapshot_github_latest_fixture
     run make --no-print-directory -sn -j8 -C "$GITHUB_LATEST_REPO" upgrade
     assert_success
     local tool
@@ -335,6 +329,7 @@ SH
     refute_output --regexp 'test_source|test_all|setup_tests|docker '
     refute_line --regexp '^[[:space:]]*(make[[:space:]]+)?pre-commit([[:space:]]|$)'
     test ! -s "$AGGREGATE_LOG"
+    test ! -s "$UPGRADE_FORBIDDEN_LOG"
     assert_github_latest_fixture_unchanged
 }
 

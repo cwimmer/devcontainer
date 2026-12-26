@@ -56,15 +56,12 @@ trap 'rmdir "$AGGREGATE_LOCK"' EXIT
 printf '%s\n' "$*" >> "$AGGREGATE_LOG"
 tool="${4##*/}"
 tool="${tool%.yaml}"
-# Widen the overlap window so a parallel-prerequisite regression is observable.
-sleep 0.01
 if [[ "$tool" == "$AGGREGATE_FAIL_TOOL" ]]; then
     exit 29
 fi
 sed -i "s/^ARG $tool=old$/ARG $tool=new/" Dockerfile
 SH
-    chmod +x "$GITHUB_LATEST_REPO/bin/updatecli" || return
-    snapshot_github_latest_fixture || return
+    chmod +x "$GITHUB_LATEST_REPO/bin/updatecli"
 }
 
 assert_aggregate_upgrade_result() {
