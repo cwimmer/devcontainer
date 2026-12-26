@@ -19,8 +19,9 @@ cache through `make setup_tests`. It sets up the host-only YAML parser before
 installing the Git hooks and their environments. Run `bash scripts/ci/workflow-parser.sh
 check` for an offline check and replace `check` with `setup` to repair it.
 
-`make test_source` verifies the BATS cache and runs twelve explicit source BATS
-suites without using a Python test venv. The dedicated devcontainer suite checks the config,
+`make test_source` verifies the BATS cache and runs the source suites listed in
+[`tests/run-source-tests.sh`](../../tests/run-source-tests.sh) without using a
+Python test venv. The dedicated devcontainer suite checks the config,
 including the OpenCode v2 storage mount, and the feature lock with jq. Other
 checks cover Runner.Server package identity with x64 and arm64 fixtures and
 its Go probe with local HTTP and child-process fixtures,
@@ -189,8 +190,7 @@ summaries. Measure wall time separately from parallel step durations.
 - `scripts/bats-tools.sh` — standalone BATS setup and offline verification
 - `tests/test-bats-support.bats` — BATS wiring, standalone setup and independent focused runner selection
 - `tests/test_helper/bats-tools.bash` — isolated local Git, installed tool and nested BATS fixtures
-- `tests/test-gh-support.bats` — gh installation, documentation and Make availability contracts
-- `tests/test-file-support.bats` — README contract only
+- `tests/test-gh-support.bats` — pinned gh installation
 - `tests/test-opencode-support.bats` — native Updatecli, pin-only Make routing, ordered image and verifier traces
 - `tests/test-full-validation-support.bats` — offline serial and parallel Make graph, source gate, image identity, and failure propagation
 - `tests/test_helper/image-build.bash` — Docker fixture and UTF-8 JSONL argument-array comparison

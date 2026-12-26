@@ -70,6 +70,9 @@ pre-commit run --all-files
 and mocked updater/Docker orchestration. It needs no Python test venv and
 never builds, pulls, or runs images. For full
 image validation, see [Image builds and full validation](#image-builds-and-full-validation).
+Source tests check which Updatecli manifest each Make target invokes.
+Built-base tests exercise installed tools, including `file` identification
+of text and ELF binaries.
 
 Run a focused source BATS suite if needed:
 
