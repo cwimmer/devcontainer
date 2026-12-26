@@ -6,13 +6,3 @@ autodiscovery:
     github/action:
       rootdir: .github
       digest: false
-      versionfilter:
-        kind: regex/semver
-        pattern: '*'
-        regex: '^(v[0-9]+(\.[0-9]+\.[0-9]+)?)$'
-      # Paths are relative to the checkout, even when rootdir is set.
-      only:
-        - path: .github/workflows/*.yaml
-        - path: .github/workflows/*.yml
-        - path: .github/actions/*/action.yaml
-        - path: .github/actions/*/action.yml
