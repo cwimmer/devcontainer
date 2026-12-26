@@ -60,10 +60,10 @@ setup_native_pypi() {
 # before Updatecli can issue its own HTTP requests, bypassing shell guards.
 localize_manifest() {
     local manifest=$1 upstream=$2 fixture=$3
-    awk -v upstream="$upstream" -v fixture="$fixture" '
+    awk -v upstream="$upstream" -v fixture="$fixture" -v key="${4:-file}:" '
         /^[[:space:]]*#/ { print; next }
         /https?:\/\// {
-            if (($1 != "file:" && $1 != "url:") || $2 != upstream || ++seen != 1) exit 1
+            if ($1 != key || $2 != upstream || ++seen != 1) exit 1
             $0 = substr($0, 1, index($0, upstream) - 1) fixture
         }
         { print }

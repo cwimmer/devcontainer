@@ -67,7 +67,7 @@ setup_native_opencode() {
     mkdir -p "$HOME" "$OPENCODE_REPO/updatecli.d"
     export OPENCODE_MANIFEST="$OPENCODE_REPO/updatecli.d/opencode.yaml"
     start_npm_fixture || return
-    localize_manifest "$OPENCODE_MANIFEST" https://registry.npmjs.org/ "$NPM_URL" || return
+    localize_manifest "$OPENCODE_MANIFEST" https://registry.npmjs.org/ "$NPM_URL" url || return
     grep -Fxq '      name: opencode-ai' "$OPENCODE_MANIFEST" || return
     sed -i 's/^ARG OPENCODE_VERSION=.*/ARG OPENCODE_VERSION=1.2.3/' "$OPENCODE_REPO/Dockerfile.OpenCode"
     printf '\n# unrelated dirty edit\nARG OPENCODE_VERSION_EXTRA=keep-me\n' >> "$OPENCODE_REPO/Dockerfile.OpenCode"
