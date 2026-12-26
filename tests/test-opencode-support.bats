@@ -87,14 +87,11 @@ load_bats_helpers
     assert_failure
     assert_output --partial 'image traces differ'
 
-    image_call buildx build --tag 'repo:latest' --platform linux/amd64 . > "$expected"
-    for record in '["buildx","build","--tag"]' \
-        '["buildx","build","--tag","repo:latest","--platform"]'; do
-        printf '%s\n' "$record" > "$IMAGE_LOG"
-        run assert_image_trace "$expected"
-        assert_failure
-        assert_output --partial 'image traces differ'
-    done
+    cp -- "$expected" "$IMAGE_LOG"
+    image_call run 'repo:latest' gh --version >> "$expected"
+    run assert_image_trace "$expected"
+    assert_failure
+    assert_output --partial 'image traces differ'
 }
 
 @test "image Docker recorder rejects incomplete inspect calls" {
@@ -204,10 +201,19 @@ load_bats_helpers
 @test "image traces cover all six Make targets" {
     setup_image_build
     local expected="$BATS_TEST_TMPDIR/expected.jsonl" arch platform target
+    local -a targets
     for arch in x86_64 arm64 aarch64; do
         platform=linux/arm64
-        [[ "$arch" != x86_64 ]] || platform=linux/amd64
-        for target in test test_native test_opencode test_native_opencode test_opencode2 test_native_opencode2; do
+        targets=(test test_opencode test_opencode2 test_native_opencode2)
+        if [[ $arch == x86_64 ]]; then
+            platform=linux/amd64
+            # These two recipes leave platform selection to Docker.
+            targets+=(test_native test_native_opencode)
+        elif [[ $arch == aarch64 ]]; then
+            # Exercise the shared arm64 alias once.
+            targets=(test_native_opencode2)
+        fi
+        for target in "${targets[@]}"; do
             echo "# image target: $target, HOST_ARCH=$arch" >&3
             run run_image_make "HOST_ARCH=$arch" "$target"
             assert_success
