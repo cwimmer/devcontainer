@@ -1,7 +1,7 @@
 ---
 title: Testing
 type: testing
-updated: 2026-12-26
+updated: 2026-12-27
 confidence: high
 ---
 
@@ -156,6 +156,24 @@ fixtures copy the same staged bytes into separate registries. Both queue
 orders exercise interrupted writes, stale attempts and recovery. Hosted runner timings, queue
 behavior and GHCR publication still require independent hosted evidence.
 
+## Source suite acceptance
+
+**Owner measurements, reported 2026-12-27.** Five consecutive
+`make test_source` runs in the owner’s normal development environment took
+53.630, 53.177, 54.330, 54.369 and 54.371 seconds, in order. The median was
+**54.330 seconds**. All five runs finished under 60 seconds. The owner
+accepted Phase 3 and [retained the single source gate](roadmap.md#source-suite-rationalization).
+
+**Agent verification, 2026-12-26.** The separate Phase 3 runs at `cd98fde`
+had medians of 136.164 seconds in the mounted workspace and 75.654 seconds
+in the isolated worktree. All 160 cases passed in the mounted series.
+After a documentation correction, all four pre-commit checks passed on
+local `main` at `d408c75`, including the full source suite.
+
+During one earlier focused timing profile under high load, Runner.Server
+fixtures missed startup and shutdown deadlines. The persistent-retry check
+passed. Subsequent checks passed with unchanged time limits.
+
 ## Native CI verification — 2026-12-20
 
 At `673bb51`, a fresh local ARM64 container from `localhost/rm-005-base:verify`
@@ -182,6 +200,8 @@ and readback summaries and the release preflight, promotion and verification
 summaries. Measure wall time separately from parallel step durations.
 
 ## Source map
+- `docs/wiki/roadmap.md` — source suite closeout and single-gate decision
+- Owner’s 2026-12-27 acceptance report and agent’s 2026-12-26 Phase 3 logs — separate local measurements
 - `CONTRIBUTING.md` — setup, commands, dependency and evidence boundaries
 - `Makefile` — post-start setup, hook installation, source/full and native/multi-platform image targets
 - `.pre-commit-config.yaml` — lint and filename-filtered source hook
@@ -239,6 +259,10 @@ summaries. Measure wall time separately from parallel step durations.
 - `Dockerfile` — dependency pins and known amd64-only doctl archive
 
 ## Confidence / gaps
+
+The owner’s measurements establish acceptance in their development
+environment. The difference from the agent’s timings remains unexplained.
+Neither series measures hosted CI performance.
 
 Offline fixtures verify selection and edits. They cannot verify live release
 availability. Preview, retry and backup scenarios use representative cases.

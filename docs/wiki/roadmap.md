@@ -1,7 +1,7 @@
 ---
 title: Roadmap
 type: operations
-updated: 2026-12-25
+updated: 2026-12-27
 confidence: high
 ---
 
@@ -50,6 +50,23 @@ their replacements work or their purpose disappears. Do not add Python glue.
 The [test review](../superpowers/specs/2026-12-18-bats-first-design.md) is a
 baseline inventory, not a second backlog. The entries below record how the
 owner's 2026-12-18 decisions were implemented or superseded.
+
+## Source suite rationalization
+
+**Complete (2026-12-27).** The owner accepted Phase 3 and chose to retain
+`make test_source` as the single source gate. The owner’s
+[five local runs](testing.md#source-suite-acceptance) had a median of
+54.330 seconds, meeting the 60-second objective. Under the
+[approved design](../superpowers/specs/2026-12-26-source-suite-rationalization-design.md),
+this resolves the Phase 4 decision. No Phase 4 implementation is needed.
+
+On local `main`, Phase 1 (`cba2dbd`) retired obsolete checks. Phase 2
+(`5aea946`) consolidated [Updatecli scenarios](../../tests/test-updatecli-support.bats).
+Phase 3 (`d408c75`) reduced repeated fixture setup and workflow parsing in
+[native CI tests](../../tests/test-native-ci-support.bats) and separated
+[Runner.Server retry checks](../../tests/test_helper/runner-server-probe_test.go)
+from the final request’s timing. The [source runner](../../tests/run-source-tests.sh)
+still selects all 11 suites.
 
 ## Entries
 
@@ -915,6 +932,9 @@ release. Preserve the existing source and native-image validation gates.
 ## Source map
 
 - `AGENTS.md` — testing policy
+- `docs/superpowers/specs/2026-12-26-source-suite-rationalization-design.md` — performance objective and Phase 4 decision criteria
+- `docs/wiki/testing.md` — owner acceptance measurements and separate agent verification
+- `tests/test-updatecli-support.bats` — consolidated upgrade and transport checks
 - `docs/superpowers/specs/2026-12-18-bats-first-design.md` — scope and test decisions
 - `docs/superpowers/specs/2026-12-21-docs-only-source-hook-design.md` — later deletion-only behavior
 - `docs/superpowers/specs/2026-12-23-rm-018-ruff-removal-design.md` — inventory and acceptance boundaries
@@ -996,6 +1016,9 @@ release. Preserve the existing source and native-image validation gates.
 - `tests/test_helper/native-workflow.jq` — current workflow policy assertions
 
 ## Confidence / gaps
+
+- The owner supplied the acceptance timings and single-gate decision on
+  2026-12-27. The agent’s separate runs did not reproduce that median.
 
 - Solid: the owner selected this direction on 2026-12-18.
 - Owner decisions: RM-012 and RM-013 closed as superseded on 2026-12-22, without delivery claims.
