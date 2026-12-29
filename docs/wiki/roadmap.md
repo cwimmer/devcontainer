@@ -1,11 +1,14 @@
 ---
 title: Roadmap
 type: operations
-updated: 2026-12-27
+updated: 2026-12-28
 confidence: high
 ---
 
 # Roadmap
+
+Jump to the [six release projects](#versioned-devcontainer-releases)
+or the [full project list](#entries).
 
 ## BATS-first refactoring program
 
@@ -67,6 +70,60 @@ Phase 3 (`d408c75`) reduced repeated fixture setup and workflow parsing in
 [Runner.Server retry checks](../../tests/test_helper/runner-server-probe_test.go)
 from the final request’s timing. The [source runner](../../tests/run-source-tests.sh)
 still selects all 11 suites.
+
+## Versioned devcontainer releases
+
+On 2026-12-28 the owner requested six separate projects. The first five
+establish the release process on Ubuntu 24.04 (U24). The sixth uses it to
+ship Ubuntu 26.04 (U26). Start this program with [RM-021](#rm-021).
+[RM-020](#rm-020) remains a separate planned project. Coordinate its file
+checks with Phase 1 without making either project responsible for both.
+
+| Phase | Roadmap | Brief for the prompt author | Evidence to collect |
+| --- | --- | --- | --- |
+| 1 | [RM-021](#rm-021) | [Commit standards and enforcement](briefs/rm-021-commit-standards.md) | Matching local and CI decisions |
+| 2 | [RM-022](#rm-022) | [Automated semantic versioning](briefs/rm-022-version-calculation.md) | Correct version previews without tag writes |
+| 3 | [RM-023](#rm-023) | [Container repository restructuring](briefs/rm-023-image-repositories.md) | Verified U24 packages and existing pull paths |
+| 4 | [RM-024](#rm-024) | [Continuous release automation](briefs/rm-024-continuous-releases.md) | One recoverable release per successful push |
+| 5 | [RM-025](#rm-025) | [Emergency maintenance releases](briefs/rm-025-emergency-maintenance.md) | Isolated patch rehearsal for an older major |
+| 6 | [RM-026](#rm-026) | [Ubuntu 26.04 migration](briefs/rm-026-ubuntu-26-04.md) | U26 on v2 and U24 still available on v1 |
+
+### Release decisions to preserve
+
+- The owner develops directly on `main`. A push can contain many commits.
+  Validate each one and take the highest `Release-Bump` once for that push.
+  All commits must say `patch`, `minor` or `major`. There is no implicit patch.
+- One Git repository publishes three image repositories. The base and both
+  OpenCode editions share one version. Each child uses the verified base
+  from that release for its architecture. An OpenCode generation identifies
+  an edition and is independent of the image version.
+- Only `main` advances `latest`. A full version stays fixed. Moving aliases
+  let consumers choose an update range. An Ubuntu upgrade is a major change.
+- Maintenance is exceptional. The owner decides when an old release needs
+  an urgent patch. A qualifying push then runs the automated process.
+
+### Working agreement
+
+Use the [BATS program](#bats-first-refactoring-program) approach. Each
+project must leave the checkout usable before its successor starts.
+
+1. **Write one prompt.** Check the entry, predecessor evidence, brief and
+   current files. Pass on the owner's decisions, examples, exclusions and
+   acceptance checks. Identify choices still open to the designer. Keep
+   later projects out of the implementation scope.
+2. **Review before implementation.** Obtain owner approval of the reviewed
+   design, then of the reviewed plan. The briefs do not authorize pushes,
+   publication, branch creation or edits in downstream repositories.
+3. **Test the behavior.** Follow the [repository instructions](../../AGENTS.md).
+   Demonstrate the failure first, use BATS, avoid repository-authored
+   Python and run the focused checks and `make test_source`. Register any
+   new source suite in the [runner](../../tests/run-source-tests.sh) and
+   its [selection tests](../../tests/test-source-runner-support.bats).
+4. **Verify delivery.** Record the integrated commit, checks and gaps.
+   Distinguish local results, hosted CI and independent registry checks.
+   Update the affected guides and wiki pages. Mark a project delivered
+   only with evidence for its finish criteria. Identify the next project
+   without starting it.
 
 ## Entries
 
@@ -929,7 +986,154 @@ asdf-default Bats checks that are not in the [base runtime suite](../../tests/ru
 inherited skips, alongside image tests; a failed check fails CI and prevents
 release. Preserve the existing source and native-image validation gates.
 
+### RM-021
+
+**Title:** Commit standards and enforcement
+
+**Kind:** feature
+
+**Status:** planned
+
+**Intent:** TODO: Require exactly one explicit `Release-Bump` trailer on every
+new commit, including patches. Teach coding agents the rule and share one
+validator between the local `commit-msg` hook and CI.
+
+**Basis:** Owner request on 2026-12-28 to plan six separate projects in the
+[versioned release program](#versioned-devcontainer-releases). See the
+[Phase 1 brief](briefs/rm-021-commit-standards.md).
+
+**Sequence:** Start here for this program. Coordinate with [RM-020](#rm-020) on
+the CI job and tests. Running file checks alone cannot validate commit messages.
+
+**Finish:** After a documented starting point, valid commits pass and a missing,
+duplicate, invalid or contradictory declaration fails locally and blocks
+publication in CI. Old history stays intact.
+
+### RM-022
+
+**Title:** Automated semantic versioning
+
+**Kind:** feature
+
+**Status:** planned
+
+**Intent:** TODO: Calculate one proposed version for the three images from every
+successful push to `main`. Use the highest declared impact in the push and Git
+release tags as history.
+
+**Basis:** Owner request on 2026-12-28 to plan six separate projects in the
+[versioned release program](#versioned-devcontainer-releases). See the
+[Phase 2 brief](briefs/rm-022-version-calculation.md).
+
+**Sequence:** After [RM-021](#rm-021). Run in preview mode on Ubuntu 24.04. Keep
+current publication unchanged.
+
+**Finish:** Show the initial `v1.0.0` proposal, numeric increments, overlapping
+pushes, failures and repeat attempts with reproducible tests and a CI preview.
+Create no release tags in this phase.
+
+### RM-023
+
+**Title:** Container repository restructuring
+
+**Kind:** feature
+
+**Status:** planned
+
+**Intent:** TODO: Publish Base, OpenCode v1 and OpenCode v2 as three GHCR
+packages from this Git repository. Keep their shared base and support both Linux
+architectures.
+
+**Basis:** Owner request on 2026-12-28 to plan six separate projects in the
+[versioned release program](#versioned-devcontainer-releases). See the
+[Phase 3 brief](briefs/rm-023-image-repositories.md).
+
+**Sequence:** After [RM-022](#rm-022). Retain the existing U24 pull references
+during migration. Leave versioned publication to [RM-024](#rm-024).
+
+**Finish:** Read all three U24 packages back from GHCR. Verify AMD64 and ARM64,
+the expected parent for each child, normal consumer access and equivalent legacy
+references.
+
+### RM-024
+
+**Title:** Continuous release automation
+
+**Kind:** feature
+
+**Status:** planned
+
+**Intent:** TODO: Release all three packages together for every validated push
+to `main`. Start at `v1.0.0` on U24. Publish the matching Git tag, write-once
+full image tags and moving aliases.
+
+**Basis:** Owner request on 2026-12-28 to plan six separate projects in the
+[versioned release program](#versioned-devcontainer-releases). See the
+[Phase 4 brief](briefs/rm-024-continuous-releases.md).
+
+**Sequence:** After [RM-023](#rm-023). Use the version rules from
+[RM-022](#rm-022). Replace the current behavior that skips a push when `main`
+advances.
+
+**Finish:** Verify the Git tag and all three multi-platform images against the
+same push. Demonstrate correct ordering, alias updates, collision rejection and
+recovery from partial writes without issuing an extra version.
+
+### RM-025
+
+**Title:** Emergency maintenance releases
+
+**Kind:** feature
+
+**Status:** planned
+
+**Intent:** TODO: Allow an urgent fix to ship on a previous major at the owner's
+discretion. Use the same workflow, restrict maintenance pushes to patches and
+keep current releases untouched.
+
+**Basis:** Owner request on 2026-12-28 to plan six separate projects in the
+[versioned release program](#versioned-devcontainer-releases). See the
+[Phase 5 brief](briefs/rm-025-emergency-maintenance.md).
+
+**Sequence:** After [RM-024](#rm-024), before the U26 upgrade. No routine
+backports, recurring builds or promised support period.
+
+**Finish:** An isolated rehearsal advances only the intended older series for
+all three images. Prove that current tags and `latest` stay unchanged. A real
+emergency and a permanent branch are unnecessary.
+
+### RM-026
+
+**Title:** Ubuntu 26.04 migration
+
+**Kind:** feature
+
+**Status:** planned
+
+**Intent:** TODO: Move the base and both derived images to Ubuntu 26.04. Give
+U24 consumers an explicit v1 selection before the normal release process
+publishes `v2.0.0`.
+
+**Basis:** Owner request on 2026-12-28 to plan six separate projects in the
+[versioned release program](#versioned-devcontainer-releases). See the
+[Phase 6 brief](briefs/rm-026-ubuntu-26-04.md).
+
+**Sequence:** After [RM-025](#rm-025). Keep the three package names and
+distinguish the Ubuntu transition from the two OpenCode editions.
+
+**Finish:** Verify the published v2 family on both architectures, a working U26
+consumer and a working U24 consumer on v1. Record the last v1 release, old
+reference behavior and the recovery procedure.
+
 ## Source map
+
+- `docs/wiki/briefs/rm-021-commit-standards.md` — RM-021 scope and verification
+- `docs/wiki/briefs/rm-022-version-calculation.md` — RM-022 scope and verification
+- `docs/wiki/briefs/rm-023-image-repositories.md` — RM-023 scope and verification
+- `docs/wiki/briefs/rm-024-continuous-releases.md` — RM-024 scope and verification
+- `docs/wiki/briefs/rm-025-emergency-maintenance.md` — RM-025 scope and verification
+- `docs/wiki/briefs/rm-026-ubuntu-26-04.md` — RM-026 scope and verification
+- Owner decisions in the 2026-12-28 design discussion — release policy, project sequence and request for six briefs
 
 - `AGENTS.md` — testing policy
 - `docs/superpowers/specs/2026-12-26-source-suite-rationalization-design.md` — performance objective and Phase 4 decision criteria
@@ -1016,6 +1220,12 @@ release. Preserve the existing source and native-image validation gates.
 - `tests/test_helper/native-workflow.jq` — current workflow policy assertions
 
 ## Confidence / gaps
+
+- Solid: the owner selected the six release projects on 2026-12-28.
+  RM-021 through RM-026 record planned outcomes. Their briefs describe
+  the repository at intake and identify what needs verification at handoff.
+- Uncertain / to verify: the enforcement boundary, release recovery details
+  and consumer migration evidence remain work for the relevant phases.
 
 - The owner supplied the acceptance timings and single-gate decision on
   2026-12-27. The agent’s separate runs did not reproduce that median.

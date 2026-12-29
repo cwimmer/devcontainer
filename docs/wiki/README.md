@@ -14,4 +14,17 @@ code; each page's **Source map** links back to it.
 - [open-questions](open-questions.md) — verification boundaries, source drift, and unresolved status
 - [roadmap](roadmap.md) — planned changes and owner decisions
 
-_Updated: 2026-12-20_
+## Versioned devcontainer releases
+
+Use the [program sequence and working agreement](roadmap.md#versioned-devcontainer-releases)
+to select one project. The briefs give prompt authors the decisions, scope
+and evidence for each phase.
+
+1. [RM-021 — Commit standards and enforcement](briefs/rm-021-commit-standards.md)
+2. [RM-022 — Automated semantic versioning](briefs/rm-022-version-calculation.md)
+3. [RM-023 — Container repository restructuring](briefs/rm-023-image-repositories.md)
+4. [RM-024 — Continuous release automation](briefs/rm-024-continuous-releases.md)
+5. [RM-025 — Emergency maintenance releases](briefs/rm-025-emergency-maintenance.md)
+6. [RM-026 — Ubuntu 26.04 migration](briefs/rm-026-ubuntu-26-04.md)
+
+_Updated: 2026-12-28_
