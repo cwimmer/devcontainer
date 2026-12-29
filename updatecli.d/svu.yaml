@@ -1,0 +1,21 @@
+---
+name: Upgrade svu
+
+sources:
+  version:
+    kind: json
+    spec:
+      file: https://api.github.com/repos/caarlos0/svu/releases/latest
+      key: tag_name
+      engine: dasel/v3
+    transformers:
+      - trimprefix: v
+
+targets:
+  svu:
+    kind: file
+    sourceid: version
+    spec:
+      file: Dockerfile
+      matchpattern: '(?m)^ARG SVU_VERSION=.*$'
+      replacepattern: 'ARG SVU_VERSION={{ source "version" }}'

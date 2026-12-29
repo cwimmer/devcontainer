@@ -14,8 +14,8 @@ apt and pins pre-commit and REUSE through pipx. Startup, runtime tests and
 host CI read the same pre-commit ARG through `scripts/pre-commit-version.sh`.
 The recipe also installs standalone tools and writes the pinned asdf tool versions to
 `/usr/local/share/asdf-tool-versions`.
-Updatecli and mikefarah/yq v4 are asdf-managed. Both OpenCode variants inherit
-yq from the base. Runner.Server uses a self-contained,
+Both OpenCode variants inherit the asdf-managed tools from the base,
+including svu, Updatecli and mikefarah/yq v4. Runner.Server uses a self-contained,
 architecture-specific upstream release; the recipe adds `Runner.Server`
 and `Runner.Client` symlinks to `/usr/local/bin` and does not start the server.
 
@@ -37,7 +37,7 @@ the workflow parser separately and installs Git hooks.
 ## Version flow
 
 Version pins live in Dockerfile `ARG` values. `make upgrade` iterates the explicit
-list of 21 individual targets sequentially, including under parallel Make,
+list of individual targets sequentially, including under parallel Make,
 and stops at the first failure without rolling back earlier edits. Each individual
 target invokes its manifest under `updatecli.d/`, as listed in the
 [contributor guide](../../CONTRIBUTING.md#tool-version-maintenance); aggregate

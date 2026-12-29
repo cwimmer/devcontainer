@@ -61,6 +61,18 @@ load_bats_helpers
     cz version
 }
 
+@test "svu reports its Dockerfile pin through generated asdf defaults" {
+    local expected
+    expected="$(sed -n 's/^ARG SVU_VERSION=//p' /repo/Dockerfile)"
+    test -n "$expected"
+    grep -Fx "svu $expected" /usr/local/share/asdf-tool-versions
+    ln -s /usr/local/share/asdf-tool-versions "$BATS_TEST_TMPDIR/.tool-versions"
+    cd "$BATS_TEST_TMPDIR"
+    run env -u ASDF_SVU_VERSION ASDF_DATA_DIR=/root/.asdf svu --version
+    assert_success
+    assert_equal "$(awk '$1 == "GitVersion:" {print $2}' <<< "$output")" "$expected"
+}
+
 @test "Updatecli reports its Dockerfile pin through generated asdf defaults" {
     local expected temp actual command_status
     expected="$(sed -n 's/^ARG UPDATECLI_VERSION=//p' /repo/Dockerfile)"

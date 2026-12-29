@@ -193,7 +193,7 @@ and mocked updater/Docker orchestration. It needs no Python test venv and
 never builds, pulls, or runs images. For full
 image validation, see [Image builds and full validation](#image-builds-and-full-validation).
 Source tests record each Make upgrade route, run native Updatecli against
-local release fixtures for all 21 pins and check GitHub Actions discovery.
+local release fixtures for all 22 pins and check GitHub Actions discovery.
 Built-base tests compare the installed `gh` package with `GH_VERSION` and
 check that `file` identifies text and ELF binaries.
 
@@ -363,6 +363,7 @@ make upgrade-terraform        # Terraform only, directly through Updatecli
 make upgrade-tflint           # tflint only, directly through Updatecli
 make upgrade-opencode         # OpenCode v1 only, directly through Updatecli
 make upgrade-opencode2        # OpenCode v2 only, directly through Updatecli
+make upgrade-svu              # Semantic Version Utility only, directly through Updatecli
 make upgrade-updatecli        # Updatecli pin only, directly through Updatecli
 make upgrade-yq               # mikefarah/yq v4 only, directly through Updatecli
 make upgrade-runner-server    # Runner.Server only, directly through Updatecli
@@ -374,7 +375,7 @@ make upgrade-pre-commit       # pre-commit CLI only
 make upgrade-reuse            # REUSE CLI only
 ```
 
-`make upgrade` iterates the 21 individual targets in the explicit
+`make upgrade` iterates the individual targets in the explicit
 `UPGRADE_TARGETS` list in `Makefile`, sequentially even under `make -j`.
 It stops with an error on the first failed target; later targets are not attempted,
 and earlier successful pin edits remain without rollback. Each target uses its
@@ -438,8 +439,8 @@ updatecli pipeline diff --config updatecli.d/opencode2.yaml \
 ```
 
 The individual `upgrade-tflint`, `upgrade-trivy`, `upgrade-terraform-docs`,
-`upgrade-doctl`, `upgrade-gh`, `upgrade-bats`, `upgrade-helm`, `upgrade-kind`, and
-`upgrade-kubectx` targets also invoke Updatecli directly. Each uses its matching
+`upgrade-doctl`, `upgrade-gh`, `upgrade-bats`, `upgrade-helm`, `upgrade-kind`,
+`upgrade-kubectx`, and `upgrade-svu` targets also invoke Updatecli directly. Each uses its matching
 `updatecli.d/<tool>.yaml` manifest to read the existing upstream repository's
 public GitHub REST latest release, strip a leading `v` if present, and edit only
 that tool's ARG in `Dockerfile`. They require no GitHub token, impose no new
@@ -500,12 +501,12 @@ updatecli pipeline diff --config updatecli.d/nodejs.yaml \
     --disable-changelog --disable-version-check
 ```
 
-All 21 individual upgrade targets invoke Updatecli directly. Aggregate
+All individual upgrade targets invoke Updatecli directly. Aggregate
 and individual targets do not stage, commit, push, create backups, or modify
 existing `.backup` files. They only edit pins; success does not run validation.
 
-Runtime image tests select the generated asdf defaults and compare Updatecli
-and yq with their Dockerfile pins. The yq test also runs a YAML query.
+Runtime image tests select the generated asdf defaults and compare svu,
+Updatecli and yq with their Dockerfile pins. The yq test also runs a YAML query.
 Before starting Runner.Server, the built-image suite verifies its upstream
 dependency manifest against the checkout's pin and the image architecture,
 checks the required runtime files, and confirms `PATH` resolves to the installed

@@ -41,6 +41,7 @@ a completed registry publication.
 | kubectl | asdf |
 | kubectx | asdf |
 | kubens | asdf (via kubectx) |
+| [svu (Semantic Version Utility)](https://github.com/caarlos0/svu) | asdf |
 | terraform-docs | asdf |
 | tflint | asdf |
 | trivy | asdf |

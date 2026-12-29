@@ -10,6 +10,7 @@ bats|bats-core/bats-core|BATS_VERSION
 helm|helm/helm|HELM_VERSION
 kind|kubernetes-sigs/kind|KIND_VERSION
 kubectx|ahmetb/kubectx|KUBECTX_VERSION
+svu|caarlos0/svu|SVU_VERSION
 CASES
 }
 

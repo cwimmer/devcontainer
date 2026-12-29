@@ -13,6 +13,7 @@ bats
 helm
 kind
 kubectx
+svu
 updatecli
 yq
 runner-server
