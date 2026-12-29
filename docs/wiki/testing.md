@@ -116,6 +116,10 @@ run. Its small Makefile prevents recursive source runs.
 
 ## Image and complete remote checks
 
+In the built base image, [the image runner](../../tests/run-image-tests.sh)
+runs every `tests/runtime/*.bats` file without host Python dependency setup.
+Add new runtime suites directly to that directory. The source suite runs separately.
+
 `tests/runtime/test-base-runtime.bats` checks the installed `gh` package
 status and version against `GH_VERSION` with `dpkg-query`. It runs `check-installed`
 against the pinned asdf core and tagged helper trees without consulting the
@@ -132,8 +136,13 @@ probe offline and runs the exact apphost on an ephemeral loopback port.
 Readiness requires a valid HTTP 200 connection-data response; shutdown
 requires normal exit zero after requested SIGTERM. Failure of either check
 fails the case and the image test runner.
-`tests/run-image-tests.sh` runs only that suite in a built base image without
-host Python dependency setup. Make retains base metadata/BATS/gh smoke checks,
+
+The [OpenSSH suite](../../tests/runtime/test-ssh-pqc.bats) checks for exact
+matches in the client's algorithm lists: `mlkem768x25519-sha256` in `ssh -Q kex`
+and `ssh-mldsa44-ed25519` in `ssh -Q key`. Its `setup()` skips both tests
+pending [RM-027](roadmap.md#rm-027). Remove the skip when validating the upgrade.
+
+Make retains base metadata/BATS/gh smoke checks,
 v1 `opencode --version`, and the v2 pin/runtime verifier.
 
 The full validation target first runs all pre-commit checks with inherited
@@ -228,7 +237,7 @@ all three indexes. Each downloaded index matched its registry digest.
 | `opencode2` | `sha256:24a6fdccbe4822074e1583d8d40cb1aa3d1185e1a7176519b93d990554de2549` |
 
 ## Source map
-- `docs/wiki/roadmap.md` — source suite closeout and single-gate decision
+- `docs/wiki/roadmap.md` — source suite closeout, single-gate decision and RM-027 acceptance criteria
 - Owner’s 2026-12-27 acceptance report and agent’s 2026-12-26 Phase 3 logs — separate local measurements
 - `CONTRIBUTING.md` — setup, commands, dependency and evidence boundaries
 - `Makefile` — post-start setup, hook installation, source/full and native/multi-platform image targets
@@ -237,6 +246,7 @@ all three indexes. Each downloaded index matched its registry digest.
 - `tests/run-bats.sh` — focused source wrapper
 - `tests/run-image-tests.sh` — image-only BATS runner
 - `tests/runtime/test-base-runtime.bats` — installed tools, selected runner and downstream CLI checks
+- `tests/runtime/test-ssh-pqc.bats` — OpenSSH algorithm checks and skip condition
 - `tests/test-runner-server-support.bats` — offline package and Go probe scenarios
 - `tests/test_helper/runner-server-package.bash` — shared Runner.Server package gate
 - `tests/test_helper/runner-server-go.bash` — offline build and Go test setup for BATS
@@ -290,6 +300,9 @@ all three indexes. Each downloaded index matched its registry digest.
 - `Dockerfile` — dependency pins and known amd64-only doctl archive
 
 ## Confidence / gaps
+
+- The cached base image reported ten passes and two skips. A passing run with
+  the skip in place leaves OpenSSH algorithm support unverified.
 
 The owner’s measurements establish acceptance in their development
 environment. The difference from the agent’s timings remains unexplained.

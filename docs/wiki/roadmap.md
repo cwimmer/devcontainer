@@ -1147,6 +1147,27 @@ distinguish the Ubuntu transition from the two OpenCode editions.
 consumer and a working U24 consumer on v1. Record the last v1 release, old
 reference behavior and the recovery procedure.
 
+### RM-027
+
+**Title:** Upgrade the OpenSSH client for post-quantum key exchange and signatures
+
+**Kind:** feature
+
+**Status:** planned
+
+**Intent:** TODO: Upgrade the base image’s OpenSSH client to support
+`mlkem768x25519-sha256` for key exchange and `ssh-mldsa44-ed25519` for
+hybrid signatures. Choose the version by algorithm support.
+
+**Basis:** On 2026-12-29 the owner requested this upgrade and specified
+the [SSH runtime tests](../../tests/runtime/test-ssh-pqc.bats) as the
+acceptance criteria. Both checks failed against the cached base image
+before they were skipped.
+
+**Finish:** Remove the skip and verify that both checks pass in the rebuilt
+base image. `ssh -Q kex` and `ssh -Q key` must list the respective names
+exactly.
+
 ## Source map
 - `docs/superpowers/specs/2026-12-29-rm-020-ci-pre-commit-design.md` — approved CI scope
 - `docs/superpowers/plans/2026-12-29-rm-020-ci-pre-commit.md` — approved validation plan
@@ -1214,6 +1235,7 @@ reference behavior and the recovery procedure.
 - `tests/test-validation-hooks-support.bats` — disposable-repository commit protection
 - `tests/test-container-startup-support.bats` — startup stages and isolated checkout scenarios
 - `tests/runtime/test-base-runtime.bats` — built-base prerequisite, tool, and Runner.Server checks
+- `tests/runtime/test-ssh-pqc.bats` — RM-027 algorithm checks and current skip
 - `tests/test-runner-server-support.bats` — offline Runner.Server package and probe fixtures
 - `tests/test_helper/runner-server-package.bash` — shared Runner.Server package gate
 - `tests/test_helper/runner-server-go.bash` — offline native Go commands for BATS
@@ -1246,6 +1268,9 @@ reference behavior and the recovery procedure.
 - `tests/test_helper/native-workflow.jq` — current workflow policy assertions
 
 ## Confidence / gaps
+
+- RM-027: The skipped checks establish the required algorithm names. A client
+  release that supports both remains to be verified.
 
 - Verified: RM-020 passed on a trusted push to `main`. Failure, cancellation
   and untrusted event handling were exercised in local fixtures.

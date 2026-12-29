@@ -1,7 +1,7 @@
 ---
 title: Repo Map
 type: repo-map
-updated: 2026-12-26
+updated: 2026-12-29
 confidence: high
 ---
 
@@ -24,6 +24,7 @@ confidence: high
 | `scripts/ci/` | Native image builds, OCI identity checks, registry staging, and release promotion |
 | `updatecli.d/` | Native tool-version discovery and pin-update manifests |
 | `tests/` | BATS source and runtime tests and their Bash and Go helpers |
+| `tests/runtime/` | Base image checks and the [OpenSSH algorithm tests](../../tests/runtime/test-ssh-pqc.bats) skipped pending [RM-027](roadmap.md#rm-027) |
 | `docs/` | Design records, requests, plans, and the repository wiki |
 | `superpowers` | Git submodule pointing to `obra/superpowers`; its files are maintained in that separate repository |
 | `opencode.json` | OpenCode plugin and skill source configuration |
@@ -36,6 +37,7 @@ The image and version-management relationships are summarized in
 [testing](testing.md).
 
 ## Source map
+- `docs/wiki/roadmap.md` — RM-027 OpenSSH upgrade criteria
 - `Dockerfile` — base image recipe
 - `Dockerfile.OpenCode` — v1 image recipe
 - `Dockerfile.OpenCode2` — v2 image recipe
@@ -62,8 +64,9 @@ The image and version-management relationships are summarized in
 - `scripts/ci/workflow-parser.sh` — separate workflow parser setup and check
 - `tests/run-bats.sh` — focused source-test wrapper
 - `tests/run-source-tests.sh` — offline host BATS source gate
-- `tests/run-image-tests.sh` — built-base-image runtime BATS entry point
+- `tests/run-image-tests.sh` — discovers `tests/runtime/*.bats` in the built base image
 - `tests/runtime/test-base-runtime.bats` — prerequisites, BATS and helpers, gh package pin, file identification, Python tools, Updatecli, yq and Runner.Server
+- `tests/runtime/test-ssh-pqc.bats` — OpenSSH key exchange and signature algorithm checks
 - `tests/test-runner-server-support.bats` — Runner.Server package and probe fixtures
 - `tests/test_helper/runner-server-package.bash` — shared Runner.Server package verification
 - `tests/test_helper/runner-server-go.bash` — offline native Go commands for Runner.Server
