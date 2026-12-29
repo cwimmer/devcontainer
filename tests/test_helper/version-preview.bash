@@ -1,4 +1,5 @@
 new_history() {
+    unset ASDF_SVU_VERSION
     local var
     while read -r var; do unset "$var"; done < <(git rev-parse --local-env-vars)
     export HOME="$BATS_TEST_TMPDIR/home" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
@@ -34,6 +35,31 @@ push_batch() {
         $before,$after,created:false,deleted:false,forced:false,mode:"preview",
         tags:[],activation:null,prior_release:null,predecessors:[],disposition:null
     }' > "$request"
+    if [[ -f $request.history ]]; then
+        change_request ". + $(cat "$request.history")"
+        snapshot_tags
+    fi
+}
+
+seed_release() {
+    push_batch patch
+    jq '{mode:"active",activation:{before,after}}' "$request" > "$request.history"
+    if [[ $1 != v1.0.0 ]]; then
+        complete_release v1.0.0
+        push_batch minor
+    fi
+    complete_release "$@"
+}
+
+complete_release() {
+    if [[ ${2-} == annotated ]]; then
+        git tag -a "$1" -m release
+    else
+        git tag "$1"
+    fi
+    jq --arg tag "$1" --arg sha "$(git rev-parse HEAD)" \
+        '.prior_release={$tag,$sha}' "$request.history" > "$request.next"
+    mv "$request.next" "$request.history"
 }
 
 change_request() {

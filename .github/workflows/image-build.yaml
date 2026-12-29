@@ -56,8 +56,21 @@ jobs:
         id: setup_source_tests
         run: make setup_tests
 
-      - name: Set up host workflow parser
-        run: bash scripts/ci/workflow-parser.sh setup
+      - name: Set up host workflow parser and svu
+        run: |
+          bash scripts/ci/workflow-parser.sh setup
+          bin="$RUNNER_TEMP/svu"
+          mkdir "$bin"
+          archive="$bin/svu_3.4.4_linux_amd64.tar.gz"
+          url=https://github.com/caarlos0/svu/releases/download/v3.4.4
+          curl -fsSL -o "$archive" "$url/${archive##*/}"
+          sha=f113776c1c4c2a2a3c6e27991efaa8071aafc1ec5644fa77ff809ec69aacd5da
+          echo "$sha  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$bin" svu
+          version=$("$bin/svu" --version)
+          actual=$(awk '$1=="GitVersion:" {print $2}' <<<"$version")
+          [[ $actual == 3.4.4 ]]
+          echo "$bin" >> "$GITHUB_PATH"
 
       - name: Run all pre-commit checks
         run: env -u SKIP pre-commit run --all-files

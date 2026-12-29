@@ -29,6 +29,54 @@ setup() {
     export GITHUB_RUN_ID=100 GITHUB_RUN_NUMBER=10 GITHUB_SHA=0123456789012345678901234567890123456789
 }
 
+@test "source exports only the verified svu archive with exact GitVersion" {
+    cd "$BATS_TEST_TMPDIR" || return
+    mkdir -p scripts/ci bin
+    jq -er '.jobs.source.steps[4].run' "$WORKFLOW_JSON" > provision
+    echo "[[ \$1 == setup ]]" > scripts/ci/workflow-parser.sh
+    cat > svu <<'BASH'
+#!/bin/bash
+touch "$RUNNER_TEMP/invoked"
+[[ $1 == --version ]] || exit 1
+printf 'Other: 3.4.4\nGitVersion:    %s\nGitCommit: abc\n' "$VERSION"
+BASH
+    cat > bin/curl <<'BASH'
+#!/bin/bash
+[[ $1 == -fsSL && $2 == -o && $3 == "$RUNNER_TEMP/"* ]] || exit 1
+cp fixture.tar.gz "$3"
+BASH
+    cat > bin/sha256sum <<'BASH'
+#!/bin/bash
+read -r digest archive
+[[ $* == '-c -' && $digest == f113776c1c4c2a2a3c6e27991efaa8071aafc1ec5644fa77ff809ec69aacd5da &&
+    $archive == "$RUNNER_TEMP/"* ]] && cmp fixture.tar.gz "$archive" && [[ $DIGEST == valid ]]
+BASH
+    chmod +x bin/* svu
+    tar czf fixture.tar.gz svu
+    rm svu
+    export VERSION DIGEST RUNNER_TEMP GITHUB_PATH
+    while read -r DIGEST VERSION; do
+        RUNNER_TEMP=$(mktemp -d "$PWD/runner.XXXXXX")
+        GITHUB_PATH=$RUNNER_TEMP/path
+        : > "$GITHUB_PATH"
+        run env PATH="$PWD/bin:$PATH" bash -e provision
+        if [[ $DIGEST == valid && $VERSION == 3.4.4 ]]; then
+            assert_success
+            [[ $(wc -l < "$GITHUB_PATH") == 1 && -x "$(cat "$GITHUB_PATH")/svu" ]]
+        else
+            assert_failure
+            [[ ! -s $GITHUB_PATH ]]
+            if [[ $DIGEST == invalid ]]; then
+                [[ ! -e $RUNNER_TEMP/invoked ]]
+            fi
+        fi
+    done <<'CASES'
+valid 3.4.4
+invalid 3.4.4
+valid 3.4.40
+CASES
+}
+
 @test "source and both native lanes start independently; publication requires every validation" {
     run workflow_check "$WORKFLOW_JSON"
     assert_success
@@ -75,6 +123,8 @@ setup() {
         '.jobs.release.concurrency.queue="single"' '.jobs.release.concurrency.group="other"' \
         '.jobs.release.concurrency["cancel-in-progress"]=true' '.jobs.source.steps[4].if="false"' \
         'del(.jobs.source.steps[4])' '.jobs.source.steps[4]["continue-on-error"]=true' \
+        '.jobs.source.steps[4].run |= gsub("3.4.4";"")' \
+        '.jobs.source.steps[4].run |= sub("[a-f0-9]{64}";"")' \
         '.jobs.source.steps[1].id=[]' '.jobs.source.steps[5].run=[]' \
         '.jobs.release.if|=sub("!cancelled\\(\\) && ";"")' \
         '.jobs.release.if|=sub("needs.source.result == .success. && ";"")' \

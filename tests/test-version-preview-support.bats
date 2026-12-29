@@ -6,6 +6,175 @@ source "$BATS_TEST_DIRNAME/test_helper/version-preview.bash"
 load_bats_helpers
 bats_require_minimum_version 1.5.0
 
+setup() {
+    local bin
+    bin=$(command -v svu) || return
+    if [[ $bin == */shims/svu ]]; then
+        bin=$(asdf which svu) || return
+    fi
+    [[ $bin == /* && -x $bin ]] || return 1
+    export PATH="${bin%/*}:$PATH"
+}
+
+@test "one explicit svu increment per successful main push" {
+    new_history
+    seed_release v1.4.2
+    while read -r expected impacts; do
+        read -ra batch <<<"$impacts"
+        push_batch "${batch[@]}"
+        case $expected in
+            v1.4.3) impact="patch"; winner=$(printf '%s\n' "${commits[@]}" | LC_ALL=C sort | head -1) ;;
+            v1.5.0) impact=minor; winner=${commits[1]} ;;
+            v2.0.0) impact=major; winner=${commits[0]} ;;
+            v2.0.1) impact="patch"; winner=${commits[0]} ;;
+        esac
+        preview
+        assert_success
+        jq -e --arg winner "$winner" --arg bump "$impact" --arg version "$expected" \
+            --slurpfile req "$request" '. == ($req[0] |
+            {mode,repository,ref,before,after,status:"preview",winning_sha:$winner,
+             winning_declaration:$bump,prior_release,proposed_version:$version,
+             unresolved_predecessor:null,refusal_reason:null,invalid_ancestor_shas:[]})' <<<"$output"
+        complete_release "$expected"
+    done <<'CASES'
+v1.4.3 patch patch patch
+v1.5.0 patch minor patch
+v2.0.0 major minor patch
+v2.0.1 patch
+CASES
+}
+
+@test "minor crosses nine numerically and outranks the previous tag" {
+    new_history
+    seed_release v1.9.9
+    push_batch minor
+    preview
+    assert_success
+    assert_equal "$(jq -r .proposed_version <<<"$output")" v1.10.0
+    complete_release v1.10.0
+    push_batch patch
+    preview
+    assert_success
+    assert_equal "$(jq -r .proposed_version <<<"$output")" v1.10.1
+}
+
+@test "major cannot mask missing impact" {
+    new_history
+    seed_release v2.1.2
+    push_batch major missing
+    preview
+    assert_refused 1
+    jq -e '.winning_sha==null and .proposed_version==null' <<<"$output"
+}
+
+@test "annotated release uses the tag object for inventory and commit for history" {
+    new_history
+    seed_release v1.4.2 annotated
+    oid=$(git rev-parse refs/tags/v1.4.2)
+    sha=$(git rev-parse 'refs/tags/v1.4.2^{commit}')
+    [[ $oid != "$sha" ]]
+    push_batch minor
+    git merge-base --is-ancestor "$sha" "$before"
+    jq -e --arg oid "$oid" 'any(.tags[]; .ref=="refs/tags/v1.4.2" and .oid==$oid)' "$request"
+    preview
+    assert_success
+    jq -e --arg sha "$sha" '.prior_release=={tag:"v1.4.2",sha:$sha} and
+      .proposed_version=="v1.5.0"' <<<"$output"
+    change_request ".tags[] |= if .oid==\"$oid\" then .oid=\"$sha\" else . end"
+    preview
+    assert_refused 2
+}
+
+@test "merged maintenance requires verified main endpoints" {
+    new_history
+    seed_release v2.0.0
+    side=$(git commit-tree -p v1.0.0 -m backport 'HEAD^{tree}')
+    git tag v1.0.1 "$side"
+    git merge -q --no-ff "$side" -m merge
+    complete_release v2.0.1
+    push_batch patch
+    preview
+    assert_refused 2
+    change_request ".main_releases=[{tag:\"v1.0.0\",sha:.activation.after},
+        {tag:\"v2.0.0\",sha:\"$(git rev-parse v2.0.0)\"},.prior_release]"
+    preview
+    assert_success
+    jq -e '.proposed_version=="v2.0.2"' <<<"$output"
+    change_request 'del(.main_releases[1])'
+    preview
+    assert_refused 2
+}
+
+@test "active history rejects missing, stale and contradictory evidence" {
+    new_history
+    seed_release v2.0.0
+    push_batch patch
+    cp "$request" "$request.orig"
+    for edit in '.activation=null' '.activation.before=.activation.after' '.activation.after=.before' \
+        '.prior_release=null' '.prior_release.sha=.after' '.prior_release={tag:"v1.0.0",sha:.activation.after}' \
+        '.main_releases=[.prior_release]' '.main_releases=[]'; do
+        jq "$edit" "$request.orig" > "$request"
+        preview
+        assert_refused 2
+    done
+    cp "$request.orig" "$request"
+    git tag v2.0.2 "$before"
+    snapshot_tags
+    preview
+    assert_refused 2
+    git tag -d v2.0.2
+    complete_release v1.9.9
+    push_batch patch
+    preview
+    assert_refused 2
+}
+
+@test "isolated svu uses exact prior despite newer unrelated tags and refuses global collisions" {
+    new_history
+    seed_release v2.0.0
+    side=$(git commit-tree -p v1.0.0 -m backport 'HEAD^{tree}')
+    git tag v1.0.1 "$side"
+    git tag v9.0.0 "$(git commit-tree -m unrelated 'HEAD^{tree}')"
+    push_batch minor
+    echo 'invalid: [' > .svu.yml
+    export SVU_TAG_PATTERN=v9.0.0 SVU_TAG_PREFIX=bad
+    preview
+    assert_success
+    jq -e '.proposed_version=="v2.1.0"' <<<"$output"
+    git tag v2.1.0 "$side"
+    snapshot_tags
+    preview
+    assert_refused 2
+}
+
+@test "svu must succeed with a single canonical increasing version" {
+    new_history
+    seed_release v1.4.2
+    push_batch patch
+    mkdir "$BATS_TEST_TMPDIR/shims"
+    printf '#!/bin/bash\nexit 127\n' > "$BATS_TEST_TMPDIR/shims/svu"
+    cp "$BATS_TEST_TMPDIR/shims/svu" "$BATS_TEST_TMPDIR/shims/asdf"
+    chmod +x "$BATS_TEST_TMPDIR"/shims/*
+    PATH="$BATS_TEST_TMPDIR/shims:$PATH" preview
+    assert_refused 2
+    for body in 'exit 127' 'echo v1.4.3; exit 1' 'echo v1.04.3' 'echo v1.4.2' \
+        'echo v1.4.3; echo v1.4.4' 'echo v1.4.3'; do
+        cat > "$BATS_TEST_TMPDIR/svu" <<'BASH'
+#!/bin/bash
+if [[ $1 == --version ]]; then echo 'GitVersion:    3.4.4'; exit; fi
+[[ $1 == patch && $2 == --tag.pattern && $3 == v1.4.2 ]] || exit 1
+BASH
+        echo "$body" >> "$BATS_TEST_TMPDIR/svu"
+        chmod +x "$BATS_TEST_TMPDIR/svu"
+        PATH="$BATS_TEST_TMPDIR:$PATH" preview
+        if [[ $body == 'echo v1.4.3' ]]; then
+            assert_success
+        else
+            assert_refused 2
+        fi
+    done
+}
+
 assert_refused() {
     assert_failure "$1"
     jq -se 'length==1 and (.[0] | .status=="refused" and .proposed_version==null

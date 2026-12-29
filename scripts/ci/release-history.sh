@@ -4,7 +4,7 @@
 # need not describe the same release. Broken refs can warn and exit zero.
 verify_inventory() {
     local request=$1 dir=$2 ref oid sha
-    git for-each-ref --format='%(refname)%09%(objectname)' refs/tags/ \
+    git for-each-ref --sort=version:refname --format='%(refname)%09%(objectname)' refs/tags/ \
         > "$dir/local" 2> "$dir/tag-errors" || return 2
     if [[ -s $dir/tag-errors ]]; then
         cat "$dir/tag-errors" >&2
@@ -13,11 +13,11 @@ verify_inventory() {
     jq -r --rawfile refs "$dir/local" '
         def canonical: test("^refs/tags/v(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*)){2}\\z");
         ($refs | split("\n") | map(select(length>0) | split("\t") |
-            select(.[0] | canonical)) | sort) as $local |
+            select(.[0] | canonical))) as $local |
         if (.tags | type=="array" and all(.[];
             (.ref | test("^refs/tags/[^[:space:][:cntrl:]]+\\z")) and
             (.oid | test("^[0-9a-f]{40}\\z")))) and
-            ([.tags[] | select(.ref | canonical) | [.ref,.oid]] | sort) == $local
+            ([.tags[] | select(.ref | canonical) | [.ref,.oid]] | sort) == ($local|sort)
         then $local[] | @tsv else error("inconsistent release inventory") end
     ' "$request" > "$dir/direct" || return 2
 
@@ -26,4 +26,49 @@ verify_inventory() {
         sha=$(git rev-parse --verify "$oid^{commit}") || return 2
         printf '%s\t%s\n' "${ref#refs/tags/}" "$sha" >> "$dir/releases" || return 2
     done < "$dir/direct" || return 2
+}
+
+# Releases arrive in numeric order. The selected endpoints must also form
+# a strict ancestry chain, starting at the approved activation push.
+select_prior() {
+    local request=$1 dir=$2 start tip before previous sha
+    jq -e '
+        def id: type=="string" and test("^[0-9a-f]{40}\\z");
+        (.activation.before|id) and (.activation.after|id) and
+        .activation=={before:.activation.before,after:.activation.after} and
+        .activation.before!=.activation.after
+    ' "$request" >/dev/null || return 2
+    start=$(jq -r .activation.before "$request") || return 2
+    tip=$(jq -r .activation.after "$request") || return 2
+    before=$(jq -r .before "$request") || return 2
+    [[ $(git cat-file -t "$start") == commit ]] || return 2
+    git merge-base --is-ancestor "${boundary:?}" "$start" || return 2
+    git merge-base --is-ancestor "$start" "$tip" || return 2
+    git rev-list "$before" > "$dir/reachable" || return 2
+    git rev-list --first-parent "$before" > "$dir/first" || return 2
+
+    # A merged side tag needs explicit main history. Never allow that
+    # history to hide a first-parent release or invent a tag/commit pair.
+    jq -er --rawfile tags "$dir/releases" --rawfile reachable "$dir/reachable" \
+        --rawfile first "$dir/first" '
+        ($reachable | split("\n") | INDEX(.)) as $all |
+        ($first | split("\n") | INDEX(.)) as $line |
+        [$tags | split("\n")[] | select(length>0) | split("\t") | select($all[.[1]])
+            | {tag:.[0],sha:.[1]}] as $known |
+        (if has("main_releases") then .main_releases else
+            if all($known[]; $line[.sha]) then $known else error("ambiguous releases") end
+        end) as $main |
+        ($main | INDEX(.sha)) as $recorded |
+        if ($main|type=="array") and
+           $main[0]=={tag:"v1.0.0",sha:.activation.after} and $main[-1]==.prior_release and
+           ([$known[] | select($line[.sha] or $recorded[.sha])]==$main)
+        then $main[].sha else error("inconsistent main releases") end
+    ' "$request" > "$dir/endpoints" || return 2
+    previous=$start
+    while read -r sha; do
+        [[ $previous != "$sha" ]] || return 2
+        git merge-base --is-ancestor "$previous" "$sha" || return 2
+        previous=$sha
+    done < "$dir/endpoints" || return 2
+    jq -ce .prior_release "$request"
 }

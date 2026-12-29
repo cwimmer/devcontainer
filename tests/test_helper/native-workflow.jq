@@ -52,7 +52,21 @@ check(.jobs.source | (has("needs")|not) and (has("if")|not) and
   .steps[0].with["fetch-depth"]=="${{ github.event_name == 'push' && '0' || '1' }}" and
   .steps[1].id=="host_prerequisites" and
   (.steps[1].run|contains("bash scripts/ci/updatecli-version.sh Dockerfile >> \"$GITHUB_OUTPUT\"")) and
-  [.steps[3:5][]|.run]==["make setup_tests","bash scripts/ci/workflow-parser.sh setup"];
+  .steps[3].run=="make setup_tests" and .["runs-on"]=="ubuntu-24.04" and
+  (.steps[4].run | split("\n")==[
+    "bash scripts/ci/workflow-parser.sh setup",
+    "bin=\"$RUNNER_TEMP/svu\"",
+    "mkdir \"$bin\"",
+    "archive=\"$bin/svu_3.4.4_linux_amd64.tar.gz\"",
+    "url=https://github.com/caarlos0/svu/releases/download/v3.4.4",
+    "curl -fsSL -o \"$archive\" \"$url/${archive##*/}\"",
+    "sha=f113776c1c4c2a2a3c6e27991efaa8071aafc1ec5644fa77ff809ec69aacd5da",
+    "echo \"$sha  $archive\" | sha256sum -c -",
+    "tar -xzf \"$archive\" -C \"$bin\" svu",
+    "version=$(\"$bin/svu\" --version)",
+    "actual=$(awk '$1==\"GitVersion:\" {print $2}' <<<\"$version\")",
+    "[[ $actual == 3.4.4 ]]",
+    "echo \"$bin\" >> \"$GITHUB_PATH\"",""]);
   "source order") |
 check(.jobs.source.steps[5].run=="env -u SKIP pre-commit run --all-files";
   "source: expected one all-files pre-commit run with SKIP unset") |
