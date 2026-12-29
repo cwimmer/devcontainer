@@ -10,6 +10,7 @@ files=(
     "$repo/tests/test-updatecli-support.bats"
     "$repo/tests/test-devcontainer-support.bats"
     "$repo/tests/test-validation-hooks-support.bats"
+    "$repo/tests/test-version-preview-support.bats"
     "$repo/tests/test-container-startup-support.bats"
     "$repo/tests/test-remote-update-support.bats"
     "$repo/tests/test-full-validation-support.bats"

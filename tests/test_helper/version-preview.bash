@@ -1,0 +1,54 @@
+new_history() {
+    local var
+    while read -r var; do unset "$var"; done < <(git rev-parse --local-env-vars)
+    export HOME="$BATS_TEST_TMPDIR/home" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+    export GIT_ALLOW_PROTOCOL=
+    mkdir -p "$HOME" "$BATS_TEST_TMPDIR/repo/scripts/ci"
+    cd "$BATS_TEST_TMPDIR/repo" || return
+    git init -q --template= -b main
+    git config user.name Fixture
+    git config user.email fixture@example.invalid
+    git commit -q --allow-empty -m historical
+    boundary=$(git rev-parse HEAD)
+    cp "$REPO_ROOT/scripts/validate-commit-message.sh" scripts/
+    cp "$REPO_ROOT"/scripts/ci/*.sh scripts/ci/
+    sed -i "s/8decb626a8cf06bd7b9b1b84159ac0bc262ae687/$boundary/" scripts/ci/push-range.sh
+    request="$BATS_TEST_TMPDIR/request"
+}
+
+push_batch() {
+    local bump args
+    before=$(git rev-parse HEAD)
+    commits=()
+    for bump do
+        args=()
+        if [[ $bump != missing ]]; then
+            args=(-m "Release-Bump: $bump")
+        fi
+        git commit -q --allow-empty -m "docs: $bump" "${args[@]}"
+        commits+=("$(git rev-parse HEAD)")
+    done
+    after=$(git rev-parse HEAD)
+    jq -n --arg before "$before" --arg after "$after" '{
+        event:"push",repository:"cwimmer/devcontainer",ref:"refs/heads/main",
+        $before,$after,created:false,deleted:false,forced:false,mode:"preview",
+        tags:[],activation:null,prior_release:null,predecessors:[],disposition:null
+    }' > "$request"
+}
+
+change_request() {
+    jq "$1" "$request" > "$request.next"
+    mv "$request.next" "$request"
+}
+
+snapshot_tags() {
+    git show-ref --tags > "$request.refs" || [[ $? == 1 ]]
+    jq -R -s 'split("\n") | map(select(length>0) | split(" ") | {oid:.[0],ref:.[1]})' \
+        "$request.refs" > "$request.tags"
+    jq --slurpfile tags "$request.tags" '.tags=$tags[0]' "$request" > "$request.next"
+    mv "$request.next" "$request"
+}
+
+preview() {
+    run --separate-stderr bash scripts/ci/version-preview.sh < "$request"
+}
