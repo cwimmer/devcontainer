@@ -316,6 +316,7 @@ message_cases() {
         "$check" $'docs: edit\n\n> '"$marker"$': quoted\n```text\n'"$marker"$': fenced\nRelease-Bump: major\n```\nMention '"$marker"$': here\n\nRelease-Bump: patch\n' 0
     done
     for text in $'feat!: change\n\n' $'feat(image)!: change\n\n' \
+        $'feat: change\n\n```example```\nBREAKING CHANGE: incompatible\n```example```\n\n' \
         $'feat: change\n\nBREAKING CHANGE: change\nRefs #123\n' \
         $'feat: change\n\nBREAKING-CHANGE: change\n\n' \
         $'feat: change\n\nBREAKING CHANGE: change\n\n'; do

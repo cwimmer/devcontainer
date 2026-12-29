@@ -39,7 +39,8 @@ breaking=${BASH_REMATCH[2]}
 # Count original headers across paragraphs before accepting any value. Keep
 # the last nonempty paragraph's boundaries, even when it contains examples.
 candidate='^release-bump([[:space:]]*[:=#]|[[:space:]]*$)'
-fence_start='^[ ]{0,3}(`{3,}|~{3,})'
+# Backtick fences forbid backticks in the info string; tilde fences allow them.
+fence_start="^[ ]{0,3}((\`{3,})[^\`]*|(~{3,}).*)$"
 fence=''
 count=0
 start=0
@@ -53,7 +54,7 @@ for ((i=2; i<${#lines[@]}; i++)); do
         if [[ $line =~ $fence ]]; then fence=''; fi
         continue
     elif [[ $line =~ $fence_start ]]; then
-        run=${BASH_REMATCH[1]}
+        run=${BASH_REMATCH[2]}${BASH_REMATCH[3]}
         fence="^[ ]{0,3}${run:0:1}{${#run},}[[:space:]]*$"
         continue
     fi
