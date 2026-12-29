@@ -2,6 +2,12 @@
 set -eu
 export LC_ALL=C
 
+editor=false
+if [[ ${1:-} == --commit-msg ]]; then
+    shift
+    # Git sets GIT_EDITOR=: for hooks when no editor will run.
+    if [[ ${GIT_EDITOR:-} != : ]]; then editor=true; fi
+fi
 label="Commit message${2:+ ($2)}"
 error() {
     printf '%s: %s\n' "$label" "$1" >&2
@@ -16,7 +22,7 @@ reject() {
     exit 1
 }
 
-(( $# == 1 || $# == 2 )) || error 'usage: validate-commit-message.sh FILE [SHA]'
+(( $# == 1 || $# == 2 )) || error 'usage: validate-commit-message.sh [--commit-msg] FILE [SHA]'
 tmp=$(mktemp -d) || error 'cannot create temporary directory'
 trap 'rm -rf -- "$tmp"' EXIT
 [[ -f $1 ]] || error 'cannot read message'
@@ -28,6 +34,10 @@ fi
 
 lines=()
 while IFS= read -r line || [[ -n $line ]]; do
+    # Git discards the verbose diff after editing. Stored messages are complete.
+    if $editor && [[ $line == '# ------------------------ >8 ------------------------' ]]; then
+        break
+    fi
     [[ $line == '#'* ]] || lines+=("$line")
 done < "$tmp/message"
 

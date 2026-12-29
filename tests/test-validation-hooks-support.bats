@@ -358,6 +358,54 @@ SH
     assert_output $'docs: edit\n\nRefs #123\nRelease-Bump: patch'
 }
 
+verbose_commit() {
+    stage_valid_config
+    cat > "$fixture/bin/editor" <<'SH'
+#!/bin/sh
+set -e
+cat .git/above "$1" .git/below > .git/proposed
+cp .git/proposed "$1"
+SH
+    chmod +x "$fixture/bin/editor"
+    printf '%s' "$1" > .git/above
+    printf '%s' "$2" > .git/below
+    run in_fixture git -c core.editor=editor commit -v
+    grep -q '^diff --git a/config.json ' .git/proposed
+    cmp .git/proposed .git/COMMIT_EDITMSG
+}
+
+@test "verbose commit accepts a declaration above the generated diff" {
+    verbose_commit $'docs: edit\n\nRelease-Bump: patch\n' ''
+    assert_success
+    in_fixture git log -1 --format=format:%B | cmp - .git/above
+    run_range "$fixture_sha" "$(in_fixture git rev-parse HEAD)"
+    assert_success
+}
+
+@test "verbose commit rejects a declaration Git discards below the diff" {
+    verbose_commit $'docs: edit\n' $'\nRelease-Bump: patch\n'
+    assert_failure 1
+    assert_output --partial 'Commit message: missing Release-Bump'
+    assert_equal "$(in_fixture git rev-parse HEAD)" "$fixture_sha"
+
+    # Replay in the disposable repository to check what Git actually saves.
+    in_fixture git -c core.editor=editor commit -v --no-verify
+    in_fixture git log -1 --format=format:%B | cmp - .git/above
+    run_range "$fixture_sha" "$(in_fixture git rev-parse HEAD)"
+    assert_failure 1
+    assert_output --partial 'missing Release-Bump'
+}
+
+@test "verbatim and stored messages retain content after literal scissors" {
+    local text=$'docs: edit\n\nRelease-Bump: patch\n\n# ------------------------ >8 ------------------------\nRelease-Bump: minor\n'
+    check_hook "$text" 1 duplicate
+    run in_fixture bash "$validator" .git/COMMIT_EDITMSG
+    assert_failure 1
+    assert_output --partial 'Commit message: duplicate Release-Bump'
+    check_message "$text" 1 duplicate
+    check_range "$text" 1 duplicate
+}
+
 @test "only one original final declaration counts" {
     message_cases check_message
 }

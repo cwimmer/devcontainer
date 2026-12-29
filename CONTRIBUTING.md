@@ -129,7 +129,10 @@ Release-Bump: patch
 ```
 
 Check a file with `bash scripts/validate-commit-message.sh FILE [SHA]`.
-The optional SHA labels diagnostics. Exit 0 means accepted, 1 reports a
+The optional SHA labels diagnostics. Only the installed hook adds
+`--commit-msg` before the filename to stop at Git's scissors line in an
+editor buffer. Put the declaration above the diff in `git commit -v`.
+Stored messages are checked in full. Exit 0 means accepted, 1 reports a
 policy violation with a sample correction, and 2 indicates a usage, read or
 parser error. Reassess the impact before using an example. For duplicates,
 replace all declarations with one. The validator leaves the file intact.
