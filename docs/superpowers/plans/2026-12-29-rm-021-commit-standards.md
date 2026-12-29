@@ -21,7 +21,7 @@
 
 ## Review Focus
 
-1. A user or repository `trailer.separators` setting must not change a verdict (Task 1).
+1. Repository, user and inherited `trailer.separators` overrides must not change a verdict (Task 1).
 2. Editor comments, quoted examples and a literal `#` inside a footer must not hide or manufacture a declaration (Tasks 1–2).
 3. A legacy `commit-msg` hook must still run exactly once after two starts in a path with spaces (Task 2).
 4. Partial output followed by a failing Git walk must fail the range, even if the emitted commit is valid (Task 3).
@@ -63,24 +63,58 @@ Use the focused commands below from the repository root. BATS snippets specify a
 }
 ```
 
-- [ ] **2. Add the remaining shared corpus.** Define `message_cases CALLBACK` in this suite; invoke `CALLBACK TEXT STATUS [REASON]` for each example, initially `check_message`. Reuse this table unchanged for Tasks 2–3. Include the preceding examples and exercise the following assertions with loops:
+- [ ] **2. Add focused configuration probes and the remaining shared corpus.** Give each BATS case its own disposable repository. Initialize `parser_env=()` in `setup`. For the probes and `check_message`'s validator invocation, use `in_fixture "$env_bin" "${parser_env[@]}" COMMAND ...`, resolving `env_bin=$(fixture_tool_path env)` before entering the restricted `PATH`. This applies the test settings **after** `in_fixture` clears the environment and sets `GIT_CONFIG_GLOBAL=/dev/null`. Keep the fixture's private `HOME`, disabled system config and offline restrictions.
+
+  In each case, confirm the raw parser's baseline, activate just that case's override and repeat from the fixture repository. Use the same environment for raw Git and the validator; only the validator should isolate its parser.
 
 ```bash
-@test "message decisions survive repository trailer overrides" {
-    in_fixture git config trailer.separators '='
-    message_cases check_message
+check_raw_parser() {
+    run in_fixture "$env_bin" "${parser_env[@]}" git interpret-trailers --parse <<< "$1"
+    assert_success
+    assert_output "$2"
+}
+check_parser_baseline() {
+    valid=$'docs: edit\n\nRelease-Bump: patch\n'
+    invalid=$'docs: edit\n\nRelease-Bump=patch\n'
+    check_raw_parser "$valid" 'Release-Bump: patch'
+    check_raw_parser "$invalid" ''
+}
+check_parser_isolation() {
+    check_raw_parser "$valid" ''
+    check_raw_parser "$invalid" 'Release-Bump= patch'
+    check_message "$valid" 0
+    check_message "$invalid" 1
+}
+
+@test "repository trailer settings cannot change message decisions" {
+    check_parser_baseline
+    in_fixture git config --local trailer.separators '='
+    check_parser_isolation
+}
+@test "user trailer settings cannot change message decisions" {
+    check_parser_baseline
+    in_fixture git config --file "$fixture/global.gitconfig" trailer.separators '='
+    parser_env=(GIT_CONFIG_GLOBAL="$fixture/global.gitconfig")
+    check_parser_isolation
+}
+@test "injected trailer settings cannot change message decisions" {
+    check_parser_baseline
+    parser_env=(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=trailer.separators GIT_CONFIG_VALUE_0='=')
+    check_parser_isolation
 }
 ```
+
+  Never read or write the developer's Git configuration. Run `message_cases check_message` once in a separate clean case. Define `message_cases CALLBACK` to invoke `CALLBACK TEXT STATUS [REASON]` for each example, including Step 1's cases. Reuse the table unchanged for Tasks 2–3; keep the configuration probes limited to the two messages above.
 
   - Accept all three spec examples, `major` without a marker, punctuation `!` in descriptions, a body, indented unrelated continuations, `Refs #123` before/after the bump with/without sign-off, repeated reference tokens with both separators, and trailing editor comments.
   - Reject invalid subjects, absent blank lines, body-only, quoted, indented and fenced substitutes, extra standalone declarations in earlier paragraphs, folded values, empty, unknown, wrong-case key/value, malformed spacing/separators, extra text, identical and conflicting duplicates. Test `Release-Bump #patch` alone. Pair `release-bump #patch` with a valid declaration and require `duplicate` before syntax errors.
   - For `feat!:`, `feat(image)!:`, `BREAKING CHANGE:` and `BREAKING-CHANGE:` require `major` success and both lower values to fail with `Release-Bump: major` in the example. Vary footer order with references and sign-offs, include separate breaking paragraphs, and accept `patch` when markers occur only in quotes, fences or ordinary prose.
   - Assert `assert_failure 2` on missing file and a failing parser stub; verify a message containing `::error::untrusted` is never echoed. Run without SHA too: same decision, no invented identifier.
 
-- [ ] **3. Run red:** `bash tests/run-bats.sh tests/test-validation-hooks-support.bats`. Record the missing validator and the raw Git omissions. As each rule is introduced, confirm its negative case fails for the intended reason before implementing that rule.
+- [ ] **3. Run red:** `bash tests/run-bats.sh tests/test-validation-hooks-support.bats`. Record the missing validator and the raw Git omissions. Confirm all three overrides change raw Git's output. Before adding parser isolation in Step 5, show the valid message fails with each override active. As each rule is introduced, confirm its negative case fails for the intended reason before implementing that rule.
 - [ ] **4. Implement the validator.** In Bash, read the original lines without word splitting or trimming values. Ignore normal column-one `#` editor comments and trailing blank lines consistently; preserve embedded hashes. Track fenced and quoted examples. Validate `type(scope)!: description` with optional nonempty scope and optional bang, no type allowlist. Find the final paragraph and collect original headers, continuations, misplaced declarations and breaking indicators across paragraphs. Count all bump candidates case-insensitively before individual syntax/value errors; apply exact case and separator checks to the single raw line. Follow the spec's error precedence and correction examples.
 - [ ] **5. Reconcile Git parsing.** Feed a neutral subject, blank line and private adapted block to `git interpret-trailers --parse`. Map only unrelated `Token #value` to `Token: #value` and exact `BREAKING CHANGE:` to `BREAKING-CHANGE:`. Compare header sequence including repetitions and reject loss or folded bumps. Run Git outside the repository with a discovery ceiling, cleared Git selectors/config injection and disabled global/system config. Check subprocess status separately from output. Use private temporary storage with cleanup on exit. Never modify `FILE`.
-- [ ] **6. Run green:** repeat Step 3 and run `bash -n scripts/validate-commit-message.sh`. Expect all cases green and no syntax diagnostics.
+- [ ] **6. Run green:** repeat Step 3's focused command and run `bash -n scripts/validate-commit-message.sh`. Expect all cases green and no syntax diagnostics. Each override must still change raw Git's output while the validator accepts the colon-space form and rejects the equals form.
 - [ ] **7. Commit:**
 
 ```bash
@@ -205,7 +239,9 @@ assert_failure
 
 ```yaml
 - name: Validate pushed commit messages
-  if: ${{ !cancelled() && github.event_name == 'push' && steps.checkout.outcome == 'success' }}
+  if: >-
+    ${{ !cancelled() && github.event_name == 'push' &&
+    steps.checkout.outcome == 'success' }}
   env:
     BEFORE: ${{ github.event.before }}
     AFTER: ${{ github.event.after }}
@@ -214,7 +250,16 @@ assert_failure
 ```
 
   No prior setup dependency or success condition. Missing inputs reach the driver as errors. A failed checkout or cancellation prevents promotion. PRs and dispatches skip this step; trusted `main` dispatch retains manual publication authority.
-- [ ] **6. Run green:** repeat Step 4. Expect baseline success, every mutation rejected and diagnostics from both failing commands. Verify the all-files invocation and native job dependencies remain unchanged in `git diff -- .github/workflows/image-build.yaml`.
+- [ ] **6. Run green:** repeat Step 4. Expect baseline success, every mutation rejected and diagnostics from both failing commands. Require the jq contract to compare the parsed `if` exactly to `${{ !cancelled() && github.event_name == 'push' && steps.checkout.outcome == 'success' }}`. The `>-` scalar folds the line break to one space and strips the trailing newline. Verify the all-files invocation and native job dependencies remain unchanged in `git diff -- .github/workflows/image-build.yaml`.
+
+  Before committing, run both pinned hooks against the edited workflow:
+
+```bash
+env -u SKIP pre-commit run yamllint --files .github/workflows/image-build.yaml
+env -u SKIP pre-commit run actionlint --files .github/workflows/image-build.yaml
+```
+
+  Require `Passed` and exit 0 from each hook, with no skips. Retain strict yamllint, the 80-character limit and all existing rules and exceptions.
 - [ ] **7. Commit:**
 
 ```bash
