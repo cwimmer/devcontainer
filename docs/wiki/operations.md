@@ -46,7 +46,9 @@ See the [preview commands](../../CONTRIBUTING.md#tool-version-maintenance).
 
 The [contributor setup guide](../../CONTRIBUTING.md#development-setup-and-git-hooks)
 explains how `make install-dev-tools` provisions dependencies and installs
-hooks on each container start. The [source hook](testing.md#source-and-commit-gate)
+`pre-commit` and `commit-msg` on each container start. Follow the
+[commit rules](../../CONTRIBUTING.md#commit-messages) even for empty or
+docs-only commits. The [source hook](testing.md#source-and-commit-gate)
 runs once for matching staged paths without building or testing images. Base image changes reach
 the configured container only after the updated base has been published.
 Restarting repairs the source BATS cache and the separate workflow
@@ -71,8 +73,18 @@ before it runs later commands.
 
 The image workflow runs on pushes and pull requests targeting `main`,
 and supports manual dispatch. The `source` job runs
-`env -u SKIP pre-commit run --all-files` independently of native builds. PRs and
-non-main dispatches do not write packages. Manual runs bypass cache imports
+`env -u SKIP pre-commit run --all-files` independently of native builds.
+This checks files only. After successful checkout, non-cancelled pushes
+also run the [push driver](../../scripts/ci/validate-push.sh) even after
+setup or file failures. Use the [two-SHA preflight and recovery guide](../../CONTRIBUTING.md#push-preflight-and-recovery).
+Rerunning a failed push rechecks its original range. Preserve public history
+and push a compliant follow-up documenting the problem and any fix. Its new
+range excludes the rejected ancestor, whose changes can still be published.
+
+PRs and dispatches skip message checks. PRs and non-main dispatches stay
+read-only. Dispatch on current `main` deliberately overrides message checks,
+even for a rejected SHA, while retaining all other publication gates.
+Manual runs bypass cache imports
 by default; set `fresh=false` for a warm run. On main, each architecture
 can stage verified content without updating tags while pre-commit runs.
 A failed, skipped or cancelled `source` job fails the aggregate `build`
@@ -109,7 +121,8 @@ can miss the repository-wide annotations in `REUSE.toml`.
 - `scripts/update-devcontainer.sh` — remote update and mandatory full validation
 - `tests/test-remote-update-support.bats` — offline remote sequence and failure propagation
 - `tests/run-source-tests.sh` — shared source gate
-- `.pre-commit-config.yaml` — local and CI file checks
+- `.pre-commit-config.yaml` — file and message stages
+- `scripts/ci/validate-push.sh` — ordinary push preflight and event range
 - `scripts/ci/aggregate.sh` — aggregate validation result
 - `scripts/verify-opencode2.sh` — v2 image runtime verification
 - `.github/workflows/image-build.yaml` — CI triggers and conditional publication

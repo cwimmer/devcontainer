@@ -96,8 +96,8 @@ The startup suite invokes `make -C "$workspace" install-dev-tools` from
 outside a checkout with spaces in its path. It checks stage failures,
 rejects attempts to use a parent
 checkout, and verifies that inherited Git selectors cannot redirect hook
-installation. A real commit after two starts runs both the existing hook and
-the installed check. A conflicting `core.hooksPath` stays unchanged.
+installation. After two starts a real commit exercises both installed stages
+and each legacy hook once. A conflicting `core.hooksPath` stays unchanged.
 
 The focused wrapper accepts only explicit source BATS filenames. The
 [contributor source-testing guide](../../CONTRIBUTING.md#source-testing)
@@ -105,7 +105,7 @@ owns the commands; its [setup and hooks section](../../CONTRIBUTING.md#developme
 explains hook installation and the autoupdate warning. Hooks can be bypassed
 locally. The image workflow's `source` job runs
 `env -u SKIP pre-commit run --all-files` alongside native builds. This clears
-inherited skips and applies each hook's filters to all tracked files. Even
+inherited skips and applies each file hook's filters to all tracked files. Even
 for a docs-only diff, `source-tests` sees paths outside `docs/` and calls
 `make test_source` once. A clean runner downloads the pinned hook environments
 on first use. The source suite itself stays offline.
@@ -113,6 +113,20 @@ on first use. The source suite itself stays offline.
 The disposable hook test adds a local file check on an unchanged tracked
 file, supplies `SKIP` for both hooks and verifies that either can fail the
 run. Its small Makefile prevents recursive source runs.
+
+The [hook suite](../../tests/test-validation-hooks-support.bats) compares
+the [validator](../../scripts/validate-commit-message.sh), real `commit-msg`
+and [push driver](../../scripts/ci/validate-push.sh) on the same messages.
+It checks byte preservation, unchanged HEAD on rejection, trailer config
+isolation, merge parents, bypassed bad commits, follow-up ranges and history
+failures. All-files runs exclude `commit-message`.
+
+The suite also exposes a file failure and an invalid middle SHA together
+and checks aggregate failure despite successful trusted builds. The
+[native CI suite](../../tests/test-native-ci-support.bats) mutates the
+[workflow contract](../../tests/test_helper/native-workflow.jq) inputs to
+check checkout depth, event bindings, step order, cancellation, checkout
+and push guards, and release dependencies. These are offline checks.
 
 ## Image and complete remote checks
 
@@ -136,7 +150,7 @@ fails the case and the image test runner.
 host Python dependency setup. Make retains base metadata/BATS/gh smoke checks,
 v1 `opencode --version`, and the v2 pin/runtime verifier.
 
-The full validation target first runs all pre-commit checks with inherited
+The full validation target first runs all file checks with inherited
 `SKIP` cleared, then invokes both derived multi-platform Make targets in one graph.
 Their common base prerequisite runs once. Source/lint failure prevents any
 image build, including under parallel Make. The offline full-validation suite
@@ -157,7 +171,8 @@ inspects staged and unstaged changes, explicitly refreshes setup, and runs full
 validation even for unchanged pins. The remote-update BATS suite records exact
 Make and Git arguments and working directories, verifying that each failed stage
 stops later work. Its recorded `test_all` call establishes invocation only.
-CI requires all pre-commit checks and both architectures before tagging. The
+CI requires file checks, push message validation on pushes, and both
+architectures before tagging. The
 native CI suite checks the workflow gates, immutable image graph, cache
 choices, readback and partial retry offline. It parses the workflow and
 composite once and validates mutations in private JSON files. Release
@@ -227,12 +242,27 @@ all three indexes. Each downloaded index matched its registry digest.
 | `opencode` | `sha256:e326e307d5a5bb3ae0afc57cd7b974f21bad46eba2bfdd585a727d346961002e` |
 | `opencode2` | `sha256:24a6fdccbe4822074e1583d8d40cb1aa3d1185e1a7176519b93d990554de2549` |
 
+## RM-021 local verification — 2026-12-29
+
+At `bb533282d9320aff140ac3db47970dea4df11cc2` with only the two author
+guides and six wiki pages under edit, the hook, startup and native CI suites
+passed 68/68 via `bash tests/run-bats.sh`. `make test_source` passed 182/182.
+`env -u SKIP pre-commit run --all-files` passed all four file checks without
+running `commit-message` or changing files. The validator accepted all five
+[message examples](../../CONTRIBUTING.md#commit-messages).
+
+Hosted scheduling, including the dual failure case, and promotion outcomes
+remain unverified for [RM-021](roadmap.md#rm-021).
+
 ## Source map
 - `docs/wiki/roadmap.md` — source suite closeout and single-gate decision
 - Owner’s 2026-12-27 acceptance report and agent’s 2026-12-26 Phase 3 logs — separate local measurements
 - `CONTRIBUTING.md` — setup, commands, dependency and evidence boundaries
 - `Makefile` — post-start setup, hook installation, source/full and native/multi-platform image targets
-- `.pre-commit-config.yaml` — lint and filename-filtered source hook
+- `.pre-commit-config.yaml` — file and message stages
+- `scripts/validate-commit-message.sh` — shared policy and diagnostics
+- `scripts/ci/validate-push.sh` — push history checks
+- `tests/test_helper/commit-hooks.bash` — offline extraction of local hooks
 - `tests/run-source-tests.sh` — source suite selection, offline BATS cache check and external guards
 - `tests/run-bats.sh` — focused source wrapper
 - `tests/run-image-tests.sh` — image-only BATS runner
@@ -277,7 +307,7 @@ all three indexes. Each downloaded index matched its registry digest.
 - `scripts/update-devcontainer.sh` — remote update-and-validation driver
 - `tests/test-remote-update-support.bats` — offline remote sequence and failure propagation
 - `scripts/verify-opencode2.sh` — actual v2 pin/runtime verification
-- `.github/workflows/image-build.yaml` — all-files pre-commit gate, image tests and publication
+- `.github/workflows/image-build.yaml` — file and push checks, image tests and publication
 - `scripts/ci/aggregate.sh` — required source and selected matrix results
 - `.github/workflows/reuse.yaml` — separate compliance check
 - `scripts/ci/native.sh` — BATS selection for base image verification
