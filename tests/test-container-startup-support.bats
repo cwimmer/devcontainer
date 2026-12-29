@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 
 load 'test_helper/common'
+load 'test_helper/commit-hooks'
 load_bats_helpers
 
 setup_file() {
@@ -15,7 +16,7 @@ setup() {
     outside="$fixture/outside"
     mkdir -p -- "$fixture"/{bin,home,tmp} "$outside" "$repo"
 
-    for tool in awk bash cp dirname env git jq make pre-commit sed uname; do
+    for tool in awk bash cat cp dirname env git grep jq make pre-commit sed uname; do
         if ! executable=$(type -P "$tool"); then
             fail "$tool is required for the startup fixture"
             return 1
@@ -101,10 +102,8 @@ fi
 exec bash scripts/real-prerequisites.sh "$@"
 BASH
     echo 'exec workflow-parser "$@"' > "$workspace/scripts/ci/workflow-parser.sh"
-    cat > "$workspace/.pre-commit-config.yaml" <<'YAML'
-repos:
-  - repo: local
-    hooks:
+    copy_local_hooks "$REPO_ROOT" "$workspace"
+    cat >> "$workspace/.pre-commit-config.yaml" <<'YAML'
       - id: fixture-check
         name: Fixture check
         entry: bash check-fixture.bash
@@ -117,13 +116,33 @@ printf '%s\n' installed >> "$HOOK_LOG"
 BASH
 }
 
-write_legacy_hook() {
-    mkdir -p -- "${1%/*}"
-    cat > "$1" <<'SH'
+write_legacy_hooks() {
+    local name
+    mkdir -p -- "$1"
+    for name in pre-commit commit-msg; do
+        cat > "$1/$name" <<SH
 #!/bin/sh
-printf '%s\n' legacy >> "$HOOK_LOG"
+echo legacy-$name >> "\$HOOK_LOG"
 SH
-    chmod +x -- "$1"
+        chmod +x -- "$1/$name"
+        cp -p -- "$1/$name" "$fixture/$name-before"
+    done
+}
+
+assert_legacy_untouched() {
+    local name
+    for name in pre-commit commit-msg; do
+        cmp -- "$fixture/$name-before" "$1/$name"
+        assert_equal "$(stat -c %a "$1/$name")" "$(stat -c %a "$fixture/$name-before")"
+        [[ -x "$1/$name" && ! -e "$1/$name.legacy" ]]
+    done
+}
+
+assert_no_hooks() {
+    local name
+    for name in pre-commit commit-msg; do
+        [[ ! -e "$repo/.git/hooks/$name" && ! -e "$repo/.git/hooks/$name.legacy" ]]
+    done
 }
 
 startup() {
@@ -165,7 +184,11 @@ assert_stage_failure() {
 }
 
 @test "repeated startup runs in the spaced checkout and preserves both hooks" {
-    write_legacy_hook "$repo/.git/hooks/pre-commit"
+    local before
+    in_fixture "$repo" git add -- .pre-commit-config.yaml check-fixture.bash scripts/validate-commit-message.sh
+    in_fixture "$repo" git commit -qm baseline
+    write_legacy_hooks "$repo/.git/hooks"
+    capture_incoming_message "$repo"
 
     run startup "$repo"
     assert_success
@@ -178,12 +201,23 @@ assert_stage_failure() {
     assert_line 'Development container setup complete.'
     assert_stages "$repo" 4
 
-    in_fixture "$repo" git add -- .pre-commit-config.yaml check-fixture.bash
-    run in_fixture "$repo" git commit -qm fixture
+    [[ -x "$repo/.git/hooks/pre-commit" && -x "$repo/.git/hooks/commit-msg" ]]
+    mkdir "$repo/docs"
+    touch "$repo/docs/example.md"
+    in_fixture "$repo" git add -- docs/example.md
+    run in_fixture "$repo" git commit -qm 'docs: edit' -m 'Release-Bump: patch'
     assert_success
     run sort -- "$fixture/hooks"
     assert_success
-    assert_output $'installed\nlegacy'
+    assert_output $'installed\nlegacy-commit-msg\nlegacy-pre-commit'
+    before=$(in_fixture "$repo" git rev-parse HEAD)
+    printf 'docs: incomplete\n' > "$fixture/message"
+    run in_fixture "$repo" git commit --allow-empty --cleanup=verbatim -F "$fixture/message"
+    assert_failure 1
+    assert_output --partial 'Commit message: missing Release-Bump declaration'
+    assert_equal "$(in_fixture "$repo" git rev-parse HEAD)" "$before"
+    cmp -- "$fixture/message" "$repo/.git/incoming"
+    cmp -- "$repo/.git/incoming" "$repo/.git/COMMIT_EDITMSG"
 }
 
 @test "incompatible pre-commit blocks setup until restored" {
@@ -192,12 +226,12 @@ assert_stage_failure() {
     assert_stage_failure 1 'image prerequisites; rebuild with the updated published base'
     assert_output --partial 'pre-commit 91.2.3 required'
     assert_stages "$repo" 1
-    [[ ! -e $repo/.git/hooks/pre-commit ]]
+    assert_no_hooks
     rm -- "$fixture/stages"
     run startup "$repo" BAD_VERSION='pre-commit 91.2.3'
     assert_success
     assert_stages "$repo" 4
-    [[ -x $repo/.git/hooks/pre-commit ]]
+    [[ -x "$repo/.git/hooks/pre-commit" && -x "$repo/.git/hooks/commit-msg" ]]
 }
 
 assert_prerequisite_failure() {
@@ -207,6 +241,7 @@ assert_prerequisite_failure() {
     assert_stage_failure 1 'image prerequisites; rebuild with the updated published base'
     assert_stages "$repo" 1
     assert_output --partial "$diagnostic"
+    assert_no_hooks
     rm -- "$fixture/stages"
 }
 
@@ -229,6 +264,7 @@ assert_prerequisite_failure() {
     run startup "$repo" FAIL_COMMAND=prerequisites FAIL_STATUS=41
 
     assert_stage_failure 41 'image prerequisites; rebuild with the updated published base'
+    assert_no_hooks
     assert_stages "$repo" 1
 }
 
@@ -236,6 +272,7 @@ assert_prerequisite_failure() {
     run startup "$repo" FAIL_COMMAND=make FAIL_STATUS=42
 
     assert_stage_failure 42 'test dependencies'
+    assert_no_hooks
     assert_stages "$repo" 2
 }
 
@@ -243,20 +280,19 @@ assert_prerequisite_failure() {
     run startup "$repo" FAIL_COMMAND=workflow-parser FAIL_STATUS=44
     assert_stage_failure 44 'workflow parser'
     assert_stages "$repo" 3
-    [[ ! -e "$repo/.git/hooks/pre-commit" ]]
+    assert_no_hooks
 }
 
 @test "hook installation failure stops startup" {
     run startup "$repo" FAIL_COMMAND=pre-commit FAIL_STATUS=43
 
     assert_stage_failure 43 'Git hooks'
+    assert_no_hooks
     assert_stages "$repo" 4
 }
 
 @test "conflicting hooksPath blocks installation" {
-    local hook="$repo/custom-hooks/pre-commit"
-    write_legacy_hook "$hook"
-    cp -- "$hook" "$fixture/hook-before"
+    write_legacy_hooks "$repo/custom-hooks"
     in_fixture "$repo" git config --local core.hooksPath custom-hooks
 
     run startup "$repo"
@@ -265,17 +301,15 @@ assert_prerequisite_failure() {
     assert_output --partial 'core.hooksPath'
     assert_stages "$repo" 4
     assert_equal "$(in_fixture "$repo" git config --local core.hooksPath)" custom-hooks
-    cmp -- "$fixture/hook-before" "$hook"
-    [[ -x "$hook" && ! -e "$hook.legacy" ]]
-    [[ ! -e "$repo/.git/hooks/pre-commit" && ! -e "$repo/.git/hooks/pre-commit.legacy" ]]
+    assert_legacy_untouched "$repo/custom-hooks"
+    assert_no_hooks
 }
 
 @test "inherited Git state cannot redirect installation" {
     local foreign="$fixture/other repo"
     mkdir -- "$foreign"
     init_repo "$foreign"
-    write_legacy_hook "$foreign/.git/hooks/pre-commit"
-    cp -- "$foreign/.git/hooks/pre-commit" "$fixture/hook-before"
+    write_legacy_hooks "$foreign/.git/hooks"
     printf '%s\n' sentinel > "$foreign/staged"
     in_fixture "$foreign" git add -- staged
     cp -- "$foreign/.git/index" "$fixture/index-before"
@@ -284,23 +318,20 @@ assert_prerequisite_failure() {
         GIT_INDEX_FILE="$foreign/.git/index"
 
     assert_success
-    [[ -x "$repo/.git/hooks/pre-commit" ]]
-    cmp -- "$fixture/hook-before" "$foreign/.git/hooks/pre-commit"
+    [[ -x "$repo/.git/hooks/pre-commit" && -x "$repo/.git/hooks/commit-msg" ]]
+    assert_legacy_untouched "$foreign/.git/hooks"
     cmp -- "$fixture/index-before" "$foreign/.git/index"
-    [[ -x "$foreign/.git/hooks/pre-commit" && ! -e "$foreign/.git/hooks/pre-commit.legacy" ]]
 }
 
 @test "nested workspace cannot install into its parent" {
-    local child="$repo/nested workspace" hook="$repo/.git/hooks/pre-commit"
+    local child="$repo/nested workspace"
     install_fixture_files "$child"
-    write_legacy_hook "$hook"
-    cp -- "$hook" "$fixture/hook-before"
+    write_legacy_hooks "$repo/.git/hooks"
 
     run startup "$child"
 
     assert_stages "$child" 1
     assert_stage_failure 1 'Git checkout root'
     assert_line 'Expected the workspace itself to be the Git checkout root.'
-    cmp -- "$fixture/hook-before" "$hook"
-    [[ -x "$hook" && ! -e "$hook.legacy" ]]
+    assert_legacy_untouched "$repo/.git/hooks"
 }

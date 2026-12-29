@@ -30,7 +30,9 @@ confidence: high
 | `opencode.json` | OpenCode plugin and skill source configuration |
 | `AGENTS.md` | Repository-wide OpenCode conventions and wiki workflow guidance |
 | `.tool-versions` | Tracked symlink to the image's `/usr/local/share/asdf-tool-versions` |
-| `.pre-commit-config.yaml` | Pinned lint hooks and filename-filtered source test gate |
+| [Hook configuration](../../.pre-commit-config.yaml) | Source and lint checks at `pre-commit`; message validation at `commit-msg` |
+| [Message validator](../../scripts/validate-commit-message.sh) | Shared subject and release declaration rules |
+| [Push driver](../../scripts/ci/validate-push.sh) | Enumerates introduced commits and checks stored messages |
 
 The image and version-management relationships are summarized in
 [architecture](architecture.md). Test entry points are listed in
@@ -104,7 +106,9 @@ The image and version-management relationships are summarized in
 - `opencode.json` — OpenCode plugin and curated skill configuration
 - `AGENTS.md` — repository instructions and wiki workflow references
 - `.tool-versions` — symlink to the generated asdf defaults
-- `.pre-commit-config.yaml` — contributor quality-gate configuration
+- `.pre-commit-config.yaml` — hook installation and stages
+- `scripts/validate-commit-message.sh` — message policy
+- `scripts/ci/validate-push.sh` — push history and validation
 
 ## Confidence / gaps
 - Solid: Directory roles and the submodule relationship are grounded in tracked repository paths and configuration.

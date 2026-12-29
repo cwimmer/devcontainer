@@ -60,7 +60,7 @@ for normal container startup and automatic development setup.
 The BATS suites check tooling, version-update behavior, image build orchestration,
 devcontainer configuration, startup, and commit protection. The devcontainer
 suite checks the v2 storage mount and feature lock with jq. The commit suite
-exercises the local pre-commit hook in disposable Git repositories with a small
+exercises both local hook stages in disposable Git repositories with a small
 Make target that prevents recursive source runs. The startup suite checks
 failure handling and workspace ownership with isolated Git and pre-commit state.
 Docker operations and network responses are mocked for source-level scenarios.
@@ -86,7 +86,25 @@ checks.
 In the image workflow, the read-only `source` job and native AMD64 and ARM64
 builds start independently. `source` clears `SKIP` and runs pre-commit on all
 tracked files. The configured hooks run the source suite once and lint
-matching files. Both native runners select BATS from the checkout's
+matching files.
+
+The [message validator](../../scripts/validate-commit-message.sh) relies on
+Git to identify and normalize trailers. It maps `BREAKING CHANGE:` to
+`BREAKING-CHANGE:` for parsing without editing the input.
+`commit-msg` passes Git's message file regardless of staged paths. On pushes
+the [workflow](../../.github/workflows/image-build.yaml) checks out full
+history and passes `before`, `after` and `created` to the
+[push driver](../../scripts/ci/validate-push.sh). It walks all parents of
+`after`, subtracting the fixed exempt history and everything reachable from
+`before` (omit the latter only on creation with zero `before`). Each stored
+message goes to the same validator with its SHA. Missing inputs, incomplete
+history and read failures fail the check.
+
+After successful checkout, the push step runs even if setup or file checks
+failed, unless cancelled. Either failure fails `source`. PRs and dispatches
+skip the step; see [publication and override](operations.md#ci-and-publication).
+
+Both native runners select BATS from the checkout's
 `BATS_VERSION` for base verification. Each runner then supplies the verified
 base manifest as the local build context for both parallel variants. Each image
 must pass its runtime check. The aggregate `build` check requires the source
@@ -132,7 +150,9 @@ build or release gates.
 - `tests/test_helper/runner-server-probe.go` — isolated apphost lifecycle and bounded shutdown
 - `scripts/update-devcontainer.sh` — complete remote update/validation sequence
 - `tests/test-remote-update-support.bats` — remote driver command order and stop-on-failure checks
-- `.pre-commit-config.yaml` — shared source and lint hooks
+- `.pre-commit-config.yaml` — file and message stages
+- `scripts/validate-commit-message.sh` — subject, breaking indicators and Git trailer parsing
+- `scripts/ci/validate-push.sh` — graph subtraction and stored messages
 - `scripts/ci/aggregate.sh` — required results for `build`
 - `CONTRIBUTING.md` — current checkout storage and startup guidance
 

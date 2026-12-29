@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 
 load 'test_helper/common'
+load 'test_helper/commit-hooks'
 load_bats_helpers
 
 fixture_tool_path() {
@@ -20,13 +21,16 @@ setup() {
     local tool executable
     fixture="$BATS_TEST_TMPDIR/hook fixture"
     mkdir -p -- "$fixture"/{bin,home,tmp,repo}
-    for tool in bash dirname git jq pre-commit; do
+    parser_env=()
+    env_bin=$(fixture_tool_path env)
+    validator="$REPO_ROOT/scripts/validate-commit-message.sh"
+    for tool in bash dirname env git grep jq pre-commit mktemp rm cat cp sed; do
         executable=$(fixture_tool_path "$tool")
         ln -s -- "$executable" "$fixture/bin/$tool"
     done
     real_make=$(fixture_tool_path make)
     cd -- "$fixture/repo" || return
-    copy_source_hook > .pre-commit-config.yaml
+    copy_local_hooks "$REPO_ROOT" .
 
     cat > "$fixture/bin/make" <<'BASH'
 #!/usr/bin/env bash
@@ -59,42 +63,13 @@ BASH
     in_fixture git init -q --template=
     in_fixture git config --local user.name 'Hook tests'
     in_fixture git config --local user.email 'hooks@example.invalid'
+    in_fixture git commit -q --allow-empty -m historical
     in_fixture git add -- .
     in_fixture git commit -qm baseline
+    fixture_sha=$(in_fixture git rev-parse HEAD)
+    zero=0000000000000000000000000000000000000000
     in_fixture pre-commit install
-}
-
-copy_source_hook() {
-    # Keep the checked-in hook fields intact while excluding remote hooks and
-    # refusing non-system hooks, which could provision an environment.
-    awk '
-        BEGIN { print "repos:\n  - repo: local\n    hooks:" }
-        /^  - repo:/ {
-            local_repo = ($0 ~ /^  - repo: local[[:space:]]*$/)
-            hook = 0
-        }
-        local_repo && /^      - / {
-            hook = ($0 ~ /^      - id: source-tests[[:space:]]*$/)
-            if (hook) {
-                hooks++
-                print
-            }
-            next
-        }
-        hook && /^        / {
-            if ($0 ~ /^        language:/) {
-                languages++
-                if ($0 ~ /^        language: system[[:space:]]*$/) system_hooks++
-            }
-            print
-        }
-        END {
-            if (hooks != 1 || languages != 1 || system_hooks != 1) {
-                print "expected one local source-tests system hook" > "/dev/stderr"
-                exit 1
-            }
-        }
-    ' "$REPO_ROOT/.pre-commit-config.yaml"
+    capture_incoming_message .
 }
 
 in_fixture() {
@@ -123,7 +98,7 @@ assert_one_source_call() {
 @test "config and mixed commits run the source hook once while docs alone skip it" {
     stage_valid_config
 
-    run in_fixture git commit -qm 'valid config change'
+    run in_fixture git commit -qm 'test: valid config change' -m 'Release-Bump: patch'
     assert_success
     assert_one_source_call
     rm -- "$fixture/make-calls"
@@ -132,7 +107,7 @@ assert_one_source_call() {
     printf '%s\n' 'documentation' > docs/nested/note.md
     in_fixture git add -- docs/nested/note.md
 
-    run in_fixture git commit -qm 'documentation change'
+    run in_fixture git commit -qm 'test: documentation change' -m 'Release-Bump: patch'
     assert_success
     [[ ! -e "$fixture/make-calls" ]]
 
@@ -143,7 +118,7 @@ assert_one_source_call() {
     assert_success
     assert_output $'config.json\ndocs/nested/note.md'
 
-    run in_fixture git commit -qm 'mixed change'
+    run in_fixture git commit -qm 'test: mixed change' -m 'Release-Bump: patch'
     assert_success
     assert_one_source_call
 }
@@ -152,7 +127,7 @@ assert_one_source_call() {
     ln -s config.json tool-versions
     in_fixture git add -- tool-versions
 
-    run in_fixture git commit -qm 'add tool symlink'
+    run in_fixture git commit -qm 'test: add tool symlink' -m 'Release-Bump: patch'
     assert_success
     assert_one_source_call
 }
@@ -163,7 +138,7 @@ assert_one_source_call() {
     mkdir superpowers
     in_fixture git update-index --add --cacheinfo "160000,$commit,superpowers"
 
-    run in_fixture git commit -qm 'add submodule'
+    run in_fixture git commit -qm 'test: add submodule' -m 'Release-Bump: patch'
     assert_success
     assert_one_source_call
 }
@@ -189,7 +164,7 @@ printf '%s\n' "$1" > ../seen
 [[ ! -e ../reject ]]
 BASH
     in_fixture git add -- .pre-commit-config.yaml
-    in_fixture git commit -qm 'add file hook'
+    in_fixture git commit -qm 'test: add file hook' -m 'Release-Bump: patch'
     mkdir docs
     touch docs/note.md
     in_fixture git add -- docs/note.md
@@ -197,7 +172,16 @@ BASH
     run_all_files
     assert_success
     assert_one_source_call
+    refute_output --partial 'commit-message'
     assert_equal "$(<"$fixture/seen")" config.json
+
+    printf 'docs: edit\n\nRelease-Bump: patch\n' > "$fixture/message"
+    run in_fixture pre-commit run --hook-stage commit-msg --commit-msg-filename "$fixture/message"
+    assert_success
+    assert_output --partial 'commit-message'
+    refute_output --partial 'file-check'
+    refute_output --partial 'Source-only tests'
+    assert_one_source_call
 
     touch "$fixture/reject"
     run_all_files
@@ -222,7 +206,7 @@ BASH
     printf '%s\n' '{"valid":true,"repair":true}' > config.json
     cp -- config.json "$fixture/config-before"
 
-    run in_fixture git commit -qm 'invalid staged config'
+    run in_fixture git commit -qm 'test: invalid staged config' -m 'Release-Bump: patch'
     assert_failure
     assert_output --partial 'configuration invalid'
     assert_equal "$(in_fixture git rev-parse HEAD)" "$original_head"
@@ -235,7 +219,382 @@ BASH
     stage_valid_config
     rm -- "$fixture/bin/jq"
 
-    run in_fixture git commit -qm 'valid config without jq'
+    run in_fixture git commit -qm 'test: valid config without jq' -m 'Release-Bump: patch'
     assert_failure
     assert_output --partial 'jq required for validation'
+}
+
+check_message() {
+    local file="$fixture/message" example=patch
+    printf '%s' "$1" > "$file"
+    run in_fixture "$env_bin" "${parser_env[@]}" bash "$validator" "$file" "$fixture_sha"
+    printf '%s' "$1" | cmp - "$file"
+    refute_output --partial '::error::untrusted'
+    if [[ $2 == 0 ]]; then
+        assert_success
+        return
+    fi
+    assert_failure "$2"
+    assert_output --partial "$fixture_sha"
+    if [[ -n ${3:-} ]]; then
+        assert_output --partial "$3"
+    fi
+    if [[ $2 == 1 ]]; then
+        if [[ ${3:-} == breaking ]]; then example=major; fi
+        assert_output --partial $'Example:\nfix: update image tooling\n\nRelease-Bump: '"$example"
+        assert_output --partial 'consumers'
+        assert_output --partial 'patch for compatible fixes or maintenance'
+        assert_output --partial 'minor for backward-compatible capabilities'
+        assert_output --partial 'major for incompatibilities'
+        if [[ ${3:-} == duplicate ]]; then
+            assert_output --partial 'replace all declarations with one'
+        fi
+    fi
+}
+
+message_cases() {
+    local check=$1 subject footer marker
+    "$check" $'docs: clarify image selection\n\nRelease-Bump: patch\n' 0
+    "$check" $'feat: internal\n\nRefs: #123\nRelease-Bump: patch\n' 0
+    "$check" $'feat(image): add Ansible to the base image\n\nRelease-Bump: minor\nSigned-off-by: Example Author <author@example.org>\n' 0
+    "$check" $'build(base)!: move the base image to Ubuntu 26.04\n\nBREAKING CHANGE: consumers must support the new Ubuntu generation\nRelease-Bump: major\n' 0
+    "$check" $'custom: new generation\n\nRelease-Bump: major' 0
+    # Git normalizes whitespace and counts only the final trailer block.
+    "$check" $'docs: edit\n\nRelease-Bump: patch\n\nBody\n\nRelease-Bump:minor\n' 0
+    for subject in 'edit' 'docs(): edit' 'docs: ' 'docs:edit' 'docs!x: edit'; do
+        "$check" "$subject"$'\n\nRelease-Bump: patch\n' 1 subject
+    done
+    "$check" $'docs: edit\nRelease-Bump: patch\n' 1 missing
+    "$check" $'docs: edit\n\nRelease-Bump: patch\n\nMore prose\n' 1 missing
+    "$check" $'docs: edit\n\n> Release-Bump: patch\n' 1 missing
+    for footer in 'Release-Bump:' 'Release-Bump: patched' 'release-bump: patch' 'Release-Bump: PATCH'; do
+        "$check" $'docs: edit\n\n'"$footer"$'\n' 1 invalid
+    done
+    for footer in 'Release-Bump: patch' 'Release-Bump: minor' 'release-bump: unknown'; do
+        "$check" $'docs: edit\n\n'"$footer"$'\nRelease-Bump: patch\n' 1 duplicate
+    done
+    for marker in $'feat!: change\n\n' $'feat(image)!: change\n\n' \
+        $'feat: change\n\nBREAKING CHANGE: change\n' $'feat: change\n\nBREAKING-CHANGE: change\n'; do
+        "$check" "$marker"$'Release-Bump: patch\n' 1 breaking
+        "$check" "$marker"$'Release-Bump: minor\n' 1 breaking
+        "$check" "$marker"$'Release-Bump: major\nRefs: #123\n' 0
+    done
+    "$check" $'feat: change\n\nRelease-Bump: patch\nBREAKING CHANGE: change\n' 1 breaking
+    "$check" $'docs: edit\n\nBREAKING CHANGE: change\n\nRelease-Bump: patch\n' 1 breaking
+}
+
+check_hook() {
+    local before
+    before=$(in_fixture git rev-parse HEAD)
+    printf '%s' "$1" > "$fixture/message"
+    run in_fixture git commit --allow-empty --cleanup=verbatim -F "$fixture/message"
+    if [[ $2 == 0 ]]; then
+        assert_success
+    else
+        assert_failure "$2"
+        assert_line --regexp "^Commit message: .*${3:-}"
+        assert_equal "$(in_fixture git rev-parse HEAD)" "$before"
+    fi
+    cmp -- "$fixture/message" .git/incoming
+    cmp -- .git/incoming .git/COMMIT_EDITMSG
+}
+
+@test "installed hook enforces the message corpus without editing it" {
+    [[ -x .git/hooks/pre-commit && -x .git/hooks/commit-msg ]]
+    message_cases check_hook
+}
+
+@test "docs-only commits still need an explicit declaration" {
+    mkdir -p docs
+    touch docs/example.md
+    in_fixture git add -- docs/example.md
+    check_hook $'docs: edit\n' 1 missing
+    check_hook $'docs: edit\n\nRelease-Bump: patch\n' 0
+    [[ ! -e "$fixture/make-calls" ]]
+}
+
+@test "editor cleanup drops comments and retains embedded hashes" {
+    cat > "$fixture/bin/editor" <<'SH'
+#!/bin/sh
+printf 'docs: edit\n\nRefs: #123\nRelease-Bump: patch\n# Release-Bump: major\n' > "$1"
+SH
+    chmod +x "$fixture/bin/editor"
+    run in_fixture git -c core.editor=editor commit --allow-empty
+    assert_success
+    assert_output --partial 'commit-message'
+    run in_fixture git log -1 --format=%B
+    assert_output $'docs: edit\n\nRefs: #123\nRelease-Bump: patch'
+}
+
+@test "Git determines the final trailer block and normalizes whitespace" {
+    message_cases check_message
+}
+
+check_raw_parser() {
+    run in_fixture "$env_bin" "${parser_env[@]}" git interpret-trailers --parse <<< "$1"
+    assert_success
+    assert_output "$2"
+}
+check_parser_baseline() {
+    valid=$'docs: edit\n\nRelease-Bump: patch\n'
+    invalid=$'docs: edit\n\nRelease-Bump=patch\n'
+    check_raw_parser "$valid" 'Release-Bump: patch'
+    check_raw_parser "$invalid" ''
+}
+check_parser_isolation() {
+    check_raw_parser "$valid" ''
+    check_raw_parser "$invalid" 'Release-Bump= patch'
+    check_message "$valid" 0
+    check_message "$invalid" 1
+}
+
+@test "repository trailer settings cannot change message decisions" {
+    check_parser_baseline
+    in_fixture git config --local trailer.separators '='
+    check_parser_isolation
+}
+@test "user trailer settings cannot change message decisions" {
+    check_parser_baseline
+    in_fixture git config --file "$fixture/global.gitconfig" trailer.separators '='
+    parser_env=(GIT_CONFIG_GLOBAL="$fixture/global.gitconfig")
+    check_parser_isolation
+}
+@test "injected trailer settings cannot change message decisions" {
+    check_parser_baseline
+    parser_env=(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=trailer.separators GIT_CONFIG_VALUE_0='=')
+    check_parser_isolation
+}
+
+@test "without SHA the same rules apply without a commit identifier" {
+    printf 'docs: edit\n\nRelease-Bump: patch\n' > "$fixture/message"
+    run in_fixture bash "$validator" "$fixture/message"
+    assert_success
+    printf 'docs: edit\n\n::error::untrusted\n' > "$fixture/message"
+    run in_fixture bash "$validator" "$fixture/message"
+    assert_failure 1
+    assert_line --index 0 'Commit message: missing Release-Bump declaration'
+    refute_output --partial '::error::untrusted'
+}
+
+@test "input and parser errors fail distinctly even after complete parser output" {
+    run in_fixture bash "$validator" "$fixture/missing"
+    assert_failure 2
+    rm "$fixture/bin/git"
+    printf '#!/bin/bash\necho "Release-Bump: patch"\nexit 42\n' > "$fixture/bin/git"
+    chmod +x "$fixture/bin/git"
+    check_message $'docs: edit\n\nRelease-Bump: patch\n' 2 parser
+}
+
+run_range() {
+    local driver=scripts/ci/validate-push.sh
+    if [[ ! -f $driver ]]; then
+        mkdir -p scripts/ci
+        awk -v boundary="$fixture_sha" '
+            /^readonly boundary=8decb626a8cf06bd7b9b1b84159ac0bc262ae687$/ {
+                $0 = "readonly boundary=" boundary
+                replacements++
+            }
+            { print }
+            END { if (replacements != 1) exit 1 }
+        ' "$REPO_ROOT/$driver" > "$driver"
+    fi
+    run in_fixture bash "$driver" "$@"
+    assert_equal "$(ls -A "$fixture/tmp")" ''
+}
+
+store_message() {
+    local flags=()
+    if [[ $2 == 1 ]]; then flags+=(--no-verify); fi
+    printf '%s' "$1" > "$fixture/message"
+    in_fixture git commit -q --allow-empty --cleanup=verbatim "${flags[@]}" -F "$fixture/message"
+    in_fixture git cat-file commit HEAD > "$fixture/object"
+    sed '1,/^$/d' "$fixture/object" | cmp - "$fixture/message"
+}
+
+check_range() {
+    local start end
+    start=$(in_fixture git rev-parse HEAD)
+    store_message "$1" "$2"
+    end=$(in_fixture git rev-parse HEAD)
+    run_range "$start" "$end"
+    if [[ $2 == 0 ]]; then
+        assert_success
+    else
+        assert_failure "$2"
+        assert_line --regexp "^Commit message \($end\): .*${3:-}"
+    fi
+}
+
+@test "range matches installed message decisions" {
+    message_cases check_range
+}
+
+make_mixed_push() {
+    before=$(in_fixture git rev-parse HEAD)
+    store_message $'docs: start\n\nRelease-Bump: patch\n' 0
+    store_message $'docs: bypass\n' 1
+    bad=$(in_fixture git rev-parse HEAD)
+    store_message $'docs: finish\n\nRelease-Bump: patch\n' 0
+    tip=$(in_fixture git rev-parse HEAD)
+}
+
+commit_invalid_config() {
+    printf '%s\n' '{"valid":false}' > config.json
+    in_fixture git add -- config.json
+    in_fixture "$env_bin" SKIP=source-tests git commit -qm 'test: break configuration' -m 'Release-Bump: patch'
+    tip=$(in_fixture git rev-parse HEAD)
+}
+
+@test "file failure and invalid middle message both surface and block promotion" {
+    make_mixed_push
+    commit_invalid_config
+    run_all_files
+    assert_failure 1
+    assert_output --partial 'configuration invalid'
+    run_range "$before" "$tip" false
+    assert_failure 1
+    assert_output --partial "$bad"
+    run bash "$REPO_ROOT/scripts/ci/aggregate.sh" push refs/heads/main failure skipped success
+    assert_failure
+}
+
+@test "valid push messages cannot erase a file failure" {
+    commit_invalid_config
+    run_all_files
+    assert_failure 1
+    assert_output --partial 'configuration invalid'
+    run_range "$fixture_sha" "$tip" false
+    assert_success
+    run bash "$REPO_ROOT/scripts/ci/aggregate.sh" push refs/heads/main failure skipped success
+    assert_failure
+}
+
+@test "invalid middle blocks its push but not a compliant follow-up" {
+    make_mixed_push
+    # A tip-only check would pass.
+    run in_fixture bash "$validator" "$fixture/message" "$tip"
+    assert_success
+    run_range "$before" "$tip" false
+    assert_failure 1
+    assert_output --partial "$bad"
+    check_range $'docs: record correction\n\nRelease-Bump: patch\n' 0
+}
+
+@test "rollout and creation report every rejection including the first child of B" {
+    store_message $'docs: first\n' 1
+    first=$(in_fixture git rev-parse HEAD)
+    store_message $'docs: next\n\nRelease-Bump: wrong\n' 1
+    tip=$(in_fixture git rev-parse HEAD)
+    run_range "$(in_fixture git rev-parse "$fixture_sha^")" "$tip"
+    assert_failure 1
+    assert_output --partial "$first"
+    assert_output --partial "$tip"
+    run_range "$zero" "$tip" true
+    assert_failure 1
+    assert_output --partial "$first"
+    assert_output --partial "$tip"
+}
+
+@test "valid batches exclude B and its ancestors on ordinary pushes, rollout and creation" {
+    store_message $'docs: start\n\nRelease-Bump: patch\n' 0
+    store_message $'docs: finish\n\nRelease-Bump: patch\n' 0
+    tip=$(in_fixture git rev-parse HEAD)
+    run_range "$fixture_sha" "$tip" false
+    assert_success
+    run_range "$(in_fixture git rev-parse "$fixture_sha^")" "$tip"
+    assert_success
+    run_range "$zero" "$tip" true
+    assert_success
+}
+
+diverge() {
+    side=$(in_fixture git commit-tree 'HEAD^{tree}' -p HEAD -m "$1")
+    store_message $'docs: main\n\nRelease-Bump: patch\n' 0
+}
+
+@test "a rejected pending merge can be completed with a valid message" {
+    diverge $'docs: side\n\nRelease-Bump: patch'
+    run in_fixture git merge --no-ff -m 'merge: integrate' "$side"
+    assert_failure
+    assert_output --partial 'Commit message: missing'
+    assert_equal "$(<.git/MERGE_HEAD)" "$side"
+    in_fixture git commit -qm 'merge: integrate' -m 'Release-Bump: patch'
+    run_range "$fixture_sha" "$(in_fixture git rev-parse HEAD)"
+    assert_success
+}
+
+@test "a bypassed merge declaration fails even with valid parents" {
+    diverge $'docs: side\n\nRelease-Bump: patch'
+    in_fixture git merge --no-ff --no-verify -m $'merge: integrate\n\nRelease-Bump: other' "$side"
+    tip=$(in_fixture git rev-parse HEAD)
+    run_range "$fixture_sha" "$tip"
+    assert_failure 1
+    assert_output --partial "$tip"
+}
+
+@test "a valid merge cannot mask an invalid side commit" {
+    diverge 'docs: side'
+    in_fixture git merge --no-ff -m $'merge: integrate\n\nRelease-Bump: patch' "$side"
+    run_range "$fixture_sha" "$(in_fixture git rev-parse HEAD)"
+    assert_failure 1
+    assert_output --partial "$side"
+}
+
+@test "range requires full commit IDs and a consistent creation flag" {
+    run_range
+    assert_failure 2
+    run_range "$fixture_sha"
+    assert_failure 2
+    for id in '' "${fixture_sha:0:10}" "$zero" "$(in_fixture git rev-parse 'HEAD^{tree}')" \
+        ffffffffffffffffffffffffffffffffffffffff; do
+        run_range "$id" "$fixture_sha"
+        assert_failure 2
+        run_range "$fixture_sha" "$id"
+        assert_failure 2
+    done
+    run_range "$zero" "$fixture_sha" false
+    assert_failure 2
+    for flag in true '' yes; do
+        run_range "$fixture_sha" "$fixture_sha" "$flag"
+        assert_failure 2
+    done
+    run_range "$fixture_sha" "$fixture_sha" false extra
+    assert_failure 2
+}
+
+@test "range rejects wrong checkout, unreachable boundary and shallow history" {
+    root=$(in_fixture git rev-parse HEAD^)
+    run_range "$fixture_sha" "$root"
+    assert_failure 2
+    assert_output --partial 'HEAD'
+    in_fixture git checkout -q --detach "$root"
+    run_range "$zero" "$root" true
+    assert_failure 2
+    assert_output --partial 'boundary'
+    in_fixture git checkout -q --detach "$fixture_sha"
+    printf '%s\n' "$root" > .git/shallow
+    run_range "$root" "$fixture_sha"
+    assert_failure 2
+    assert_output --partial 'shallow'
+}
+
+@test "partial walk and commit read failures are tool errors" {
+    store_message $'docs: valid\n\nRelease-Bump: patch\n' 0
+    tip=$(in_fixture git rev-parse HEAD)
+    mv "$fixture/bin/git" "$fixture/bin/real-git"
+    cat > "$fixture/bin/git" <<'SH'
+#!/bin/bash
+case "$(<"$HOME/../fault"):$1" in
+    walk:rev-list) real-git rev-parse HEAD; exit 42 ;;
+    read:cat-file) if [[ $2 == commit ]]; then exit 42; fi ;;
+esac
+exec real-git "$@"
+SH
+    chmod +x "$fixture/bin/git"
+    for fault in walk read; do
+        echo "$fault" > "$fixture/fault"
+        run_range "$fixture_sha" "$tip"
+        assert_failure 2
+        assert_output --partial "$fault"
+    done
 }

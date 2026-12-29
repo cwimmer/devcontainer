@@ -12,8 +12,24 @@
   or documentation work near the relevant material so VS Code Todo Tree
   can identify it. Link related wiki records rather than maintaining
   duplicate task lists.
-- All commit messages you suggest or author must comply with
-  [Conventional Commits v1.0.0](https://www.conventionalcommits.org/en/v1.0.0/).
+
+## Commit messages
+
+Every suggested or authored commit, including docs, tests, metadata, empty
+commits and merges, must follow [Conventional Commits v1.0.0](https://www.conventionalcommits.org/en/v1.0.0/).
+Use `type(scope)!: description` with a nonempty type and nonblank description.
+Scope and `!` are optional; a supplied scope must be nonblank. Leave a blank
+line after the subject and before the final trailer block. Include exactly
+one single-line, column-one `Release-Bump: patch`, `Release-Bump: minor` or
+`Release-Bump: major` there, spelled exactly as shown.
+
+Assess consumers of the base and both OpenCode images together: `patch` for
+compatible fixes or maintenance, `minor` for backward-compatible capabilities,
+`major` for incompatibilities. Never infer impact from type, files, PR metadata
+or other commits. A subject `!` immediately before `:` or a line starting
+with `BREAKING CHANGE:` or `BREAKING-CHANGE:` requires `major`. Indent
+examples. Use Git-recognized trailers such as `Refs: #123`.
+See [examples and recovery](CONTRIBUTING.md#commit-messages).
 
 ## Testing philosophy
 

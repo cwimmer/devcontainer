@@ -40,6 +40,11 @@ bash scripts/ci/workflow-parser.sh setup
 `bash scripts/ci/workflow-parser.sh check` prints the verified executable
 path offline. Source checks never install it or use a global `yq`.
 
+Startup runs `pre-commit install --install-hooks` to install both `pre-commit`
+and `commit-msg` and prepare their environments. Run it from the checkout root
+to reinstall. Plain `pre-commit install` also installs both stages and leaves
+environment setup until needed. Keep existing hooks in migration mode.
+
 Normal commits with existing staged paths outside `docs/`, including symlinks
 and submodules, run the entire source suite once. The source hook skips
 docs-only commits. Independently, yamllint, ShellCheck and actionlint each
@@ -59,14 +64,129 @@ The remote `/update-devcontainer` driver intentionally runs it before updating
 image pins, then stages `.pre-commit-config.yaml` with the three Dockerfiles so
 the refreshed hook revisions are included in the reviewed update.
 
+## Commit messages
+
+The `commit-msg` hook checks every proposed message, including docs, tests,
+metadata, empty commits and real merges. Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/):
+`type(scope)!: description`. Supply a nonempty type and nonblank description.
+The parenthesized scope and `!` are optional; a supplied scope must be nonblank.
+Leave a blank line after the subject and between any body and the final trailers.
+
+Choose one declaration for consumers of the base and both OpenCode images
+together. Never infer it from type, changed paths, PR metadata or other commits.
+
+**Patch** — compatible fixes or maintenance:
+
+```text
+docs: clarify image selection
+
+Release-Bump: patch
+```
+
+**Minor** — backward-compatible capabilities:
+
+```text
+feat(image): add Ansible to the base image
+
+Release-Bump: minor
+Signed-off-by: Example Author <author@example.org>
+```
+
+**Major** — incompatibilities:
+
+```text
+build(base)!: move the base image to Ubuntu 26.04
+
+BREAKING CHANGE: consumers must support the new Ubuntu generation
+Release-Bump: major
+```
+
+A subject `!` immediately before `:` or any line starting with
+`BREAKING CHANGE:` or `BREAKING-CHANGE:` requires `major`. Indent examples,
+including those inside Markdown fences. You may declare `major` without a marker.
+
+Git's `interpret-trailers --parse` determines the final block and normalizes
+whitespace. The validator converts `BREAKING CHANGE:` to `BREAKING-CHANGE:`
+in the input to Git only. Use exactly one `Release-Bump` in that block,
+with the case and lowercase value shown. Use `Refs: #123` for references;
+Git can ignore `Refs #123` or the whole block containing it.
+An internal `feat` can be maintenance:
+
+```text
+feat(ci): add a workflow check
+
+Refs: #123
+Release-Bump: patch
+```
+
+Replace Git's generated merge subject and assess the merge itself:
+
+```text
+merge: integrate build fixes
+
+Release-Bump: patch
+```
+
+Check a file with `bash scripts/validate-commit-message.sh FILE [SHA]`.
+The optional SHA labels diagnostics. The hook checks the file Git supplies.
+Use `git commit --no-verbose` if the editor includes a generated diff.
+Exit 0 means accepted, 1 reports a
+policy violation with a sample correction, and 2 indicates a usage, read or
+parser error. Reassess the impact before using an example. For duplicates,
+replace all declarations with one. The validator leaves the file intact.
+After local rejection HEAD stays put. Save a copy if needed. For an ordinary
+rejected `git commit`, edit and retry the preserved message:
+
+```sh
+git commit -e -F "$(git rev-parse --git-path COMMIT_EDITMSG)"
+```
+
+If the hook rejects `git merge`, Git preserves the pending merge message in
+`MERGE_MSG`. `COMMIT_EDITMSG` may still contain an earlier commit's message.
+Edit the file named by `git rev-parse --git-path MERGE_MSG`, save it, then
+run `git commit` to review the corrected message and complete the merge.
+
+## Push preflight and recovery
+
+From a full checkout at the proposed tip, verify the live `main` SHA and
+check the ordinary push range before pushing:
+
+```sh
+before=$(git ls-remote --exit-code https://github.com/cwimmer/devcontainer.git refs/heads/main | cut -f1)
+git merge-base --is-ancestor "$before" HEAD &&
+bash scripts/ci/validate-push.sh "$before" "$(git rev-parse HEAD)"
+```
+
+Stop on nonzero status. Resolve missing history or remote drift and repeat.
+The driver checks every newly reachable commit across all parents, including
+side commits and merges. The fixed last exempt commit is
+`8decb626a8cf06bd7b9b1b84159ac0bc262ae687`; its ancestors are also exempt.
+Include all subsequent commits with the enforcing workflow in the first
+rollout push. Later pushes exclude everything reachable from their old tip.
+
+If message validation fails on a push to `main`, GitHub already has the
+commits. Promotion stops. A rerun checks the same range. Read each reported
+SHA and reason, assess consumer impact, then document the issue and any fix
+in a compliant follow-up commit and push normally. Keep published history
+immutable: never amend, rebase or force-push it. A successful follow-up can
+publish the earlier changes while the invalid ancestor remains public.
+Do not infer a missing historical declaration.
+
+PRs and manual dispatches skip message validation. PRs and dispatches off
+`main` stay read-only. A manual dispatch on current `main` is an intentional
+override: it can publish even a previously rejected SHA after the remaining
+checks pass. It leaves the same history gap.
+
 ## Source testing
 
 After startup, use `make test_source` for the source suite alone. To reproduce
-the CI check, including lint and the source suite, run:
+the CI file checks, including lint and the source suite, run:
 
 ```sh
 env -u SKIP pre-commit run --all-files
 ```
+
+This runs only the file stage. Use the separate message and range checks above.
 
 `make test_source` runs the source BATS suites, including source contracts
 and mocked updater/Docker orchestration. It needs no Python test venv and
@@ -189,7 +309,7 @@ On GitHub, the AMD64 and ARM64 runners each test their own base and then
 build both OpenCode variants in parallel from its verified OCI manifest.
 PRs and non-main dispatches stay read-only. On main, successful runners can
 stage untagged content in GHCR while pre-commit runs. The release job checks
-both sets of digests after all pre-commit and image
+both sets of digests after all required source and image
 checks pass. Re-run just a failed release to reuse its tested artifacts;
 check the job summary for any tags already updated. A newer main commit
 supersedes older releases. Manual dispatch defaults to a fresh build;
@@ -279,7 +399,7 @@ updatecli pipeline diff --config updatecli.d/reuse.yaml \
   --disable-changelog --disable-version-check
 ```
 
-`make pre-commit` still installs, updates and runs hooks. After changing the
+`make pre-commit` installs both stages, updates pins and runs file checks. After changing the
 CLI pin, CI provisions that exact version. Startup checks the same pin, so
 rebuild with the updated published base if the installed version differs.
 

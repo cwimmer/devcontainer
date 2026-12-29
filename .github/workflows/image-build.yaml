@@ -23,9 +23,11 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
+        id: checkout
         uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.sha }}
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
           persist-credentials: false
 
       - name: Provision host test prerequisites
@@ -59,6 +61,16 @@ jobs:
 
       - name: Run all pre-commit checks
         run: env -u SKIP pre-commit run --all-files
+
+      - name: Validate pushed commit messages
+        if: >-
+          ${{ !cancelled() && github.event_name == 'push' &&
+          steps.checkout.outcome == 'success' }}
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+          CREATED: ${{ github.event.created }}
+        run: bash scripts/ci/validate-push.sh "$BEFORE" "$AFTER" "$CREATED"
 
   native:
     if: >-
