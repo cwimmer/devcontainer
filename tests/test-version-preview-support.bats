@@ -50,6 +50,7 @@ setup() {
         assert_failure
         assert_output --partial '::warning::'
         grep -F 'refused' "$GITHUB_STEP_SUMMARY"
+        if [[ $scenario == partial ]]; then grep -F discovery_failed "$GITHUB_STEP_SUMMARY"; fi
         if [[ $scenario == changed ]]; then grep -F invalid_inventory "$GITHUB_STEP_SUMMARY"; fi
         refute_output --partial 'v1.0.0'
         ! grep -F 'v1.0.0' "$GITHUB_STEP_SUMMARY" || return 1
@@ -202,6 +203,28 @@ CASES
     assert_refused 2
 }
 
+@test "explicit main history cannot hide a tagged predecessor on a merge's second parent" {
+    new_history
+    seed_release v1.0.0
+    tagged=$(git commit-tree -p HEAD -m $'feat: change\n\nRelease-Bump: minor' 'HEAD^{tree}')
+    git tag v1.0.1 "$tagged"
+    git merge -q --no-ff "$tagged" -m $'fix: merge\n\nRelease-Bump: patch'
+    push_batch patch
+    change_request '.main_releases=[.prior_release]'
+    preceding failed_checks "$(git rev-parse v1.0.0)" "$tagged"
+    preceding failed_checks "$tagged" "$before"
+    preview
+    assert_refused 2
+    jq -e '.refusal_reason=="invalid_release_history"' <<<"$output"
+    # Either endpoint alone contradicts the baseline, even across a gap.
+    cp "$request" "$request.orig"
+    for i in 0 1; do
+        jq "del(.predecessors[$i])" "$request.orig" > "$request"
+        preview
+        assert_refused 2
+    done
+}
+
 @test "active history rejects missing, stale and contradictory evidence" {
     new_history
     seed_release v2.0.0
@@ -255,7 +278,7 @@ CASES
     PATH="$BATS_TEST_TMPDIR/shims:$PATH" preview
     assert_refused 2
     for body in 'exit 127' 'echo v1.4.3; exit 1' 'echo v1.04.3' 'echo v1.4.2' \
-        'echo v1.4.3; echo v1.4.4' 'echo v1.4.3'; do
+        'echo v1.4.3; echo v1.4.4' 'printf "v1.4.3\0junk\n"' 'echo v1.4.3'; do
         cat > "$BATS_TEST_TMPDIR/svu" <<'BASH'
 #!/bin/bash
 if [[ $1 == --version ]]; then echo 'GitVersion:    3.4.4'; exit; fi
@@ -270,6 +293,12 @@ BASH
             assert_refused 2
         fi
     done
+    cat > "$BATS_TEST_TMPDIR/svu" <<'BASH'
+#!/bin/bash
+if [[ $1 == --version ]]; then printf 'GitVersion: 3.4.4\0\n'; else echo v1.4.3; fi
+BASH
+    PATH="$BATS_TEST_TMPDIR:$PATH" preview
+    assert_refused 2
 }
 
 assert_refused() {
@@ -295,7 +324,7 @@ assert_refused() {
 @test "repeated hypothetical pushes retain the smallest winning SHA and ignore aliases" {
     new_history
     push_batch minor patch minor
-    for name in other v1 v1.2 v1.2.3-rc1 v01.2.3 v1.02.3 v1.2.03 v1.2.3+build; do
+    for name in other $'other\xc2\xa0tag' v1 v1.2 v1.2.3-rc1 v01.2.3 v1.02.3 v1.2.03 v1.2.3+build; do
         git tag "$name"
     done
     snapshot_tags

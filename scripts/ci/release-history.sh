@@ -15,7 +15,7 @@ verify_inventory() {
         ($refs | split("\n") | map(select(length>0) | split("\t") |
             select(.[0] | canonical))) as $local |
         if (.tags | type=="array" and all(.[];
-            (.ref | test("^refs/tags/[^[:space:][:cntrl:]]+\\z")) and
+            (.ref | test("^refs/tags/[^\u0000-\u0020\u007f]+\\z")) and
             (.oid | test("^[0-9a-f]{40}\\z")))) and
             ([.tags[] | select(.ref | canonical) | [.ref,.oid]] | sort) == ($local|sort)
         then $local[] | @tsv else error("inconsistent release inventory") end
@@ -47,8 +47,8 @@ select_prior() {
     git rev-list "$before" > "$dir/reachable" || return 2
     git rev-list --first-parent "$before" > "$dir/first" || return 2
 
-    # A merged side tag needs explicit main history. Never allow that
-    # history to hide a first-parent release or invent a tag/commit pair.
+    # A merged side tag needs explicit main history. Both ends of a known
+    # main push belong to that history regardless of merge parent order.
     jq -er --rawfile tags "$dir/releases" --rawfile reachable "$dir/reachable" \
         --rawfile first "$dir/first" '
         ($reachable | split("\n") | INDEX(.)) as $all |
@@ -58,7 +58,7 @@ select_prior() {
         (if has("main_releases") then .main_releases else
             if all($known[]; $line[.sha]) then $known else error("ambiguous releases") end
         end) as $main |
-        ($main | INDEX(.sha)) as $recorded |
+        INDEX(($main[].sha), (.predecessors[] | .before,.after); .) as $recorded |
         if ($main|type=="array") and
            $main[0]=={tag:"v1.0.0",sha:.activation.after} and $main[-1]==.prior_release and
            ([$known[] | select($line[.sha] or $recorded[.sha])]==$main)

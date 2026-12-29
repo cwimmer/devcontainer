@@ -26,6 +26,11 @@ emit() {
             (if $covering then {covering_release:$covering} else {} end)'
 }
 
+# Read through EOF, rejecting any NUL before Bash can discard it.
+read_svu_output() {
+    if IFS= read -r -d '' "$1"; then return 2; fi
+}
+
 increment() {
     local bump=$1 prior=$2 svu_bin version result
     local tag='^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$'
@@ -39,14 +44,16 @@ increment() {
         GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ALLOW_PROTOCOL=
         GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1 GIT_OPTIONAL_LOCKS=0)
     : > "$dir/empty.yml" || return 2
-    version=$("${clean[@]}" "$svu_bin" --version) || return 2
+    "${clean[@]}" "$svu_bin" --version > "$dir/version" || return 2
+    read_svu_output version < "$dir/version" || return 2
     [[ $(awk '$1=="GitVersion:" {print $2}' <<<"$version") == 3.4.4 ]] || return 2
     "${clean[@]}" "$svu_bin" "$bump" --tag.pattern "$prior" --config "$dir/empty.yml" \
         > "$dir/result" || return 2
-    mapfile -t result < "$dir/result" || return 2
-    [[ ${#result[@]} == 1 && ${result[0]} =~ $tag && ${result[0]} != "$prior" ]] || return 2
-    printf '%s\n' "$prior" "${result[0]}" | sort -V -C || return 2
-    printf '%s\n' "${result[0]}"
+    read_svu_output result < "$dir/result" || return 2
+    result=${result%$'\n'}
+    [[ $result =~ $tag && $result != "$prior" ]] || return 2
+    printf '%s\n' "$prior" "$result" | sort -V -C || return 2
+    printf '%s\n' "$result"
 }
 
 refuse() {
