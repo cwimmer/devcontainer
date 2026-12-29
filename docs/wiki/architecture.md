@@ -104,6 +104,18 @@ After successful checkout, the push step runs even if setup or file checks
 failed, unless cancelled. Either failure fails `source`. PRs and dispatches
 skip the step; see [publication and override](operations.md#ci-and-publication).
 
+The advisory [push adapter](../../scripts/ci/preview-push.sh) checks the
+original event against the checkout and captures the remote tag inventory.
+The [offline calculator](../../scripts/ci/version-preview.sh) shares the
+[range reader](../../scripts/ci/push-range.sh) with mandatory validation.
+It ranks accepted declarations and checks direct tag IDs before peeling
+commits. Live previews assume hypothetical U24 activation. In active
+fixtures, [release history](../../scripts/ci/release-history.sh) constrains
+the baseline by ancestry and recorded main endpoints. Git alone cannot
+establish push outcomes. The [RM-024 interface](../../CONTRIBUTING.md#rm-024-request-and-result)
+accepts those records and returns a proposal, pending result, replay or
+refusal. No release job reads the result.
+
 Both native runners select BATS from the checkout's
 `BATS_VERSION` for base verification. Each runner then supplies the verified
 base manifest as the local build context for both parallel variants. Each image
@@ -152,7 +164,11 @@ build or release gates.
 - `tests/test-remote-update-support.bats` — remote driver command order and stop-on-failure checks
 - `.pre-commit-config.yaml` — file and message stages
 - `scripts/validate-commit-message.sh` — subject, breaking indicators and Git trailer parsing
-- `scripts/ci/validate-push.sh` — graph subtraction and stored messages
+- `scripts/ci/validate-push.sh` — mandatory event checks
+- `scripts/ci/push-range.sh` — graph subtraction and stored messages
+- `scripts/ci/preview-push.sh` — event and inventory adapter
+- `scripts/ci/version-preview.sh` — ordering, ranking and explicit svu increments
+- `scripts/ci/release-history.sh` — tag and lineage checks
 - `scripts/ci/aggregate.sh` — required results for `build`
 - `CONTRIBUTING.md` — current checkout storage and startup guidance
 

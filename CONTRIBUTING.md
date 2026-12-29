@@ -128,6 +128,7 @@ Release-Bump: patch
 ```
 
 Check a file with `bash scripts/validate-commit-message.sh FILE [SHA]`.
+Add `--print-bump` before `FILE` to print the accepted declaration on success.
 The optional SHA labels diagnostics. The hook checks the file Git supplies.
 Use `git commit --no-verbose` if the editor includes a generated diff.
 Exit 0 means accepted, 1 reports a
@@ -177,6 +178,116 @@ PRs and manual dispatches skip message validation. PRs and dispatches off
 override: it can publish even a previously rejected SHA after the remaining
 checks pass. It leaves the same history gap.
 
+## Image version preview
+
+On a `main` push, the Actions `source` summary shows one conditional
+proposal for Base and both OpenCode images. Direct pushes, docs and merges
+count. The highest validated `Release-Bump` across `before..after` wins
+once (`major` > `minor` > `patch`; smallest full SHA breaks ties). Declare
+`major` for a new Ubuntu generation. The calculator reads declarations,
+never Dockerfile differences. No preview reserves a version, writes refs
+or feeds publication. The existing U24 release can still skip an older run.
+
+### Reproduce a hypothetical push
+
+Use Bash, Git, jq, GNU tools and a full checkout at `after` with the
+[exempt boundary](#push-preflight-and-recovery) reachable from `before`.
+Provision `svu` **3.4.4** locally for source tests and active increments.
+If installed through asdf without a local selection, export
+`ASDF_SVU_VERSION=3.4.4`. Startup and source tests do not install it.
+
+This example treats the last first-parent step as a hypothetical push.
+For an actual push or rerun use the original payload's `repository.full_name`,
+`ref`, `before`, `after`, `created`, `deleted` and `forced` values. Only
+ordinary forward `push` events with the flags below qualify. Never derive
+the original range from today's branch tip or the payload's commit list.
+
+```bash
+(
+  set -euo pipefail
+  before=$(git rev-parse HEAD^1)
+  after=$(git rev-parse HEAD)
+  remote=${PREVIEW_REMOTE:-https://github.com/cwimmer/devcontainer.git}
+  tags=$(git ls-remote --refs --tags "$remote" |
+    jq -Rn '[inputs | split("\t") |
+      if length == 2 then {oid:.[0],ref:.[1]} else error("bad tag row") end]')
+  jq -n --arg before "$before" --arg after "$after" --argjson tags "$tags" '
+    {event:"push",repository:"cwimmer/devcontainer",ref:"refs/heads/main",
+     $before,$after,created:false,deleted:false,forced:false,
+     mode:"preview",$tags,activation:null,prior_release:null,
+     predecessors:[],disposition:null}' |
+    bash scripts/ci/version-preview.sh
+)
+```
+
+Only inventory capture needs remote access. For an offline fixture set
+`PREVIEW_REMOTE` to an independent full mirror. Capture **direct** tag
+object IDs, including annotations, before peeling to commits. An empty
+array means discovery succeeded with no tags. Stop on discovery failure.
+Missing inventory, shallow or missing history, and mismatched full tags
+cannot establish a baseline. Restore the full checkout and recapture the
+inventory. With no canonical `vMAJOR.MINOR.PATCH` tags, `preview` proposes
+`v1.0.0` regardless of winner. Existing full tags require release context.
+
+### RM-024 request and result
+
+The offline command reads one JSON object on stdin. Use full lowercase
+40-digit Git IDs. The push identity is `(repository, ref, before, after)`;
+run numbers and attempts do not create pushes. Only `preview` runs live.
+For offline scenarios change the example's jq object as follows:
+
+- **Activation:** use `mode:"activate",activation:{$before,$after}` for
+  exactly the approved first U24 push. Keep the other context empty.
+  RM-024 must rule out prior or partial publication. The first proposal
+  is `v1.0.0` once; earlier previews consume nothing. A failed activation
+  needs explicit approval of its replacement.
+- **Active:** for the push immediately after that release, pass the
+  activation's old tip as `--arg start "$start"` and use
+  `mode:"active",activation:{before:$start,after:$before},prior_release:{tag:"v1.0.0",sha:$before}`.
+  Keep the original activation pair thereafter. Supply the last completed
+  main `{tag,sha}` reachable from the original `before`. For merged
+  maintenance lines also supply `main_releases`, the ordered array of
+  main `{tag,sha}` pairs from activation through that prior release.
+  Tags must agree with ancestry and numeric order. `svu` applies the
+  explicit winning bump to the exact prior tag. Collisions fail.
+- **Ordering:** supply same-ref `predecessors` oldest first, each
+  `{before,after,outcome}` connecting the prior SHA to this push.
+  Gaps, `pending` and `awaiting_publication` delay prediction. For final
+  `failed_checks` or `invalid_messages`, revalidation retains every valid
+  declaration as a floor, even after a revert. Invalid messages still
+  fail their own push. Assess all retained changes in the compliant
+  follow-up; no missing impact is inferred.
+- **Retries:** replace `disposition:null` with `{kind,tag,sha,before,after}`
+  using the original endpoints and verified `completed` release at `after`
+  or the next `included` release covering that push. Restore original
+  context for replay. RM-024 owns durable event and outcome records,
+  retry eligibility, serialization, fresh tag checks and publication.
+
+Stdout contains one object with these fields (diagnostics go to stderr):
+
+| Fields | Value |
+| --- | --- |
+| `mode`, `repository`, `ref`, `before`, `after` | Request context |
+| `status`, `refusal_reason` | Outcome below and reason on refusal |
+| `prior_release` | Verified `{tag,sha}` baseline |
+| `winning_sha`, `winning_declaration` | Selected commit and impact |
+| `proposed_version` | Conditional version or original replay tag |
+| `unresolved_predecessor` | `{after}` plus `before` when known |
+| `invalid_ancestor_shas` | Array of invalid commit IDs, otherwise `[]` |
+
+Unavailable values are `null`. Exit **0** means `preview`, `pending`
+or `replay`. Exit **1** means `refused` for policy (`invalid_messages`
+or `already_included`); only `already_included` adds `covering_release`
+as `{tag,sha}`. Exit **2** means `refused` for input, history or tool
+errors. Neither pending nor refused results propose a version.
+
+CI verifies the host `svu` archive checksum and version before file checks.
+Setup failure fails `source`. After checkout, non-cancelled pushes still
+run mandatory validation; failure produces a refusal without tag discovery.
+Only the advisory preview tolerates failure and warns. PRs and manual
+dispatches skip previews. The [manual override](#push-preflight-and-recovery)
+can publish legacy images but cannot supply a versioned push.
+
 ## Source testing
 
 After startup, use `make test_source` for the source suite alone. To reproduce
@@ -208,6 +319,7 @@ bash tests/run-bats.sh tests/test-updatecli-support.bats
 bash tests/run-bats.sh tests/test-opencode-support.bats tests/test-updatecli-support.bats
 bash tests/run-bats.sh tests/test-devcontainer-support.bats
 bash tests/run-bats.sh tests/test-validation-hooks-support.bats
+bash tests/run-bats.sh tests/test-version-preview-support.bats
 bash tests/run-bats.sh tests/test-container-startup-support.bats
 bash tests/run-bats.sh tests/test-remote-update-support.bats
 bash tests/run-bats.sh tests/test-full-validation-support.bats

@@ -32,7 +32,10 @@ confidence: high
 | `.tool-versions` | Tracked symlink to the image's `/usr/local/share/asdf-tool-versions` |
 | [Hook configuration](../../.pre-commit-config.yaml) | Source and lint checks at `pre-commit`; message validation at `commit-msg` |
 | [Message validator](../../scripts/validate-commit-message.sh) | Shared subject and release declaration rules |
-| [Push driver](../../scripts/ci/validate-push.sh) | Enumerates introduced commits and checks stored messages |
+| [Push driver](../../scripts/ci/validate-push.sh) | Validates stored messages through the shared [range reader](../../scripts/ci/push-range.sh) |
+| [Push adapter](../../scripts/ci/preview-push.sh) | Captures remote tags and reports a conditional Actions preview |
+| [Version calculator](../../scripts/ci/version-preview.sh) | Reads JSON offline and checks [release history](../../scripts/ci/release-history.sh) |
+| [Preview suite](../../tests/test-version-preview-support.bats) | Exercises disposable histories and real `svu` increments |
 
 The image and version-management relationships are summarized in
 [architecture](architecture.md). Test entry points are listed in
@@ -109,6 +112,12 @@ The image and version-management relationships are summarized in
 - `.pre-commit-config.yaml` — hook installation and stages
 - `scripts/validate-commit-message.sh` — message policy
 - `scripts/ci/validate-push.sh` — push history and validation
+- `scripts/ci/push-range.sh` — shared all-parent walk
+- `scripts/ci/preview-push.sh` — hosted discovery and summary
+- `scripts/ci/version-preview.sh` — offline CLI
+- `scripts/ci/release-history.sh` — tag inventory, lineage and completion
+- `tests/test-version-preview-support.bats` — preview contract
+- `tests/test_helper/version-preview.bash` — disposable preview fixtures
 
 ## Confidence / gaps
 - Solid: Directory roles and the submodule relationship are grounded in tracked repository paths and configuration.

@@ -81,6 +81,16 @@ Rerunning a failed push rechecks its original range. Preserve public history
 and push a compliant follow-up documenting the problem and any fix. Its new
 range excludes the rejected ancestor, whose changes can still be published.
 
+For `main` pushes and reruns, inspect **Preview image version** in `source`.
+The [adapter](../../scripts/ci/preview-push.sh) reports `validation_failed`
+without querying tags after rejection. For discovery or history errors,
+check remote availability, the original push tips and full local tags;
+repeat the [offline calculation](../../CONTRIBUTING.md#image-version-preview).
+Only this summary step tolerates failure. Host provisioning (including
+the `svu` 3.4.4 checksum and version checks) and file tests remain required.
+A proposal assumes successful checks and builds; it cannot activate U24
+versioning or change a release decision. Dispatches and PRs omit previews.
+
 PRs and dispatches skip message checks. PRs and non-main dispatches stay
 read-only. Dispatch on current `main` deliberately overrides message checks,
 even for a rejected SHA, while retaining all other publication gates.
@@ -123,6 +133,8 @@ can miss the repository-wide annotations in `REUSE.toml`.
 - `tests/run-source-tests.sh` — shared source gate
 - `.pre-commit-config.yaml` — file and message stages
 - `scripts/ci/validate-push.sh` — ordinary push preflight and event range
+- `scripts/ci/preview-push.sh` — conditional summary and warnings
+- `scripts/ci/version-preview.sh` — offline reproduction and refusals
 - `scripts/ci/aggregate.sh` — aggregate validation result
 - `scripts/verify-opencode2.sh` — v2 image runtime verification
 - `.github/workflows/image-build.yaml` — CI triggers and conditional publication

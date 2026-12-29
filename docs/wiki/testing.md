@@ -128,6 +128,13 @@ and checks aggregate failure despite successful trusted builds. The
 check checkout depth, event bindings, step order, cancellation, checkout
 and push guards, and release dependencies. These are offline checks.
 
+The [preview suite](../../tests/test-version-preview-support.bats) needs
+locally provisioned `svu` 3.4.4. See the [offline example](../../CONTRIBUTING.md#image-version-preview).
+Disposable histories exercise real increments, merge ancestry, incomplete
+inventories, recovery and replay. The suite compares repository and home
+snapshots and checks for prohibited commands. Hosted tag discovery and
+tool downloads use fixtures.
+
 ## Image and complete remote checks
 
 In the built base image, [the image runner](../../tests/run-image-tests.sh)
@@ -269,10 +276,47 @@ Checking from GitHub `main` at `bc17db7` also included that parent and
 rejected only `92146934bff37d2bccc9c62cc0b30b43378b0b52` for a missing
 `Release-Bump`. Its history is unchanged.
 
-Hosted scheduling, including the dual failure case, and promotion outcomes
-remain unverified for [RM-021](roadmap.md#rm-021).
+[Run 52613582630](https://github.com/cwimmer/devcontainer/actions/runs/52613582630)
+on default `main` at `294e1b9301b0653b51aa98806fb679b964749ab8` includes
+that merge. Checkout, file checks and both trusted architectures passed.
+Message validation failed, so `source` and `build` failed and `release`
+skipped. The untrusted `native` job skipped as expected. Local preflight
+identifies `9214693`; the hosted step results alone establish rejection.
+Simultaneous file and message failures remain fixture evidence.
+
+## RM-022 local verification — 2026-12-29
+
+Detached implementation `690a38127b73a55bce806057892f1ca6f7dbf318`
+passed push preflight from the advertised `main` at `294e1b9`.
+The contributor example was absent before this documentation change.
+In a disposable full checkout, an independently queried empty inventory
+yielded `preview` and `v1.0.0`; removing `tags` produced `refused` with
+`invalid_inventory` (exit 2). Refs were unchanged.
+
+Earlier local task reports recorded failing tests before implementation:
+the validator rejected `--print-bump`, suite selection missed the new
+file, active histories refused increments, predecessor and retry cases
+failed, and the workflow lacked the adapter. Regression tests also caught
+lost output for 4,096 invalid IDs and missing coverage evidence for a
+previously invalid push.
+
+With `ASDF_SVU_VERSION=3.4.4`, `bash tests/run-bats.sh` passed 103/103
+across validation hooks, version preview, native CI and source runner.
+The first focused run recorded three mock parser installs instead of two;
+the unchanged rerun passed. `make test_source` passed 222/222 including
+the new suite. Neither passing run skipped tests. An all-files run detected
+concurrent documentation edits; with edits paused, `env -u SKIP pre-commit
+run --all-files` passed source tests, yamllint, ShellCheck and actionlint.
 
 ## Source map
+- [Run 52613582630](https://github.com/cwimmer/devcontainer/actions/runs/52613582630) — RM-021 push job and step outcomes
+- Local RM-022 task reports 1–5, 2026-12-29 — failure-first observations
+- `scripts/ci/push-range.sh` — shared validation
+- `scripts/ci/version-preview.sh` — offline command
+- `scripts/ci/release-history.sh` — inventory and baseline
+- `scripts/ci/preview-push.sh` — hosted adapter
+- `tests/test-version-preview-support.bats` — version, retry and write checks
+- `tests/test_helper/version-preview.bash` — disposable histories and command guards
 - `docs/wiki/roadmap.md` — source suite closeout, single-gate decision and RM-027 acceptance criteria
 - Owner’s 2026-12-27 acceptance report and agent’s 2026-12-26 Phase 3 logs — separate local measurements
 - `CONTRIBUTING.md` — setup, commands, dependency and evidence boundaries
@@ -339,6 +383,9 @@ remain unverified for [RM-021](roadmap.md#rm-021).
 - `Dockerfile` — dependency pins and known amd64-only doctl archive
 
 ## Confidence / gaps
+
+- RM-022: local fixtures leave integration, hosted execution and registry
+  state unverified. See the [remaining checks](roadmap.md#rm-022).
 
 - The cached base image reported ten passes and two skips. A passing run with
   the skip in place leaves OpenSSH algorithm support unverified.

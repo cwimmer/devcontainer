@@ -1,15 +1,18 @@
 ---
 title: RM-022 — Automated semantic versioning
 type: operations
-updated: 2026-12-28
+updated: 2026-12-29
 confidence: high
 ---
 
 # RM-022 — Automated semantic versioning
 
-[Phase 2 of 6](../roadmap.md#rm-022) · After [RM-021](../roadmap.md#rm-021) is verified.
-Use the [working agreement](../roadmap.md#working-agreement) and draft a
-prompt for this project alone. Recheck the sources at handoff.
+[Phase 2 of 6](../roadmap.md#rm-022) · [RM-021 enforcement evidence](../testing.md#rm-021-local-verification--2026-12-29)
+
+The [design](../../superpowers/specs/2026-12-29-rm-022-version-calculation-design.md)
+and [plan](../../superpowers/plans/2026-12-29-rm-022-version-calculation.md)
+address the original requirements below. See the [contributor guide](../../../CONTRIBUTING.md#image-version-preview)
+for the executable example and exact RM-024 fields.
 
 ## Outcome
 
@@ -56,7 +59,7 @@ are independent tests with their own starting point.
 | `v1.9.9` | minor | `v1.10.0` |
 | `v2.1.2` | major, missing | Fail validation |
 
-## Decisions the design must settle
+## Design questions at intake
 
 1. **Complete input.** Show how CI obtains both tips, commits and relevant
    tags. Distinguish first activation from absent tags in a shallow clone.
@@ -81,6 +84,17 @@ are independent tests with their own starting point.
 
 ## Verification and handoff
 
+The [local checks](../testing.md#rm-022-local-verification--2026-12-29)
+cover detached implementation `690a38127b73a55bce806057892f1ca6f7dbf318`.
+The [adapter](../../../scripts/ci/preview-push.sh) supplies hypothetical
+context only. The [calculator](../../../scripts/ci/version-preview.sh)
+uses `svu` 3.4.4 for active increments. RM-024 must authorize activation,
+persist ordered outcomes and reconcile retries with completed Git tags.
+Integration and a matching hosted preview remain outstanding under the
+[working agreement](../roadmap.md#working-agreement).
+
+### Original acceptance criteria
+
 Create disposable histories covering direct pushes, mixed commits, merges,
 two adjacent pushes, absent or unrelated tags, a backport, reordered runs
 and a repeat attempt. Use a known fixture history for successive version
@@ -99,6 +113,14 @@ After verification, name [RM-023](../roadmap.md#rm-023) as next and stop.
 
 - Owner decisions on 2026-12-28 — scope and sequence of the six release projects.
 - `docs/wiki/roadmap.md` — project status, dependencies and delivery rules.
+- `docs/wiki/testing.md` — predecessor and local preview evidence.
+- `docs/superpowers/specs/2026-12-29-rm-022-version-calculation-design.md` — approved decisions.
+- `docs/superpowers/plans/2026-12-29-rm-022-version-calculation.md` — checks and delivery gate.
+- `CONTRIBUTING.md` — examples and result contract.
+- `scripts/ci/preview-push.sh` — live hypothetical context.
+- `scripts/ci/version-preview.sh` — outcomes and active increments.
+- `scripts/ci/release-history.sh` — completed endpoints and replay.
+- `tests/test-version-preview-support.bats` — offline acceptance cases.
 - `.github/workflows/image-build.yaml` — push inputs, checkout and dispatch paths.
 - `scripts/ci/release.sh` — existing current-tip checks and handling of older runs.
 - `scripts/ci/release.jq` — current run, commit and platform validation.
@@ -115,5 +137,5 @@ After verification, name [RM-023](../roadmap.md#rm-023) as next and stop.
 
 - Solid: the owner chose one shared version per push with the highest explicit
   bump. The current release script can skip an older push.
-- Uncertain / to verify: how to represent pending pushes, recover invalid direct
-  pushes and reconcile missing history. Review those decisions before enabling writes.
+- Uncertain / to verify: hosted summary and unchanged release behavior.
+  Offline fixtures cannot establish a real activation or durable push history.

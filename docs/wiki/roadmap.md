@@ -69,7 +69,7 @@ Phase 3 (`d408c75`) reduced repeated fixture setup and workflow parsing in
 [native CI tests](../../tests/test-native-ci-support.bats) and separated
 [Runner.Server retry checks](../../tests/test_helper/runner-server-probe_test.go)
 from the final request’s timing. The [source runner](../../tests/run-source-tests.sh)
-still selects all 11 suites.
+selected all 11 suites at that revision. [RM-022](#rm-022) adds a twelfth.
 
 ## Versioned devcontainer releases
 
@@ -1048,10 +1048,12 @@ passed 181 source tests and all three linters. The merge range passed message
 validation. The full pending push from `bc17db7` failed on `9214693`, an
 intervening local `main` commit without a `Release-Bump` declaration.
 
-**Hosted evidence:** Pending. TODO: Verify the integrated default-branch SHA
-and matching push run, including checkout, both source checks, trusted AMD64
-and ARM64, aggregate and promotion. Record observed outcomes and gaps before
-delivery.
+**Hosted evidence (2026-12-29):** Default `main` at `294e1b9` contains
+`3601a81`. [Push run 52613582630](https://github.com/cwimmer/devcontainer/actions/runs/52613582630)
+passed checkout, file checks and both trusted builds. Message validation,
+`source` and aggregate `build` failed; `release` skipped. This demonstrates
+enforcement. The offending SHA comes from local preflight. A passing hosted
+push with enforcement and promotion remains unverified.
 
 **Gaps:** A follow-up or intentional manual `main` dispatch can publish changes
 from a rejected ancestor without repairing its message. Preserve this limit
@@ -1070,15 +1072,27 @@ publication in CI. Old history stays intact.
 
 **Kind:** feature
 
-**Status:** planned
+**Status:** in-progress
 
-**Intent:** TODO: Calculate one proposed version for the three images from every
+**Intent:** Calculate one proposed version for the three images from every
 successful push to `main`. Use the highest declared impact in the push and Git
 release tags as history.
 
 **Basis:** Owner request on 2026-12-28 to plan six separate projects in the
 [versioned release program](#versioned-devcontainer-releases). See the
 [Phase 2 brief](briefs/rm-022-version-calculation.md).
+The [design](../superpowers/specs/2026-12-29-rm-022-version-calculation-design.md)
+and [plan](../superpowers/plans/2026-12-29-rm-022-version-calculation.md)
+guide the local implementation inspected on 2026-12-29.
+
+**Local implementation:** Detached `690a38127b73a55bce806057892f1ca6f7dbf318`
+adds the [calculator](../../scripts/ci/version-preview.sh), [release history](../../scripts/ci/release-history.sh)
+and [advisory adapter](../../scripts/ci/preview-push.sh) in the
+[workflow](../../.github/workflows/image-build.yaml). See the
+[local evidence](testing.md#rm-022-local-verification--2026-12-29).
+TODO: Verify integration on `main` and a matching hosted push with a
+conditional preview, mandatory checks, native builds, aggregate and
+unchanged release behavior. Record registry evidence separately.
 
 **Sequence:** After [RM-021](#rm-021). Run in preview mode on Ubuntu 24.04. Keep
 current publication unchanged.
@@ -1211,6 +1225,14 @@ exactly.
 - `scripts/validate-commit-message.sh` — shared message policy
 - `scripts/ci/validate-push.sh` — exemption and introduced history
 - `docs/wiki/briefs/rm-022-version-calculation.md` — RM-022 scope and verification
+- [Run 52613582630](https://github.com/cwimmer/devcontainer/actions/runs/52613582630) — RM-021 enforcement at `294e1b9`
+- `docs/superpowers/specs/2026-12-29-rm-022-version-calculation-design.md` — preview decisions
+- `docs/superpowers/plans/2026-12-29-rm-022-version-calculation.md` — implementation and verification sequence
+- `scripts/ci/push-range.sh` — shared range validation
+- `scripts/ci/version-preview.sh` — offline calculation
+- `scripts/ci/release-history.sh` — verified tag history
+- `scripts/ci/preview-push.sh` — conditional hosted reporting
+- `tests/test-version-preview-support.bats` — twelfth source suite
 - `docs/wiki/briefs/rm-023-image-repositories.md` — RM-023 scope and verification
 - `docs/wiki/briefs/rm-024-continuous-releases.md` — RM-024 scope and verification
 - `docs/wiki/briefs/rm-025-emergency-maintenance.md` — RM-025 scope and verification
@@ -1266,7 +1288,6 @@ exactly.
 - `tests/test_helper/github-latest-updatecli.bash` — GitHub and PyPI fixtures using the shared Updatecli lookup
 - `tests/test_helper/opencode-updatecli.bash` — OpenCode asdf lookup
 - `tests/test_helper/opencode2-updatecli.bash` — OpenCode2 asdf lookup
-- `tests/test_helper/terraform-updatecli.bash` — Terraform asdf lookup
 - `tests/test-devcontainer-support.bats` — live configuration and lock scenarios
 - `tests/test_helper/devcontainer-contract.jq` — live configuration and lock expectations
 - `tests/test-validation-hooks-support.bats` — disposable-repository commit protection
@@ -1313,9 +1334,9 @@ exactly.
   and untrusted event handling were exercised in local fixtures.
 
 - Solid: the owner selected the six release projects on 2026-12-28.
-  RM-021 has local implementation; RM-022 through RM-026 remain planned. Their briefs describe
-  the repository at intake and identify what needs verification at handoff.
-- Uncertain / to verify: hosted push enforcement, release recovery details
+  RM-021 blocked a hosted push. RM-022 has detached local evidence;
+  RM-023 through RM-026 remain planned.
+- Uncertain / to verify: hosted preview, release recovery details
   and consumer migration evidence remain work for the relevant phases.
 
 - The owner supplied the acceptance timings and single-gate decision on
