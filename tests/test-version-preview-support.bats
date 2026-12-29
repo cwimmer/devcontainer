@@ -56,6 +56,23 @@ assert_refused() {
         .winning_declaration==null and (.invalid_ancestor_shas|sort)==([$a,$b]|sort)' <<<"$output"
 }
 
+@test "invalid SHA lists larger than one command argument survive refusal intact" {
+    new_history
+    push_batch patch
+    seq -f '%040g' 1 4096 > "$BATS_TEST_TMPDIR/expected"
+    cat >> scripts/ci/push-range.sh <<'BASH'
+validate_range() {
+    cp "$BATS_TEST_TMPDIR/expected" "$4/invalid"
+    return 1
+}
+BASH
+    preview
+    assert_refused 1
+    jq -e --rawfile expected "$BATS_TEST_TMPDIR/expected" '
+        .refusal_reason=="invalid_messages" and
+        .invalid_ancestor_shas==($expected | split("\n")[:-1])' <<<"$output"
+}
+
 @test "two merges validate shared side history once, including invalid side commits and winning merge" {
     new_history
     # shellcheck disable=SC2016 # Expand inside the fixture validator.
@@ -110,6 +127,11 @@ assert_refused() {
     preview
     assert_refused 2
     git checkout -q main
+    divergent=$(git commit-tree -p "$boundary" -m divergent 'HEAD^{tree}')
+    change_request ".before=\"$divergent\""
+    preview
+    assert_refused 2
+    jq -e '.refusal_reason=="non_forward_history"' <<<"$output"
     root=$(git commit-tree -m orphan 'HEAD^{tree}')
     change_request ".before=\"$root\""
     preview

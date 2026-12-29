@@ -5,14 +5,14 @@ source scripts/ci/push-range.sh
 source scripts/ci/release-history.sh
 
 identity='{}'
-invalid='[]'
+invalid=/dev/null
 winner_sha=
 winner_bump=
 
 emit() {
     jq -cn --argjson identity "$identity" --arg status "$1" --arg reason "${2-}" \
         --arg version "${3-}" --arg sha "$winner_sha" --arg bump "$winner_bump" \
-        --argjson invalid "$invalid" '
+        --slurpfile invalid "$invalid" '
         def optional: if .=="" then null else . end;
         $identity | {mode, repository, ref, before, after, $status, prior_release:null,
             winning_sha:($sha|optional), winning_declaration:($bump|optional),
@@ -52,7 +52,8 @@ git merge-base --is-ancestor "$boundary" "$before" || refuse unreachable_boundar
 git merge-base --is-ancestor "$before" "$after" || refuse non_forward_history
 validate_range "$before" "$after" false "$dir" || {
     [[ $? == 1 ]] || refuse invalid_history
-    invalid=$(jq -Rsc 'split("\n") | map(select(length>0))' "$dir/invalid")
+    jq -R . "$dir/invalid" > "$dir/invalid.jsonl" || refuse invalid_history
+    invalid="$dir/invalid.jsonl"
     refuse invalid_messages 1
 }
 
