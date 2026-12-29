@@ -77,6 +77,42 @@ valid 3.4.40
 CASES
 }
 
+@test "swapping only file checks and push validation is rejected" {
+    workflow_check "$WORKFLOW_JSON"
+    local swapped="$BATS_TEST_TMPDIR/swapped"
+    jq '.jobs.source.steps |= (.[0:5]+[.[6],.[5]]+.[7:])' "$WORKFLOW_JSON" > "$swapped"
+    jq -e --slurpfile original "$WORKFLOW_JSON" '
+        $original[0].jobs.source.steps as $old | .jobs.source.steps |
+        length==($old|length) and .[0:5]==$old[0:5] and .[7:]==$old[7:] and
+        .[5]==$old[6] and .[6]==$old[5]' "$swapped"
+    run workflow_check "$swapped"
+    assert_failure 5
+}
+
+@test "only the conditional main push preview may fail without blocking release" {
+    workflow_check "$WORKFLOW_JSON"
+    jq -e '.jobs.source.steps[7].run=="bash scripts/ci/preview-push.sh"' "$WORKFLOW_JSON"
+    local edit
+    for edit in \
+        'del(.jobs.source.steps[7])' 'del(.jobs.source.steps[7].if)' \
+        '.jobs.source.steps[7].if="always()"' \
+        '.jobs.source.steps[7].if |= sub("push";"pull_request")' \
+        '.jobs.source.steps[7].if |= sub("push";"workflow_dispatch")' \
+        '.jobs.source.steps[7].if |= sub("main";"other")' \
+        '.jobs.source.steps[7].if |= sub("checkout";"host_prerequisites")' \
+        '.jobs.source.steps[7].if |= sub("failure";"skipped")' \
+        '.jobs.source.steps[7].if |= sub("!cancelled";"always")' \
+        '.jobs.source.steps[7].run="true"' \
+        '.jobs.source.steps[7].env.VALIDATION_OUTCOME="success"' \
+        'del(.jobs.source.steps[7]["continue-on-error"])' \
+        'del(.jobs.source.steps[6].id)' '.jobs.source.permissions.contents="write"' \
+        '.jobs.source.steps[0].with.ref="main"' '.jobs.source.steps[0].with["persist-credentials"]=true' \
+        'del(.jobs.release.needs[0])'; do
+        run action_fixture workflow_check "$edit"
+        assert_failure 5
+    done
+}
+
 @test "source and both native lanes start independently; publication requires every validation" {
     run workflow_check "$WORKFLOW_JSON"
     assert_success
@@ -104,7 +140,6 @@ CASES
         'del(.jobs.source.steps[6])' 'del(.jobs.source.steps[0].id)' \
         '.jobs.source.steps[0].with["fetch-depth"]=1' 'del(.jobs.source.steps[0].with["fetch-depth"])' \
         '.jobs.source.steps[0].if="false"' '.jobs.source["continue-on-error"]=true' \
-        '.jobs.source.steps |= (.[0:5]+[.[6],.[5]])' \
         '.jobs.source.steps += [.jobs.source.steps[6]]' \
         'del(.jobs.source.steps[6].env.CREATED)' \
         '.jobs.source.steps[6].env |= (.BEFORE=.AFTER)' \

@@ -82,3 +82,86 @@ preceding() {
 preview() {
     run --separate-stderr bash scripts/ci/version-preview.sh < "$request"
 }
+
+run_adapter() {
+    local bin="$BATS_TEST_TMPDIR/discovery"
+    export GITHUB_EVENT_PATH="$BATS_TEST_TMPDIR/event" GITHUB_STEP_SUMMARY="$BATS_TEST_TMPDIR/summary"
+    export GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main GITHUB_SHA="$after"
+    export GITHUB_REPOSITORY=cwimmer/devcontainer VALIDATION_OUTCOME=success
+    export DISCOVERY="$BATS_TEST_TMPDIR/discovery.log" SCENARIO="$1"
+    mkdir -p "$bin"
+    ln -sf "$(command -v git)" "$bin/real-git"
+    : > "$DISCOVERY"
+    : > "$GITHUB_STEP_SUMMARY"
+    jq '{repository:{full_name:.repository},ref,before,after,created,deleted,forced}' "$request" > "$GITHUB_EVENT_PATH"
+    case $1 in
+        validation_failed) VALIDATION_OUTCOME=failure ;;
+        wrong_sha) GITHUB_SHA=$before ;;
+        wrong_event_sha) jq '.after=.before' "$GITHUB_EVENT_PATH" > "$bin/event"; GITHUB_EVENT_PATH="$bin/event" ;;
+        wrong_repository) GITHUB_REPOSITORY=other/repo ;;
+        pull_request|workflow_dispatch) GITHUB_EVENT_NAME=$1 ;;
+    esac
+    cat > "$bin/git" <<'STUB'
+#!/usr/bin/env bash
+[[ $1 == ls-remote ]] || exec "${0%/*}/real-git" "$@"
+echo "$*" >> "$DISCOVERY"
+case $SCENARIO in
+    failed_advertisement) exit 1 ;;
+    partial) printf '%s\trefs/tags/alias\n' "$GITHUB_SHA"; exit 1 ;;
+    changed) printf '%s\trefs/tags/v1.0.0\n' "$GITHUB_SHA" ;;
+    hostile)
+        echo '::warning::evil' >&2
+        printf '%s\trefs/tags/<img>```evil\n' "$GITHUB_SHA" ;;
+    malformed) echo 'bad row' ;;
+esac
+STUB
+    chmod +x "$bin/git"
+    run --separate-stderr env PATH="$bin:$PATH" bash scripts/ci/preview-push.sh
+}
+
+snapshot_fixture() {
+    git show-ref --head
+    find . "$HOME" -printf '%m %p %l\n' | LC_ALL=C sort
+    find . "$HOME" -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
+}
+
+protected_preview() {
+    local bin="$BATS_TEST_TMPDIR/deny" tool
+    local -x RECORDS_DIR="$HOME/records" GITHUB_OUTPUT="$HOME/output" GITHUB_STEP_SUMMARY="$HOME/summary"
+    mkdir -p "$RECORDS_DIR"
+    touch "$GITHUB_OUTPUT" "$GITHUB_STEP_SUMMARY"
+    mkdir -p "$bin"
+    ln -sf "$(command -v git)" "$bin/real-git"
+    # Both svu and the trailer parser clear the environment. Locate the log via PATH.
+    cat > "$bin/deny" <<'DENY'
+#!/usr/bin/env bash
+bin=${0%/*}
+if [[ ${0##*/} == git ]]; then
+    case "$*" in
+        "cat-file "*|"rev-list "*|"merge-base "*|"rev-parse "*|"for-each-ref "*|\
+        "-C / interpret-trailers --parse"|"-c log.showSignature=false rev-parse --show-toplevel"|\
+        "-c log.showSignature=false -c versionsort.suffix=- tag --sort=-version:refname")
+            exec "$bin/real-git" "$@" ;;
+    esac
+fi
+echo "${0##*/} $*" >> "$bin/log"
+exit 99
+DENY
+    chmod +x "$bin/deny"
+    for tool in git gh curl wget ssh scp rsync docker podman crane skopeo oras cosign \
+        npm pip pip3 apt apt-get make updatecli goreleaser; do
+        ln -sf deny "$bin/$tool"
+    done
+    : > "$bin/log"
+    chmod -R a-w . "$HOME"
+    snapshot_fixture > "$bin/before"
+    PATH="$bin:$PATH" preview
+    snapshot_fixture > "$bin/after"
+    chmod -R u+w . "$HOME"
+}
+
+assert_read_only() {
+    local bin="$BATS_TEST_TMPDIR/deny"
+    diff -u "$bin/before" "$bin/after"
+    diff -u /dev/null "$bin/log"
+}

@@ -20,8 +20,11 @@ def strict($job):
   all(.steps|to_entries[]; .key as $index | .value |
     (if $job=="source" and $index==6 then
        .if=="${{ !cancelled() && github.event_name == 'push' && steps.checkout.outcome == 'success' }}"
+     elif $job=="source" and $index==7 then
+       .if=="${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.checkout.outcome == 'success' && (steps.validate_push.outcome == 'success' || steps.validate_push.outcome == 'failure') }}"
      else (has("if")|not) end) and
-    (has("continue-on-error")|not) and
+    (if $job=="source" and $index==7 then .["continue-on-error"]==true
+     else (has("continue-on-error")|not) end) and
     ((has("run")|not) or (.run|type=="string")) and
     ((has("id")|not) or (.id|type=="string")));
 def downloads:
@@ -48,7 +51,7 @@ check(.jobs.source.steps[2] | require_action("updatecli/updatecli-action"; "sour
   check(.with.version=="${{ steps.host_prerequisites.outputs.updatecli }}";
     "source: updatecli/updatecli-action has incorrect with.version") | true; "source setup") |
 check(.jobs.source | (has("needs")|not) and (has("if")|not) and
-  (.steps|length)==7 and .steps[0].id=="checkout" and
+  (.steps|length)==8 and .steps[0].id=="checkout" and
   .steps[0].with["fetch-depth"]=="${{ github.event_name == 'push' && '0' || '1' }}" and
   .steps[1].id=="host_prerequisites" and
   (.steps[1].run|contains("bash scripts/ci/updatecli-version.sh Dockerfile >> \"$GITHUB_OUTPUT\"")) and
@@ -71,9 +74,13 @@ check(.jobs.source | (has("needs")|not) and (has("if")|not) and
 check(.jobs.source.steps[5].run=="env -u SKIP pre-commit run --all-files";
   "source: expected one all-files pre-commit run with SKIP unset") |
 check(.jobs.source.steps[6] |
+  .id=="validate_push" and
   .env=={BEFORE:"${{ github.event.before }}",AFTER:"${{ github.event.after }}",CREATED:"${{ github.event.created }}"} and
   .run=="bash scripts/ci/validate-push.sh \"$BEFORE\" \"$AFTER\" \"$CREATED\"";
   "source: push message validation") |
+check(.jobs.source.steps[7] |
+  .env=={VALIDATION_OUTCOME:"${{ steps.validate_push.outcome }}"} and
+  .run=="bash scripts/ci/preview-push.sh"; "source: advisory version preview") |
 check(.jobs.native | matrix("false") and .if==("${{ !("+$eligible+") }}"); "PR lane") |
 check(.jobs.trusted | write and matrix("true") and .if==("${{ "+$eligible+" }}"); "trusted lane") |
 check(.jobs.build | .name=="build" and .if=="${{ always() }}" and .needs==["source","native","trusted"] and

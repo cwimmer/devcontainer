@@ -76,6 +76,7 @@ jobs:
         run: env -u SKIP pre-commit run --all-files
 
       - name: Validate pushed commit messages
+        id: validate_push
         if: >-
           ${{ !cancelled() && github.event_name == 'push' &&
           steps.checkout.outcome == 'success' }}
@@ -84,6 +85,18 @@ jobs:
           AFTER: ${{ github.event.after }}
           CREATED: ${{ github.event.created }}
         run: bash scripts/ci/validate-push.sh "$BEFORE" "$AFTER" "$CREATED"
+
+      - name: Preview image version
+        if: >-
+          ${{ !cancelled() && github.event_name == 'push' &&
+          github.ref == 'refs/heads/main' &&
+          steps.checkout.outcome == 'success' &&
+          (steps.validate_push.outcome == 'success' ||
+          steps.validate_push.outcome == 'failure') }}
+        continue-on-error: true
+        env:
+          VALIDATION_OUTCOME: ${{ steps.validate_push.outcome }}
+        run: bash scripts/ci/preview-push.sh
 
   native:
     if: >-

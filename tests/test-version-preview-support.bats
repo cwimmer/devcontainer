@@ -16,6 +16,103 @@ setup() {
     export PATH="${bin%/*}:$PATH"
 }
 
+@test "failed advertisement cannot bootstrap a live preview" {
+    new_history
+    push_batch patch
+    run_adapter failed_advertisement
+    assert_failure
+    grep -F 'PREVIEW' "$GITHUB_STEP_SUMMARY"
+    grep -F 'refused' "$GITHUB_STEP_SUMMARY"
+    refute_output --partial 'v1.0.0'
+    run ! grep -F 'v1.0.0' "$GITHUB_STEP_SUMMARY"
+}
+
+@test "empty advertisement permits hypothetical bootstrap with a conditional summary" {
+    new_history
+    push_batch minor
+    run_adapter empty
+    assert_success
+    assert_equal "$(cat "$DISCOVERY")" 'ls-remote --refs --tags https://github.com/cwimmer/devcontainer.git'
+    grep -Fx '## PREVIEW — conditional on successful checks and builds' "$GITHUB_STEP_SUMMARY"
+    grep -F 'preview' "$GITHUB_STEP_SUMMARY"
+    grep -F 'Prior' "$GITHUB_STEP_SUMMARY"
+    grep -F 'minor' "$GITHUB_STEP_SUMMARY"
+    grep -F "$after" "$GITHUB_STEP_SUMMARY"
+    grep -F 'v1.0.0' "$GITHUB_STEP_SUMMARY"
+}
+
+@test "partial, malformed or changed tag evidence warns without proposing" {
+    new_history
+    push_batch patch
+    for scenario in partial malformed changed; do
+        if [[ $scenario == changed ]]; then git tag v1.0.0 "$before"; fi
+        run_adapter "$scenario"
+        assert_failure
+        assert_output --partial '::warning::'
+        grep -F 'refused' "$GITHUB_STEP_SUMMARY"
+        if [[ $scenario == changed ]]; then grep -F invalid_inventory "$GITHUB_STEP_SUMMARY"; fi
+        refute_output --partial 'v1.0.0'
+        ! grep -F 'v1.0.0' "$GITHUB_STEP_SUMMARY" || return 1
+    done
+}
+
+@test "invalid origin or failed validation refuses before discovery; non-push events skip" {
+    new_history
+    push_batch patch
+    for scenario in wrong_sha wrong_event_sha wrong_repository validation_failed; do
+        run_adapter "$scenario"
+        assert_failure
+        [[ ! -s $DISCOVERY ]]
+        grep -F 'refused' "$GITHUB_STEP_SUMMARY"
+        ! grep -F 'v1.0.0' "$GITHUB_STEP_SUMMARY" || return 1
+    done
+    for scenario in pull_request workflow_dispatch; do
+        run_adapter "$scenario"
+        assert_success
+        [[ ! -s $DISCOVERY && ! -s $GITHUB_STEP_SUMMARY ]]
+    done
+}
+
+@test "untrusted tag text never enters Actions commands or summary markup" {
+    new_history
+    push_batch patch
+    git tag '<img>```evil'
+    run_adapter hostile
+    assert_success
+    refute_output --partial 'evil'
+    [[ $stderr != *evil* ]]
+    grep -F 'v1.0.0' "$GITHUB_STEP_SUMMARY"
+    run ! grep -F 'evil' "$GITHUB_STEP_SUMMARY"
+}
+
+@test "preview, pending, replay and refusal preserve the entire fixture and issue no denied commands" {
+    new_history
+    seed_release v1.0.0
+    push_batch minor
+    protected_preview
+    assert_read_only
+    assert_success
+    jq -e '.status=="preview"' <<<"$output"
+    complete_release v1.1.0
+    snapshot_tags
+    change_request '.disposition={kind:"completed",before,after,tag:"v1.1.0",sha:.after}'
+    protected_preview
+    assert_read_only
+    assert_success
+    jq -e '.status=="replay"' <<<"$output"
+    push_batch patch
+    push_batch patch
+    protected_preview
+    assert_read_only
+    assert_success
+    jq -e '.status=="pending"' <<<"$output"
+    push_batch missing
+    protected_preview
+    assert_read_only
+    assert_failure 1
+    jq -e '.status=="refused"' <<<"$output"
+}
+
 @test "one explicit svu increment per successful main push" {
     new_history
     seed_release v1.4.2
