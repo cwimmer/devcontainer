@@ -482,6 +482,37 @@ make_mixed_push() {
     tip=$(in_fixture git rev-parse HEAD)
 }
 
+commit_invalid_config() {
+    printf '%s\n' '{"valid":false}' > config.json
+    in_fixture git add -- config.json
+    in_fixture "$env_bin" SKIP=source-tests git commit -qm 'test: break configuration' -m 'Release-Bump: patch'
+    tip=$(in_fixture git rev-parse HEAD)
+}
+
+@test "file failure and invalid middle message both surface and block promotion" {
+    make_mixed_push
+    commit_invalid_config
+    run_all_files
+    assert_failure 1
+    assert_output --partial 'configuration invalid'
+    run_range "$before" "$tip" false
+    assert_failure 1
+    assert_output --partial "$bad"
+    run bash "$REPO_ROOT/scripts/ci/aggregate.sh" push refs/heads/main failure skipped success
+    assert_failure
+}
+
+@test "valid push messages cannot erase a file failure" {
+    commit_invalid_config
+    run_all_files
+    assert_failure 1
+    assert_output --partial 'configuration invalid'
+    run_range "$fixture_sha" "$tip" false
+    assert_success
+    run bash "$REPO_ROOT/scripts/ci/aggregate.sh" push refs/heads/main failure skipped success
+    assert_failure
+}
+
 @test "invalid middle blocks its push but not a compliant follow-up" {
     make_mixed_push
     # A tip-only check would pass.

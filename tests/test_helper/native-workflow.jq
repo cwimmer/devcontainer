@@ -15,9 +15,13 @@ def matrix($trusted):
   (.steps|length)==2 and .steps[1].uses=="./.github/actions/native-image" and
   .steps[1].with=={arch:"${{ matrix.arch }}",trusted:$trusted,
     fresh:"${{ github.event_name == 'workflow_dispatch' && inputs.fresh }}"};
-def strict:
-  (.["continue-on-error"] // false)==false and
-  all(.steps[]; (has("if")|not) and (.["continue-on-error"] // false)==false and
+def strict($job):
+  (has("continue-on-error")|not) and
+  all(.steps|to_entries[]; .key as $index | .value |
+    (if $job=="source" and $index==6 then
+       .if=="${{ !cancelled() && github.event_name == 'push' && steps.checkout.outcome == 'success' }}"
+     else (has("if")|not) end) and
+    (has("continue-on-error")|not) and
     ((has("run")|not) or (.run|type=="string")) and
     ((has("id")|not) or (.id|type=="string")));
 def downloads:
@@ -38,18 +42,24 @@ check(.on.push.branches==["main"] and .on.pull_request.branches==["main"] and
 check(.permissions=={contents:"read"} and (.jobs|keys)==["build","native","release","source","trusted"];
   "permissions or unexpected jobs") |
 check(all(.jobs|to_entries[]; .key as $job |
-  .value | check(strict; "\($job): step types or failure bypass") | checkout($job)); "checkout") |
+  .value | check(strict($job); "\($job): step types or failure bypass") | checkout($job)); "checkout") |
 check(all(.jobs.source,.jobs.native,.jobs.build; has("permissions")|not); "read-only jobs") |
 check(.jobs.source.steps[2] | require_action("updatecli/updatecli-action"; "source") |
   check(.with.version=="${{ steps.host_prerequisites.outputs.updatecli }}";
     "source: updatecli/updatecli-action has incorrect with.version") | true; "source setup") |
 check(.jobs.source | (has("needs")|not) and (has("if")|not) and
+  (.steps|length)==7 and .steps[0].id=="checkout" and
+  .steps[0].with["fetch-depth"]=="${{ github.event_name == 'push' && '0' || '1' }}" and
   .steps[1].id=="host_prerequisites" and
   (.steps[1].run|contains("bash scripts/ci/updatecli-version.sh Dockerfile >> \"$GITHUB_OUTPUT\"")) and
   [.steps[3:5][]|.run]==["make setup_tests","bash scripts/ci/workflow-parser.sh setup"];
   "source order") |
-check([.jobs.source.steps[5:][]|.run]==["env -u SKIP pre-commit run --all-files"];
+check(.jobs.source.steps[5].run=="env -u SKIP pre-commit run --all-files";
   "source: expected one all-files pre-commit run with SKIP unset") |
+check(.jobs.source.steps[6] |
+  .env=={BEFORE:"${{ github.event.before }}",AFTER:"${{ github.event.after }}",CREATED:"${{ github.event.created }}"} and
+  .run=="bash scripts/ci/validate-push.sh \"$BEFORE\" \"$AFTER\" \"$CREATED\"";
+  "source: push message validation") |
 check(.jobs.native | matrix("false") and .if==("${{ !("+$eligible+") }}"); "PR lane") |
 check(.jobs.trusted | write and matrix("true") and .if==("${{ "+$eligible+" }}"); "trusted lane") |
 check(.jobs.build | .name=="build" and .if=="${{ always() }}" and .needs==["source","native","trusted"] and

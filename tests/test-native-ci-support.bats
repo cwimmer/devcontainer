@@ -33,6 +33,18 @@ setup() {
     run workflow_check "$WORKFLOW_JSON"
     assert_success
     local edit
+    local guard_edits=(
+        # After checkout, earlier success or failure must both allow validation.
+        ".jobs.source.steps[6].if=\"\${{ github.event_name == 'push' }}\""
+        '.jobs.source.steps[6].if|=sub("!cancelled";"success() && !cancelled")'
+        # Cancellation must stop validation, even with a successful checkout.
+        '.jobs.source.steps[6].if|=sub("!cancelled\\(\\) && ";"")'
+        '.jobs.source.steps[6].if|=sub("!cancelled";"always")'
+        # Failed checkout must skip the driver.
+        '.jobs.source.steps[6].if|=sub(" && steps.checkout.outcome == .success.";"")'
+        # PRs and both trusted and read-only dispatches have no push range.
+        '.jobs.source.steps[6].if|=sub("github.event_name == .push. && ";"")'
+    )
     for edit in '.jobs.source.needs="native"' '.jobs.release.needs=["source"]' \
         '.jobs.source.needs="trusted"' '.jobs.native.needs="source"' '.jobs.trusted.needs="source"' \
         '.jobs.source.steps[5].run="make test_source"' \
@@ -41,6 +53,18 @@ setup() {
         '.jobs.source.steps[5].run="pre-commit run --all-files"' \
         '.jobs.source.steps += [{run:"make test_source"}]' \
         '.jobs.source.steps[5].if="false"' '.jobs.source.steps[5]["continue-on-error"]=true' \
+        'del(.jobs.source.steps[6])' 'del(.jobs.source.steps[0].id)' \
+        '.jobs.source.steps[0].with["fetch-depth"]=1' 'del(.jobs.source.steps[0].with["fetch-depth"])' \
+        '.jobs.source.steps[0].if="false"' '.jobs.source["continue-on-error"]=true' \
+        '.jobs.source.steps |= (.[0:5]+[.[6],.[5]])' \
+        '.jobs.source.steps += [.jobs.source.steps[6]]' \
+        'del(.jobs.source.steps[6].env.CREATED)' \
+        '.jobs.source.steps[6].env |= (.BEFORE=.AFTER)' \
+        '.jobs.source.steps[6].env |= (.AFTER=.BEFORE)' \
+        '.jobs.source.steps[6].env.CREATED |= sub("created";"deleted")' \
+        'del(.jobs.source.steps[6].if)' '.jobs.source.steps[6].if="success()"' \
+        '.jobs.source.steps[6].if="always()"' "${guard_edits[@]}" \
+        '.jobs.source.steps[6]["continue-on-error"]=true' '.jobs.source.steps[6].run="true"' \
         '.jobs.build.needs=["native","trusted"]' '.jobs.build.steps[1].env.SOURCE="success"' \
         '.jobs.native.permissions.packages="write"' \
         '.jobs.trusted.strategy.matrix.include[1].runner="ubuntu-24.04"' \
@@ -54,6 +78,7 @@ setup() {
         '.jobs.source.steps[1].id=[]' '.jobs.source.steps[5].run=[]' \
         '.jobs.release.if|=sub("!cancelled\\(\\) && ";"")' \
         '.jobs.release.if|=sub("needs.source.result == .success. && ";"")' \
+        '.jobs.release.if|=sub(" && needs.build.result == .success.";"")' \
         '.jobs.release.if|=sub("&&";"||")'; do
         echo "# rejected workflow edit: $edit" >&3
         run action_fixture workflow_check "$edit"
