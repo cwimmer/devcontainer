@@ -173,7 +173,9 @@ validate_range "$before" "$after" false "$dir" || {
     [[ $? == 1 ]] || refuse invalid_history
     jq -R . "$dir/invalid" > "$dir/invalid.jsonl" || refuse invalid_history
     invalid="$dir/invalid.jsonl"
-    refuse invalid_messages 1
+    # A folded retry still fails, but its refusal needs a verified covering release.
+    jq -e '.mode=="active" and .disposition.kind=="included"' "$request" >/dev/null ||
+        refuse invalid_messages 1
 }
 
 verify_inventory "$request" "$dir" || refuse invalid_inventory
@@ -190,6 +192,7 @@ else
     ' "$request" >/dev/null || refuse invalid_activation
 fi
 
+[[ ! -s $dir/invalid ]] || refuse invalid_messages 1
 # Impact names sort in descending impact order, then bytewise by full SHA.
 sort -k2,2 -k1,1 "$dir/valid" > "$dir/ranked" || refuse ranking_error
 read -r winner_sha winner_bump < "$dir/ranked" || refuse missing_declaration

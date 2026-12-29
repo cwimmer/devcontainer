@@ -472,8 +472,10 @@ ordered_builds() {
     seed_release v1.4.2
     push_batch minor missing
     start=$before; bad=$after; good=${commits[0]}
+    cp "$request" "$request.a"
     preview
     assert_refused 1
+    jq -e '.refusal_reason=="invalid_messages" and .invalid_ancestor_shas==[.after]' <<<"$output"
     push_batch patch
     preceding invalid_messages "$start" "$bad"
     preview
@@ -483,6 +485,23 @@ ordered_builds() {
     change_request '.predecessors[0].outcome="failed_checks"'
     preview
     assert_refused 2
+
+    complete_release v1.5.0
+    git checkout -q --detach "$bad"
+    cp "$request.a" "$request"
+    snapshot_tags
+    change_request ".disposition={kind:\"included\",before,after,tag:\"v1.5.0\",sha:\"$after\"}"
+    preview
+    assert_refused 1
+    [[ $stderr == *"$bad"* ]]
+    jq -e --arg b "$after" '.refusal_reason=="already_included" and
+        .covering_release=={tag:"v1.5.0",sha:$b} and .winning_sha==null and
+        .invalid_ancestor_shas==[.after]' <<<"$output"
+    change_request '.disposition.tag="v1.4.2"'
+    preview
+    assert_refused 2
+    jq -e '.refusal_reason=="invalid_completion" and (has("covering_release")|not) and
+        .invalid_ancestor_shas==[.after]' <<<"$output"
 }
 
 @test "partial failed-range walks cannot supply a winner" {
