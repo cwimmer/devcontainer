@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 
 load 'test_helper/common'
+load 'test_helper/commit-hooks'
 load_bats_helpers
 
 fixture_tool_path() {
@@ -23,13 +24,13 @@ setup() {
     parser_env=()
     env_bin=$(fixture_tool_path env)
     validator="$REPO_ROOT/scripts/validate-commit-message.sh"
-    for tool in bash dirname git jq pre-commit mktemp rm cat; do
+    for tool in bash dirname git jq pre-commit mktemp rm cat cp; do
         executable=$(fixture_tool_path "$tool")
         ln -s -- "$executable" "$fixture/bin/$tool"
     done
     real_make=$(fixture_tool_path make)
     cd -- "$fixture/repo" || return
-    copy_source_hook > .pre-commit-config.yaml
+    copy_local_hooks "$REPO_ROOT" .
 
     cat > "$fixture/bin/make" <<'BASH'
 #!/usr/bin/env bash
@@ -66,39 +67,7 @@ BASH
     in_fixture git commit -qm baseline
     fixture_sha=$(in_fixture git rev-parse HEAD)
     in_fixture pre-commit install
-}
-
-copy_source_hook() {
-    # Keep the checked-in hook fields intact while excluding remote hooks and
-    # refusing non-system hooks, which could provision an environment.
-    awk '
-        BEGIN { print "repos:\n  - repo: local\n    hooks:" }
-        /^  - repo:/ {
-            local_repo = ($0 ~ /^  - repo: local[[:space:]]*$/)
-            hook = 0
-        }
-        local_repo && /^      - / {
-            hook = ($0 ~ /^      - id: source-tests[[:space:]]*$/)
-            if (hook) {
-                hooks++
-                print
-            }
-            next
-        }
-        hook && /^        / {
-            if ($0 ~ /^        language:/) {
-                languages++
-                if ($0 ~ /^        language: system[[:space:]]*$/) system_hooks++
-            }
-            print
-        }
-        END {
-            if (hooks != 1 || languages != 1 || system_hooks != 1) {
-                print "expected one local source-tests system hook" > "/dev/stderr"
-                exit 1
-            }
-        }
-    ' "$REPO_ROOT/.pre-commit-config.yaml"
+    capture_incoming_message .
 }
 
 in_fixture() {
@@ -127,7 +96,7 @@ assert_one_source_call() {
 @test "config and mixed commits run the source hook once while docs alone skip it" {
     stage_valid_config
 
-    run in_fixture git commit -qm 'valid config change'
+    run in_fixture git commit -qm 'test: valid config change' -m 'Release-Bump: patch'
     assert_success
     assert_one_source_call
     rm -- "$fixture/make-calls"
@@ -136,7 +105,7 @@ assert_one_source_call() {
     printf '%s\n' 'documentation' > docs/nested/note.md
     in_fixture git add -- docs/nested/note.md
 
-    run in_fixture git commit -qm 'documentation change'
+    run in_fixture git commit -qm 'test: documentation change' -m 'Release-Bump: patch'
     assert_success
     [[ ! -e "$fixture/make-calls" ]]
 
@@ -147,7 +116,7 @@ assert_one_source_call() {
     assert_success
     assert_output $'config.json\ndocs/nested/note.md'
 
-    run in_fixture git commit -qm 'mixed change'
+    run in_fixture git commit -qm 'test: mixed change' -m 'Release-Bump: patch'
     assert_success
     assert_one_source_call
 }
@@ -156,7 +125,7 @@ assert_one_source_call() {
     ln -s config.json tool-versions
     in_fixture git add -- tool-versions
 
-    run in_fixture git commit -qm 'add tool symlink'
+    run in_fixture git commit -qm 'test: add tool symlink' -m 'Release-Bump: patch'
     assert_success
     assert_one_source_call
 }
@@ -167,7 +136,7 @@ assert_one_source_call() {
     mkdir superpowers
     in_fixture git update-index --add --cacheinfo "160000,$commit,superpowers"
 
-    run in_fixture git commit -qm 'add submodule'
+    run in_fixture git commit -qm 'test: add submodule' -m 'Release-Bump: patch'
     assert_success
     assert_one_source_call
 }
@@ -193,7 +162,7 @@ printf '%s\n' "$1" > ../seen
 [[ ! -e ../reject ]]
 BASH
     in_fixture git add -- .pre-commit-config.yaml
-    in_fixture git commit -qm 'add file hook'
+    in_fixture git commit -qm 'test: add file hook' -m 'Release-Bump: patch'
     mkdir docs
     touch docs/note.md
     in_fixture git add -- docs/note.md
@@ -201,7 +170,16 @@ BASH
     run_all_files
     assert_success
     assert_one_source_call
+    refute_output --partial 'commit-message'
     assert_equal "$(<"$fixture/seen")" config.json
+
+    printf 'docs: edit\n\nRelease-Bump: patch\n' > "$fixture/message"
+    run in_fixture pre-commit run --hook-stage commit-msg --commit-msg-filename "$fixture/message"
+    assert_success
+    assert_output --partial 'commit-message'
+    refute_output --partial 'file-check'
+    refute_output --partial 'Source-only tests'
+    assert_one_source_call
 
     touch "$fixture/reject"
     run_all_files
@@ -226,7 +204,7 @@ BASH
     printf '%s\n' '{"valid":true,"repair":true}' > config.json
     cp -- config.json "$fixture/config-before"
 
-    run in_fixture git commit -qm 'invalid staged config'
+    run in_fixture git commit -qm 'test: invalid staged config' -m 'Release-Bump: patch'
     assert_failure
     assert_output --partial 'configuration invalid'
     assert_equal "$(in_fixture git rev-parse HEAD)" "$original_head"
@@ -239,7 +217,7 @@ BASH
     stage_valid_config
     rm -- "$fixture/bin/jq"
 
-    run in_fixture git commit -qm 'valid config without jq'
+    run in_fixture git commit -qm 'test: valid config without jq' -m 'Release-Bump: patch'
     assert_failure
     assert_output --partial 'jq required for validation'
 }
@@ -333,6 +311,49 @@ message_cases() {
     "$check" $'feat: change\n\nRefs #123\nRelease-Bump: minor\nBREAKING-CHANGE: change\n' 1 breaking
     "$check" $'feat: change\n\nRelease-Bump: patch\nBREAKING CHANGE: change\n' 1 breaking
     "$check" $'feat: change\n\nRelease-Bump: major\nBREAKING CHANGE: change\n' 0
+}
+
+check_hook() {
+    local before
+    before=$(in_fixture git rev-parse HEAD)
+    printf '%s' "$1" > "$fixture/message"
+    run in_fixture git commit --allow-empty --cleanup=verbatim -F "$fixture/message"
+    if [[ $2 == 0 ]]; then
+        assert_success
+    else
+        assert_failure "$2"
+        assert_line --regexp "^Commit message: .*${3:-}"
+        assert_equal "$(in_fixture git rev-parse HEAD)" "$before"
+    fi
+    cmp -- "$fixture/message" .git/incoming
+    cmp -- .git/incoming .git/COMMIT_EDITMSG
+}
+
+@test "installed hook enforces the message corpus without editing it" {
+    [[ -x .git/hooks/pre-commit && -x .git/hooks/commit-msg ]]
+    message_cases check_hook
+}
+
+@test "docs-only commits still need an explicit declaration" {
+    mkdir -p docs
+    touch docs/example.md
+    in_fixture git add -- docs/example.md
+    check_hook $'docs: edit\n' 1 missing
+    check_hook $'docs: edit\n\nRelease-Bump: patch\n' 0
+    [[ ! -e "$fixture/make-calls" ]]
+}
+
+@test "editor cleanup drops comments and retains embedded hashes" {
+    cat > "$fixture/bin/editor" <<'SH'
+#!/bin/sh
+printf 'docs: edit\n\nRefs #123\nRelease-Bump: patch\n# Release-Bump: major\n' > "$1"
+SH
+    chmod +x "$fixture/bin/editor"
+    run in_fixture git -c core.editor=editor commit --allow-empty
+    assert_success
+    assert_output --partial 'commit-message'
+    run in_fixture git log -1 --format=%B
+    assert_output $'docs: edit\n\nRefs #123\nRelease-Bump: patch'
 }
 
 @test "only one original final declaration counts" {
