@@ -133,12 +133,17 @@ The optional SHA labels diagnostics. Exit 0 means accepted, 1 reports a
 policy violation with a sample correction, and 2 indicates a usage, read or
 parser error. Reassess the impact before using an example. For duplicates,
 replace all declarations with one. The validator leaves the file intact.
-After local rejection HEAD stays put. Save a copy if needed, then edit and
-retry the preserved message (also to complete a pending merge):
+After local rejection HEAD stays put. Save a copy if needed. For an ordinary
+rejected `git commit`, edit and retry the preserved message:
 
 ```sh
 git commit -e -F "$(git rev-parse --git-path COMMIT_EDITMSG)"
 ```
+
+If the hook rejects `git merge`, Git preserves the pending merge message in
+`MERGE_MSG`. `COMMIT_EDITMSG` may still contain an earlier commit's message.
+Edit the file named by `git rev-parse --git-path MERGE_MSG`, save it, then
+run `git commit` to review the corrected message and complete the merge.
 
 ## Push preflight and recovery
 
