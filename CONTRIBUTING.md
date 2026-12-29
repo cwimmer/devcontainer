@@ -101,22 +101,21 @@ BREAKING CHANGE: consumers must support the new Ubuntu generation
 Release-Bump: major
 ```
 
-Only `!` immediately before the subject colon signals a break. That marker
-or an unquoted column-one `BREAKING CHANGE:` or `BREAKING-CHANGE:` header
-anywhere after the subject requires `major`, even in a separate paragraph.
-You can declare `major` without a marker.
+A subject `!` immediately before `:` or any line starting with
+`BREAKING CHANGE:` or `BREAKING-CHANGE:` requires `major`. Indent examples,
+including those inside Markdown fences. You may declare `major` without a marker.
 
-Use exactly one declaration in the final trailer block, starting in column
-one with the exact case, single space and lowercase value shown. No extra
-text, continuation or repeated declaration, even in an earlier paragraph.
-Quote (`> `) or fence examples in the body. Column-one `#` editor comments
-are ignored. Other trailers can precede or follow the declaration, including
-`Refs: #123` or `Refs #123`. An internal `feat` can be maintenance:
+Git's `interpret-trailers --parse` determines the final block and normalizes
+whitespace. The validator converts `BREAKING CHANGE:` to `BREAKING-CHANGE:`
+in the input to Git only. Use exactly one `Release-Bump` in that block,
+with the case and lowercase value shown. Use `Refs: #123` for references;
+Git can ignore `Refs #123` or the whole block containing it.
+An internal `feat` can be maintenance:
 
 ```text
 feat(ci): add a workflow check
 
-Refs #123
+Refs: #123
 Release-Bump: patch
 ```
 
@@ -129,10 +128,9 @@ Release-Bump: patch
 ```
 
 Check a file with `bash scripts/validate-commit-message.sh FILE [SHA]`.
-The optional SHA labels diagnostics. Only the installed hook adds
-`--commit-msg` before the filename to skip the verbose diff after Git's
-scissors line. Put the declaration above the diff in `git commit -v`.
-Stored messages are checked in full. Exit 0 means accepted, 1 reports a
+The optional SHA labels diagnostics. The hook checks the file Git supplies.
+Use `git commit --no-verbose` if the editor includes a generated diff.
+Exit 0 means accepted, 1 reports a
 policy violation with a sample correction, and 2 indicates a usage, read or
 parser error. Reassess the impact before using an example. For duplicates,
 replace all declarations with one. The validator leaves the file intact.

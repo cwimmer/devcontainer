@@ -1025,7 +1025,10 @@ validator between the local `commit-msg` hook and CI.
 [Phase 1 brief](briefs/rm-021-commit-standards.md).
 On 2026-12-29 the owner approved the [design](../superpowers/specs/2026-12-29-rm-021-commit-standards-design.md)
 at `06522ed` and the [implementation plan](../superpowers/plans/2026-12-29-rm-021-commit-standards.md)
-at `49290af`. Local implementation was inspected on the same date.
+at `49290af`. On 2026-12-29 the owner simplified the message policy:
+use Git's trailer parser with a literal `BREAKING CHANGE:` exception.
+The [current guidance](../../CONTRIBUTING.md#commit-messages) supersedes
+the design's custom block checks and support for `Refs #123`.
 
 **Local implementation SHA:** `bb533282d9320aff140ac3db47970dea4df11cc2`.
 The [hooks](../../.pre-commit-config.yaml) and [push driver](../../scripts/ci/validate-push.sh)

@@ -16,7 +16,7 @@ setup() {
     outside="$fixture/outside"
     mkdir -p -- "$fixture"/{bin,home,tmp} "$outside" "$repo"
 
-    for tool in awk bash cat cp dirname env git jq make mktemp pre-commit rm sed uname; do
+    for tool in awk bash cat cp dirname env git grep jq make pre-commit sed uname; do
         if ! executable=$(type -P "$tool"); then
             fail "$tool is required for the startup fixture"
             return 1

@@ -14,7 +14,7 @@ repos:
       - id: commit-message
         name: commit-message
         language: system
-        entry: bash scripts/validate-commit-message.sh --commit-msg
+        entry: bash scripts/validate-commit-message.sh
         stages: [commit-msg]
         always_run: true
   - repo: https://github.com/adrienverge/yamllint.git

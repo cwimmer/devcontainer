@@ -26,9 +26,10 @@ one single-line, column-one `Release-Bump: patch`, `Release-Bump: minor` or
 Assess consumers of the base and both OpenCode images together: `patch` for
 compatible fixes or maintenance, `minor` for backward-compatible capabilities,
 `major` for incompatibilities. Never infer impact from type, files, PR metadata
-or other commits. A subject `!` immediately before `:` or an unquoted
-`BREAKING CHANGE:` or `BREAKING-CHANGE:` header requires `major`, even in a
-separate paragraph. See [examples and recovery](CONTRIBUTING.md#commit-messages).
+or other commits. A subject `!` immediately before `:` or a line starting
+with `BREAKING CHANGE:` or `BREAKING-CHANGE:` requires `major`. Indent
+examples. Use Git-recognized trailers such as `Refs: #123`.
+See [examples and recovery](CONTRIBUTING.md#commit-messages).
 
 ## Testing philosophy
 

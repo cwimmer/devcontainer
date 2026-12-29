@@ -88,8 +88,9 @@ builds start independently. `source` clears `SKIP` and runs pre-commit on all
 tracked files. The configured hooks run the source suite once and lint
 matching files.
 
-The [message validator](../../scripts/validate-commit-message.sh) checks
-original headers against an isolated Git trailer parse without editing input.
+The [message validator](../../scripts/validate-commit-message.sh) relies on
+Git to identify and normalize trailers. It maps `BREAKING CHANGE:` to
+`BREAKING-CHANGE:` for parsing without editing the input.
 `commit-msg` passes Git's message file regardless of staged paths. On pushes
 the [workflow](../../.github/workflows/image-build.yaml) checks out full
 history and passes `before`, `after` and `created` to the
@@ -150,7 +151,7 @@ build or release gates.
 - `scripts/update-devcontainer.sh` — complete remote update/validation sequence
 - `tests/test-remote-update-support.bats` — remote driver command order and stop-on-failure checks
 - `.pre-commit-config.yaml` — file and message stages
-- `scripts/validate-commit-message.sh` — original headers and Git trailer parsing
+- `scripts/validate-commit-message.sh` — subject, breaking indicators and Git trailer parsing
 - `scripts/ci/validate-push.sh` — graph subtraction and stored messages
 - `scripts/ci/aggregate.sh` — required results for `build`
 - `CONTRIBUTING.md` — current checkout storage and startup guidance
