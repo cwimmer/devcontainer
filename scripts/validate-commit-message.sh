@@ -33,12 +33,17 @@ if IFS= read -r -d '' _ < "$tmp/message"; then
 fi
 
 lines=()
+after_scissors=false
 while IFS= read -r line || [[ -n $line ]]; do
-    # Git discards the verbose diff after editing. Stored messages are complete.
+    # A literal scissors comment alone does not end an ordinary edit. Git -v
+    # follows it with explanatory comments and then the generated diff.
     if $editor && [[ $line == '# ------------------------ >8 ------------------------' ]]; then
-        break
+        after_scissors=true
     fi
-    [[ $line == '#'* ]] || lines+=("$line")
+    [[ $line == '#'* ]] && continue
+    if $after_scissors && [[ $line == 'diff --git '* ]]; then break; fi
+    after_scissors=false
+    lines+=("$line")
 done < "$tmp/message"
 
 subject='^[^[:space:]():!]+(\([^()]*[^()[:space:]][^()]*\))?(!)?: [[:space:]]*[^[:space:]]'

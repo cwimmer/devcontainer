@@ -396,6 +396,28 @@ SH
     assert_output --partial 'missing Release-Bump'
 }
 
+@test "ordinary editor rejects a duplicate retained after literal scissors" {
+    cat > "$fixture/bin/editor" <<'SH'
+#!/bin/sh
+cp .git/proposed "$1"
+SH
+    chmod +x "$fixture/bin/editor"
+    printf '%s\n' 'docs: edit' '' 'Release-Bump: patch' \
+        '# ------------------------ >8 ------------------------' 'Release-Bump: minor' > .git/proposed
+    run in_fixture git -c core.editor=editor commit --allow-empty
+    assert_failure 1
+    assert_output --partial 'Commit message: duplicate Release-Bump'
+    assert_equal "$(in_fixture git rev-parse HEAD)" "$fixture_sha"
+    cmp .git/proposed .git/COMMIT_EDITMSG
+
+    in_fixture git -c core.editor=editor commit --allow-empty --no-verify
+    run in_fixture git log -1 --format=%B
+    assert_output $'docs: edit\n\nRelease-Bump: patch\nRelease-Bump: minor'
+    run_range "$fixture_sha" "$(in_fixture git rev-parse HEAD)"
+    assert_failure 1
+    assert_output --partial 'duplicate Release-Bump'
+}
+
 @test "verbatim and stored messages retain content after literal scissors" {
     local text=$'docs: edit\n\nRelease-Bump: patch\n\n# ------------------------ >8 ------------------------\nRelease-Bump: minor\n'
     check_hook "$text" 1 duplicate
