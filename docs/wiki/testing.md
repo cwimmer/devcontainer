@@ -208,6 +208,25 @@ cold/warm timings remain unverified. Compare the two dispatch modes using per-ar
 and readback summaries and the release preflight, promotion and verification
 summaries. Measure wall time separately from parallel step durations.
 
+## RM-020 verification — 2026-12-29
+
+[Run 96](https://github.com/cwimmer/devcontainer/actions/runs/52514324080)
+passed on the first attempt for the push of `bc17db7` to `main`.
+`Run all pre-commit checks` ran from 11:50:14 to 11:52:15 UTC, entirely
+within both trusted native image steps (AMD64 11:49:57–11:53:08 and ARM64
+11:49:56–11:53:53). The read-only `native` matrix was skipped as expected.
+The aggregate `build` and `release` jobs passed, including `Promote verified indexes`.
+
+Independent GHCR reads found Linux AMD64 and ARM64 descriptors, revision
+`bc17db7a2b6750ba7560abe6a0ad97a2ad67cc47` and run ID `52514324080` on
+all three indexes. Each downloaded index matched its registry digest.
+
+| `ghcr.io/cwimmer/devcontainer` tag | Index digest observed 2026-12-29 |
+| --- | --- |
+| `latest` | `sha256:87d18136a23dde226e3c2ec2135d46351e5f6742238f620caebd33d7ae33c7ea` |
+| `opencode` | `sha256:e326e307d5a5bb3ae0afc57cd7b974f21bad46eba2bfdd585a727d346961002e` |
+| `opencode2` | `sha256:24a6fdccbe4822074e1583d8d40cb1aa3d1185e1a7176519b93d990554de2549` |
+
 ## Source map
 - `docs/wiki/roadmap.md` — source suite closeout and single-gate decision
 - Owner’s 2026-12-27 acceptance report and agent’s 2026-12-26 Phase 3 logs — separate local measurements
@@ -266,6 +285,8 @@ summaries. Measure wall time separately from parallel step durations.
 - [Run 50573287703](https://github.com/cwimmer/devcontainer/actions/runs/50573287703) — previous workflow at `08b1231`
 - [Run 50584381463](https://github.com/cwimmer/devcontainer/actions/runs/50584381463) — native CI job and release results at `6666e0e`
 - [Run 50639520551](https://github.com/cwimmer/devcontainer/actions/runs/50639520551) — native CI job and release results at `06f4517`
+- [Run 52514324080](https://github.com/cwimmer/devcontainer/actions/runs/52514324080) — job results and step timings at `bc17db7`
+- [GHCR manifests](https://ghcr.io/v2/cwimmer/devcontainer/manifests/latest) — direct reads of `latest`, `opencode` and `opencode2` on 2026-12-29
 - `Dockerfile` — dependency pins and known amd64-only doctl archive
 
 ## Confidence / gaps
@@ -282,6 +303,10 @@ availability. Preview, retry and backup scenarios use representative cases.
   specific revisions; they do not establish hosted CI timing.
 - Solid: the linked hosted results apply to the cited commits only. Offline
   workflow tests cannot establish cold hook installation on GitHub runners.
+- RM-020: GitHub exposed step results and timings. Detailed job logs were
+  unavailable (HTTP 403), so individual hook output and cold installation
+  were not independently observed. Registry reads establish tag contents
+  at verification time only.
 - Verified: [RM-018](roadmap.md#rm-018) records hosted results and independent
   GHCR index reads for all three tags at `1e98ce4` on 2026-12-23. Tags can move.
   See [resolved questions](open-questions.md#recently-resolved)

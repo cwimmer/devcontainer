@@ -965,7 +965,7 @@ entry retains the original follow-up idea; no separate project was started.
 
 **Kind:** feature
 
-**Status:** in-progress
+**Status:** delivered
 
 **Intent:** Run `pre-commit run --all-files` in CI in parallel with image
 testing, bringing CI closer to the `/update-devcontainer` validation gate.
@@ -981,8 +981,7 @@ runs full validation, including all pre-commit checks.
 **Progress (2026-12-29):** The owner approved the
 [design](../superpowers/specs/2026-12-29-rm-020-ci-pre-commit-design.md)
 and [plan](../superpowers/plans/2026-12-29-rm-020-ci-pre-commit.md).
-The local workflow now runs all file hooks in `source`. TODO: Verify the
-integration revision and record delivery evidence.
+The local workflow passed the focused suites and all four file hooks.
 
 **Scope decision:** The owner is willing to omit separate smoke checks from CI.
 This does not assert that every Codespace smoke command runs in the runtime
@@ -992,6 +991,22 @@ asdf-default Bats checks that are not in the [base runtime suite](../../tests/ru
 **Finish:** All configured pre-commit checks run against all files without
 inherited skips, alongside image tests; a failed check fails CI and prevents
 release. Preserve the existing source and native-image validation gates.
+
+**Delivery (2026-12-29):** Verified the default branch `main` at
+[`bc17db7`](https://github.com/cwimmer/devcontainer/commit/bc17db7a2b6750ba7560abe6a0ad97a2ad67cc47).
+The [image workflow](../../.github/workflows/image-build.yaml) runs
+`env -u SKIP pre-commit run --all-files` in `source`. The
+[configured hooks](../../.pre-commit-config.yaml) invoke the source suite
+once and run yamllint, ShellCheck and actionlint. The
+[aggregate check](../../scripts/ci/aggregate.sh) and release guard require
+source success. Local verification passed all 160 source tests, including
+the [hook](../../tests/test-validation-hooks-support.bats) and
+[workflow](../../tests/test-native-ci-support.bats) failure cases.
+
+[Run 96](https://github.com/cwimmer/devcontainer/actions/runs/52514324080)
+passed on the push to `main`. The all-files step overlapped both trusted
+native builds. Both architectures, `build` and `release` passed. See the
+[timings and independent GHCR readback](testing.md#rm-020-verification--2026-12-29).
 
 ### RM-021
 
@@ -1222,6 +1237,8 @@ reference behavior and the recovery procedure.
 - `.devcontainer/devcontainer.json` — current `make install-dev-tools` startup command
 - [Historical startup script at RM-017 delivery](https://github.com/cwimmer/devcontainer/blob/efe7945e11ebe26a5b2fca7690d8793561a3140c/.devcontainer/post-start.sh) — superseded by the Make target in `7fc40e6`
 - `.github/workflows/image-build.yaml` — validation and publication order
+- `scripts/ci/aggregate.sh` — required source and matrix results
+- [Run 96](https://github.com/cwimmer/devcontainer/actions/runs/52514324080) — RM-020 hosted validation and promotion at `bc17db7`
 - `scripts/ci/native.sh` — native base and variant verification on each architecture
 - [Run 91](https://github.com/cwimmer/devcontainer/actions/runs/51355035911) — source, trusted builds, aggregate and release for `1e98ce4`
 - [GHCR manifests](https://ghcr.io/v2/cwimmer/devcontainer/manifests/latest) — direct registry reads of `latest`, `opencode` and `opencode2` on 2026-12-23
@@ -1230,8 +1247,8 @@ reference behavior and the recovery procedure.
 
 ## Confidence / gaps
 
-- RM-020: local workflow and fixture checks do not establish hosted validation
-  or publication for this change.
+- Verified: RM-020 passed on a trusted push to `main`. Failure, cancellation
+  and untrusted event handling were exercised in local fixtures.
 
 - Solid: the owner selected the six release projects on 2026-12-28.
   RM-021 through RM-026 record planned outcomes. Their briefs describe
