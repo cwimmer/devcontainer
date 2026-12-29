@@ -260,6 +260,15 @@ passed 68/68 via `bash tests/run-bats.sh`. `make test_source` passed 182/182.
 running `commit-message` or changing files. The validator accepted all five
 [message examples](../../CONTRIBUTING.md#commit-messages).
 
+After the owner approved the simplified Git-based validator at `a4e20d8`,
+local `main` merged it at `3601a81d23612b4b3c082a9b810dc8569e3df511`.
+`env -u SKIP pre-commit run --all-files --verbose` passed all 181 source
+tests, yamllint, ShellCheck and actionlint on that merge. The push driver
+accepted the commits introduced since the merge's first parent, `9214693`.
+Checking from GitHub `main` at `bc17db7` also included that parent and
+rejected only `92146934bff37d2bccc9c62cc0b30b43378b0b52` for a missing
+`Release-Bump`. Its history is unchanged.
+
 Hosted scheduling, including the dual failure case, and promotion outcomes
 remain unverified for [RM-021](roadmap.md#rm-021).
 

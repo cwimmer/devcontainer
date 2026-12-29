@@ -1030,21 +1030,23 @@ use Git's trailer parser with a literal `BREAKING CHANGE:` exception.
 The [current guidance](../../CONTRIBUTING.md#commit-messages) supersedes
 the design's custom block checks and support for `Refs #123`.
 
-**Local implementation SHA:** `bb533282d9320aff140ac3db47970dea4df11cc2`.
+**Local implementation SHA:** `a4e20d8520252ebaad322f6cfc00f8e326486548`
+includes the owner-approved simplification of the validator.
 The [hooks](../../.pre-commit-config.yaml) and [push driver](../../scripts/ci/validate-push.sh)
 share the [validator](../../scripts/validate-commit-message.sh). The
 [workflow](../../.github/workflows/image-build.yaml) retains RM-020 and
 checks messages independently on pushes after successful checkout.
 
-**Integration SHA:** Pending review and integration on `main`.
+**Integration SHA:** `3601a81d23612b4b3c082a9b810dc8569e3df511` on local `main`.
 
 **Effective boundary:** `8decb626a8cf06bd7b9b1b84159ac0bc262ae687` and its
 ancestors are exempt. Include every governed commit from design onward in
 the first enforcing push. Later pushes check only newly reachable commits.
 
-**Local checks:** [Verification at `bb53328`](testing.md#rm-021-local-verification--2026-12-29)
-with documentation edits: 68/68 focused cases, 182/182 source cases and
-four file checks passed.
+**Local checks:** [Merged checkout verification](testing.md#rm-021-local-verification--2026-12-29)
+passed 181 source tests and all three linters. The merge range passed message
+validation. The full pending push from `bc17db7` failed on `9214693`, an
+intervening local `main` commit without a `Release-Bump` declaration.
 
 **Hosted evidence:** Pending. TODO: Verify the integrated default-branch SHA
 and matching push run, including checkout, both source checks, trusted AMD64
