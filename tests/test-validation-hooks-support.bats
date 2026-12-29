@@ -3,6 +3,7 @@
 load 'test_helper/common'
 load 'test_helper/commit-hooks'
 load_bats_helpers
+bats_require_minimum_version 1.5.0
 
 fixture_tool_path() {
     local executable
@@ -232,6 +233,7 @@ check_message() {
     refute_output --partial '::error::untrusted'
     if [[ $2 == 0 ]]; then
         assert_success
+        assert_output ''
         return
     fi
     assert_failure "$2"
@@ -376,6 +378,21 @@ check_parser_isolation() {
     refute_output --partial '::error::untrusted'
 }
 
+@test "only accepted Git trailers emit a declaration" {
+    printf 'docs: note\n\nRelease-Bump:   minor\n' > message
+    run bash "$validator" --print-bump message
+    assert_success
+    assert_output minor
+    printf 'fix!: change\n\nRelease-Bump: patch\n' > message
+    run --separate-stderr bash "$validator" --print-bump message
+    assert_failure 1
+    assert_output ''
+    printf 'docs: note\n\nRelease-Bump: patch\nRelease-Bump: minor\n' > message
+    run --separate-stderr bash "$validator" --print-bump message
+    assert_failure 1
+    assert_output ''
+}
+
 @test "input and parser errors fail distinctly even after complete parser output" {
     run in_fixture bash "$validator" "$fixture/missing"
     assert_failure 2
@@ -383,12 +400,17 @@ check_parser_isolation() {
     printf '#!/bin/bash\necho "Release-Bump: patch"\nexit 42\n' > "$fixture/bin/git"
     chmod +x "$fixture/bin/git"
     check_message $'docs: edit\n\nRelease-Bump: patch\n' 2 parser
+    run --separate-stderr in_fixture bash "$validator" --print-bump "$fixture/message"
+    assert_failure 2
+    assert_output ''
+    [[ $stderr == *'parser failed'* ]]
 }
 
-run_range() {
-    local driver=scripts/ci/validate-push.sh
-    if [[ ! -f $driver ]]; then
+copy_range_scripts() {
+    local helper=scripts/ci/push-range.sh
+    if [[ ! -f $helper ]]; then
         mkdir -p scripts/ci
+        cp "$REPO_ROOT/scripts/ci/validate-push.sh" scripts/ci/
         awk -v boundary="$fixture_sha" '
             /^readonly boundary=8decb626a8cf06bd7b9b1b84159ac0bc262ae687$/ {
                 $0 = "readonly boundary=" boundary
@@ -396,10 +418,21 @@ run_range() {
             }
             { print }
             END { if (replacements != 1) exit 1 }
-        ' "$REPO_ROOT/$driver" > "$driver"
+        ' "$REPO_ROOT/$helper" > "$helper"
     fi
-    run in_fixture bash "$driver" "$@"
+}
+
+run_range() {
+    copy_range_scripts
+    run in_fixture bash scripts/ci/validate-push.sh "$@"
     assert_equal "$(ls -A "$fixture/tmp")" ''
+}
+
+read_range() {
+    copy_range_scripts
+    scratch=$(mktemp -d "$fixture/results.XXXXXX")
+    run --separate-stderr in_fixture bash -c 'source scripts/ci/push-range.sh && validate_range "$@"' \
+        bash "$1" "$2" false "$scratch"
 }
 
 store_message() {
@@ -419,6 +452,7 @@ check_range() {
     run_range "$start" "$end"
     if [[ $2 == 0 ]]; then
         assert_success
+        assert_output ''
     else
         assert_failure "$2"
         assert_line --regexp "^Commit message \($end\): .*${3:-}"
@@ -443,6 +477,17 @@ commit_invalid_config() {
     in_fixture git add -- config.json
     in_fixture "$env_bin" SKIP=source-tests git commit -qm 'test: break configuration' -m 'Release-Bump: patch'
     tip=$(in_fixture git rev-parse HEAD)
+}
+
+@test "historical ranges retain both accepted declarations and every policy failure" {
+    make_mixed_push
+    first=$(in_fixture git rev-parse "$bad^")
+    store_message $'docs: later\n\nRelease-Bump: minor\n' 0
+    read_range "$before" "$tip"
+    assert_failure 1
+    assert_output ''
+    printf '%s\tpatch\n' "$tip" "$first" | cmp - "$scratch/valid"
+    printf '%s\n' "$bad" | cmp - "$scratch/invalid"
 }
 
 @test "file failure and invalid middle message both surface and block promotion" {
@@ -579,6 +624,8 @@ diverge() {
 }
 
 @test "partial walk and commit read failures are tool errors" {
+    store_message $'docs: earlier\n\nRelease-Bump: minor\n' 0
+    in_fixture git rev-parse HEAD > "$fixture/earlier"
     store_message $'docs: valid\n\nRelease-Bump: patch\n' 0
     tip=$(in_fixture git rev-parse HEAD)
     mv "$fixture/bin/git" "$fixture/bin/real-git"
@@ -586,7 +633,7 @@ diverge() {
 #!/bin/bash
 case "$(<"$HOME/../fault"):$1" in
     walk:rev-list) real-git rev-parse HEAD; exit 42 ;;
-    read:cat-file) if [[ $2 == commit ]]; then exit 42; fi ;;
+    read:cat-file) if [[ $2 == commit && $3 == "$(<"$HOME/../earlier")" ]]; then exit 42; fi ;;
 esac
 exec real-git "$@"
 SH
@@ -596,5 +643,8 @@ SH
         run_range "$fixture_sha" "$tip"
         assert_failure 2
         assert_output --partial "$fault"
+        read_range "$fixture_sha" "$tip"
+        assert_failure 2
+        [[ ! -e $scratch/valid && ! -e $scratch/invalid ]]
     done
 }

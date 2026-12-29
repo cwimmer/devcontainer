@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 export LC_ALL=C
+print_bump=false
+if [[ ${1-} == --print-bump ]]; then
+    print_bump=true
+    shift
+fi
 label="Commit message${2:+ ($2)}"
 
 reject() {
@@ -29,7 +34,10 @@ fi
 count=$(grep -ic '^Release-Bump:' <<< "$trailers" || true)
 (( count )) || reject 'missing Release-Bump declaration'
 (( count == 1 )) || reject 'duplicate Release-Bump; replace all declarations with one'
-grep -Exq 'Release-Bump: (patch|minor|major)' <<< "$trailers" || reject 'invalid Release-Bump syntax or value'
+declaration=$(grep -Ex 'Release-Bump: (patch|minor|major)' <<< "$trailers") || reject 'invalid Release-Bump syntax or value'
 if [[ -n $bang ]] || grep -Eq '^BREAKING[ -]CHANGE:' -- "$1"; then
-    grep -Fxq 'Release-Bump: major' <<< "$trailers" || reject 'breaking changes require Release-Bump: major' major
+    [[ $declaration == 'Release-Bump: major' ]] || reject 'breaking changes require Release-Bump: major' major
+fi
+if [[ $print_bump == true ]]; then
+    printf '%s\n' "${declaration#Release-Bump: }"
 fi
