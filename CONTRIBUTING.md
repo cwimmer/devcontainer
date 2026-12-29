@@ -48,8 +48,10 @@ Pre-commit filters out deleted files before matching hooks, so a deletion-only
 commit outside `docs/`, or a rename from outside `docs/` into it, also skips
 the source hook. Run `make test_source` explicitly when those changes need
 local validation. Pre-commit checks staged changes using its normal
-unstaged-change isolation. Hooks are locally bypassable; CI runs source tests
-alongside native builds and requires both before updating any release tag.
+unstaged-change isolation. Even if you bypass local hooks, the image workflow
+runs all configured file checks alongside native builds. It checks all
+applicable tracked files, so even a docs-only change runs the source suite
+once through `source-tests`.
 
 `make pre-commit` is a separate setup/refresh command that installs and
 **autoupdates** hooks; do not use it as a check-only command.
@@ -59,11 +61,11 @@ the refreshed hook revisions are included in the reviewed update.
 
 ## Source testing
 
-After startup, run:
+After startup, use `make test_source` for the source suite alone. To reproduce
+the CI check, including lint and the source suite, run:
 
 ```sh
-make test_source
-pre-commit run --all-files
+env -u SKIP pre-commit run --all-files
 ```
 
 `make test_source` runs the source BATS suites, including source contracts
@@ -185,8 +187,9 @@ bash tests/run-bats.sh tests/test-bats-support.bats
 
 On GitHub, the AMD64 and ARM64 runners each test their own base and then
 build both OpenCode variants in parallel from its verified OCI manifest.
-PRs stay read-only. On main, successful runners stage untagged content
-in GHCR. The release job checks both sets of digests after source and image
+PRs and non-main dispatches stay read-only. On main, successful runners can
+stage untagged content in GHCR while pre-commit runs. The release job checks
+both sets of digests after all pre-commit and image
 checks pass. Re-run just a failed release to reuse its tested artifacts;
 check the job summary for any tags already updated. A newer main commit
 supersedes older releases. Manual dispatch defaults to a fresh build;

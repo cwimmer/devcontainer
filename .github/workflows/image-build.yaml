@@ -57,9 +57,8 @@ jobs:
       - name: Set up host workflow parser
         run: bash scripts/ci/workflow-parser.sh setup
 
-      - name: Run source-only tests
-        id: test_source
-        run: make test_source
+      - name: Run all pre-commit checks
+        run: env -u SKIP pre-commit run --all-files
 
   native:
     if: >-

@@ -34,6 +34,14 @@ setup() {
     assert_success
     local edit
     for edit in '.jobs.source.needs="native"' '.jobs.release.needs=["source"]' \
+        '.jobs.source.needs="trusted"' '.jobs.native.needs="source"' '.jobs.trusted.needs="source"' \
+        '.jobs.source.steps[5].run="make test_source"' \
+        '.jobs.source.steps[5].run="env -u SKIP pre-commit run source-tests --all-files"' \
+        '.jobs.source.steps[5].run="env -u SKIP pre-commit run"' \
+        '.jobs.source.steps[5].run="pre-commit run --all-files"' \
+        '.jobs.source.steps += [{run:"make test_source"}]' \
+        '.jobs.source.steps[5].if="false"' '.jobs.source.steps[5]["continue-on-error"]=true' \
+        '.jobs.build.needs=["native","trusted"]' '.jobs.build.steps[1].env.SOURCE="success"' \
         '.jobs.native.permissions.packages="write"' \
         '.jobs.trusted.strategy.matrix.include[1].runner="ubuntu-24.04"' \
         '.jobs.release.if="always()"' 'del(.jobs.trusted.permissions.contents)' \

@@ -1,7 +1,7 @@
 ---
 title: Testing
 type: testing
-updated: 2026-12-27
+updated: 2026-12-29
 confidence: high
 ---
 
@@ -103,7 +103,16 @@ The focused wrapper accepts only explicit source BATS filenames. The
 [contributor source-testing guide](../../CONTRIBUTING.md#source-testing)
 owns the commands; its [setup and hooks section](../../CONTRIBUTING.md#development-setup-and-git-hooks)
 explains hook installation and the autoupdate warning. Hooks can be bypassed
-locally; CI reruns source validation alongside the image builds.
+locally. The image workflow's `source` job runs
+`env -u SKIP pre-commit run --all-files` alongside native builds. This clears
+inherited skips and applies each hook's filters to all tracked files. Even
+for a docs-only diff, `source-tests` sees paths outside `docs/` and calls
+`make test_source` once. A clean runner downloads the pinned hook environments
+on first use. The source suite itself stays offline.
+
+The disposable hook test adds a local file check on an unchanged tracked
+file, supplies `SKIP` for both hooks and verifies that either can fail the
+run. Its small Makefile prevents recursive source runs.
 
 ## Image and complete remote checks
 
@@ -148,7 +157,7 @@ inspects staged and unstaged changes, explicitly refreshes setup, and runs full
 validation even for unchanged pins. The remote-update BATS suite records exact
 Make and Git arguments and working directories, verifying that each failed stage
 stops later work. Its recorded `test_all` call establishes invocation only.
-CI requires source validation and both architectures before tagging. The
+CI requires all pre-commit checks and both architectures before tagging. The
 native CI suite checks the workflow gates, immutable image graph, cache
 choices, readback and partial retry offline. It parses the workflow and
 composite once and validates mutations in private JSON files. Release
@@ -249,7 +258,8 @@ summaries. Measure wall time separately from parallel step durations.
 - `scripts/update-devcontainer.sh` — remote update-and-validation driver
 - `tests/test-remote-update-support.bats` — offline remote sequence and failure propagation
 - `scripts/verify-opencode2.sh` — actual v2 pin/runtime verification
-- `.github/workflows/image-build.yaml` — host source gate, image tests/publication
+- `.github/workflows/image-build.yaml` — all-files pre-commit gate, image tests and publication
+- `scripts/ci/aggregate.sh` — required source and selected matrix results
 - `.github/workflows/reuse.yaml` — separate compliance check
 - `scripts/ci/native.sh` — BATS selection for base image verification
 - `scripts/ci/release.sh` — promotion, skip conditions, and registry readback
@@ -270,7 +280,8 @@ availability. Preview, retry and backup scenarios use representative cases.
   verification is recorded in the [roadmap](roadmap.md#entries).
 - Verified: [RM-009](roadmap.md#rm-009) records warm local source timings for two
   specific revisions; they do not establish hosted CI timing.
-- Solid: the linked hosted results apply to the cited commits only.
+- Solid: the linked hosted results apply to the cited commits only. Offline
+  workflow tests cannot establish cold hook installation on GitHub runners.
 - Verified: [RM-018](roadmap.md#rm-018) records hosted results and independent
   GHCR index reads for all three tags at `1e98ce4` on 2026-12-23. Tags can move.
   See [resolved questions](open-questions.md#recently-resolved)

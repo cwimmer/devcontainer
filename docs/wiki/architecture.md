@@ -1,7 +1,7 @@
 ---
 title: Architecture
 type: architecture
-updated: 2026-12-26
+updated: 2026-12-29
 confidence: high
 ---
 
@@ -76,19 +76,21 @@ gate. The image case checks the installed package before building and running
 the Go probe, so a bad installation is rejected without launching the apphost.
 The probe supervises the checked apphost on loopback, with bounded retries for
 readiness and bounded shutdown.
-Pre-commit and an early CI step share the source gate. The Make routing tests
+Local commits and CI share the `source-tests` pre-commit hook. The Make routing tests
 guard aggregate and individual upgrades against side effects beyond pin editing.
 The remote driver stops on failure and runs `make test_all` even for unchanged
 updates when earlier stages succeed. The driver suite checks that handoff
 offline; real `test_all` adds both-architecture builds and host-native runtime
 checks.
 
-In the image workflow, host source validation and native AMD64 and ARM64 builds
-start independently. Both native runners select BATS from the checkout's
+In the image workflow, the read-only `source` job and native AMD64 and ARM64
+builds start independently. `source` clears `SKIP` and runs pre-commit on all
+tracked files. The configured hooks run the source suite once and lint
+matching files. Both native runners select BATS from the checkout's
 `BATS_VERSION` for base verification. Each runner then supplies the verified
 base manifest as the local build context for both parallel variants. Each image
 must pass its runtime check. The aggregate `build` check requires the source
-job and selected matrix. Only trusted main runs stage digests, then one
+job and selected matrix to succeed. Only trusted main runs stage digests, then one
 serialized release job checks provenance and promotes all three indexes.
 The separate REUSE compliance workflow has no job dependency in the image
 build or release gates.
@@ -130,11 +132,13 @@ build or release gates.
 - `tests/test_helper/runner-server-probe.go` — isolated apphost lifecycle and bounded shutdown
 - `scripts/update-devcontainer.sh` — complete remote update/validation sequence
 - `tests/test-remote-update-support.bats` — remote driver command order and stop-on-failure checks
-- `.pre-commit-config.yaml` — commit-time source/lint gate
+- `.pre-commit-config.yaml` — shared source and lint hooks
+- `scripts/ci/aggregate.sh` — required results for `build`
 - `CONTRIBUTING.md` — current checkout storage and startup guidance
 
 ## Confidence / gaps
-- Solid: Image ancestry, configured mount, updater mapping, and workflow stages are verified in source.
+- Solid: Image ancestry, configured mount, updater mapping and independent
+  job dependencies are verified in source. Actual overlap depends on runner availability.
 - Verified locally: `make test_native` checked both pipx pins in the native base image.
 - Uncertain / to verify: Publication of this build has not been verified.
   Repository configuration alone cannot establish whether a CI run succeeded.

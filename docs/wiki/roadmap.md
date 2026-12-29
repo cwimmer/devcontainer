@@ -1,7 +1,7 @@
 ---
 title: Roadmap
 type: operations
-updated: 2026-12-28
+updated: 2026-12-29
 confidence: high
 ---
 
@@ -15,7 +15,7 @@ or the [full project list](#entries).
 **Complete (2026-12-23).** [RM-001](#rm-001) is delivered. All 15 active
 child projects passed their delivery gates, ending with [RM-018](#rm-018).
 
-**Next eligible project, outside this program: [RM-020 — Run all pre-commit checks in CI alongside image tests](#rm-020).**
+**Outside this program: [RM-020 — Run all pre-commit checks in CI alongside image tests](#rm-020).**
 [RM-019](#rm-019) remains an idea whose coverage shipped with RM-015.
 
 [RM-017](#rm-017) removed the image seed after RM-016's source cutover. The owner closed
@@ -76,7 +76,7 @@ still selects all 11 suites.
 On 2026-12-28 the owner requested six separate projects. The first five
 establish the release process on Ubuntu 24.04 (U24). The sixth uses it to
 ship Ubuntu 26.04 (U26). Start this program with [RM-021](#rm-021).
-[RM-020](#rm-020) remains a separate planned project. Coordinate its file
+[RM-020](#rm-020) remains a separate project. Coordinate its file
 checks with Phase 1 without making either project responsible for both.
 
 | Phase | Roadmap | Brief for the prompt author | Evidence to collect |
@@ -965,17 +965,24 @@ entry retains the original follow-up idea; no separate project was started.
 
 **Kind:** feature
 
-**Status:** planned
+**Status:** in-progress
 
-**Intent:** TODO: Run `pre-commit run --all-files` in CI in parallel with image
+**Intent:** Run `pre-commit run --all-files` in CI in parallel with image
 testing, bringing CI closer to the `/update-devcontainer` validation gate.
 Require the pre-commit result for the overall CI and release gates.
 
-**Basis:** Owner request in conversation on 2026-12-21. The current
-[workflow](../../.github/workflows/image-build.yaml) runs the source suite and
-image tests independently, while [pre-commit configuration](../../.pre-commit-config.yaml)
-adds lint hooks to the source suite. The [remote update command](../../.opencode/commands/update-devcontainer.md)
+**Basis:** Owner request in conversation on 2026-12-21. At intake the
+[workflow](../../.github/workflows/image-build.yaml) ran the source suite and
+image tests independently, omitting the lint hooks in the
+[pre-commit configuration](../../.pre-commit-config.yaml).
+The [remote update command](../../.opencode/commands/update-devcontainer.md)
 runs full validation, including all pre-commit checks.
+
+**Progress (2026-12-29):** The owner approved the
+[design](../superpowers/specs/2026-12-29-rm-020-ci-pre-commit-design.md)
+and [plan](../superpowers/plans/2026-12-29-rm-020-ci-pre-commit.md).
+The local workflow now runs all file hooks in `source`. TODO: Verify the
+integration revision and record delivery evidence.
 
 **Scope decision:** The owner is willing to omit separate smoke checks from CI.
 This does not assert that every Codespace smoke command runs in the runtime
@@ -1126,6 +1133,8 @@ consumer and a working U24 consumer on v1. Record the last v1 release, old
 reference behavior and the recovery procedure.
 
 ## Source map
+- `docs/superpowers/specs/2026-12-29-rm-020-ci-pre-commit-design.md` — approved CI scope
+- `docs/superpowers/plans/2026-12-29-rm-020-ci-pre-commit.md` — approved validation plan
 
 - `docs/wiki/briefs/rm-021-commit-standards.md` — RM-021 scope and verification
 - `docs/wiki/briefs/rm-022-version-calculation.md` — RM-022 scope and verification
@@ -1220,6 +1229,9 @@ reference behavior and the recovery procedure.
 - `tests/test_helper/native-workflow.jq` — current workflow policy assertions
 
 ## Confidence / gaps
+
+- RM-020: local workflow and fixture checks do not establish hosted validation
+  or publication for this change.
 
 - Solid: the owner selected the six release projects on 2026-12-28.
   RM-021 through RM-026 record planned outcomes. Their briefs describe

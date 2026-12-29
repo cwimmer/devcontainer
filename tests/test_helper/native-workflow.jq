@@ -46,8 +46,10 @@ check(.jobs.source.steps[2] | require_action("updatecli/updatecli-action"; "sour
 check(.jobs.source | (has("needs")|not) and (has("if")|not) and
   .steps[1].id=="host_prerequisites" and
   (.steps[1].run|contains("bash scripts/ci/updatecli-version.sh Dockerfile >> \"$GITHUB_OUTPUT\"")) and
-  [.steps[3:][]|.run]==["make setup_tests","bash scripts/ci/workflow-parser.sh setup","make test_source"];
+  [.steps[3:5][]|.run]==["make setup_tests","bash scripts/ci/workflow-parser.sh setup"];
   "source order") |
+check([.jobs.source.steps[5:][]|.run]==["env -u SKIP pre-commit run --all-files"];
+  "source: expected one all-files pre-commit run with SKIP unset") |
 check(.jobs.native | matrix("false") and .if==("${{ !("+$eligible+") }}"); "PR lane") |
 check(.jobs.trusted | write and matrix("true") and .if==("${{ "+$eligible+" }}"); "trusted lane") |
 check(.jobs.build | .name=="build" and .if=="${{ always() }}" and .needs==["source","native","trusted"] and

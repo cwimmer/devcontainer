@@ -168,9 +168,48 @@ assert_one_source_call() {
     assert_one_source_call
 }
 
-@test "running source hook on all files invokes the source suite" {
-    run in_fixture pre-commit run source-tests --all-files
+run_all_files() {
+    local env_bin
+    env_bin=$(fixture_tool_path env)
+    rm -f "$fixture/make-calls" "$fixture/seen"
+    run in_fixture "$env_bin" SKIP=source-tests,file-check "$env_bin" -u SKIP pre-commit run --all-files
+}
+
+@test "all-files validation ignores inherited skips and runs source once plus an unchanged file hook" {
+    cat >> .pre-commit-config.yaml <<'YAML'
+      - id: file-check
+        name: file-check
+        language: system
+        entry: bash ../file-check.bash
+        files: ^config[.]json$
+YAML
+    cat > "$fixture/file-check.bash" <<'BASH'
+[[ $# == 1 && $1 == config.json ]] || exit 1
+printf '%s\n' "$1" > ../seen
+[[ ! -e ../reject ]]
+BASH
+    in_fixture git add -- .pre-commit-config.yaml
+    in_fixture git commit -qm 'add file hook'
+    mkdir docs
+    touch docs/note.md
+    in_fixture git add -- docs/note.md
+
+    run_all_files
     assert_success
+    assert_one_source_call
+    assert_equal "$(<"$fixture/seen")" config.json
+
+    touch "$fixture/reject"
+    run_all_files
+    assert_failure 1
+    assert_output --partial 'hook id: file-check'
+    assert_one_source_call
+
+    rm "$fixture/reject"
+    printf '%s\n' '{"valid":false}' > config.json
+    run_all_files
+    assert_failure 1
+    assert_output --partial 'configuration invalid'
     assert_one_source_call
 }
 

@@ -1,7 +1,7 @@
 ---
 title: Operations
 type: operations
-updated: 2026-12-26
+updated: 2026-12-29
 confidence: high
 ---
 
@@ -70,10 +70,13 @@ before it runs later commands.
 ## CI and publication
 
 The image workflow runs on pushes and pull requests targeting `main`,
-and supports manual dispatch. Source tests overlap native builds. PRs and
+and supports manual dispatch. The `source` job runs
+`env -u SKIP pre-commit run --all-files` independently of native builds. PRs and
 non-main dispatches do not write packages. Manual runs bypass cache imports
 by default; set `fresh=false` for a warm run. On main, each architecture
-stages verified content without updating tags. After all checks pass, the
+can stage verified content without updating tags while pre-commit runs.
+A failed, skipped or cancelled `source` job fails the aggregate `build`
+check and blocks promotion. After all required jobs succeed, the
 queued release job verifies the digests and checks the current main head.
 The three tag updates are not atomic. On failure, inspect the job summary
 and retry the release with the same records while its commit is current.
@@ -106,7 +109,8 @@ can miss the repository-wide annotations in `REUSE.toml`.
 - `scripts/update-devcontainer.sh` — remote update and mandatory full validation
 - `tests/test-remote-update-support.bats` — offline remote sequence and failure propagation
 - `tests/run-source-tests.sh` — shared source gate
-- `.pre-commit-config.yaml` — normal commit validation gate
+- `.pre-commit-config.yaml` — local and CI file checks
+- `scripts/ci/aggregate.sh` — aggregate validation result
 - `scripts/verify-opencode2.sh` — v2 image runtime verification
 - `.github/workflows/image-build.yaml` — CI triggers and conditional publication
 - `.github/workflows/reuse.yaml` — compliance action and triggers
@@ -121,6 +125,7 @@ can miss the repository-wide annotations in `REUSE.toml`.
 - `.opencode/commands/update-devcontainer.md` — remote upgrade, validation and evidence-reporting guidance
 
 ## Confidence / gaps
-- Solid: Local commands, workflow trigger conditions, and automatic development setup are verified in source.
+- Solid: Local commands, workflow triggers, pre-commit and release conditions,
+  and automatic development setup are verified in source.
 - Verified locally: REUSE 6.3.0 passed `reuse lint` in the base image on 2026-12-25.
 - Uncertain / to verify: This page does not assert any current remote CI result or registry manifest.
