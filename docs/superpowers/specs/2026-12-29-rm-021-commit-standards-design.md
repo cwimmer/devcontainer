@@ -19,7 +19,7 @@ release automation, maintenance work or Ubuntu migration belongs here.
 
 1. **Selected: Bash with `git interpret-trailers --parse`.** Reuse installed
    tools and Git's parser. Check raw structure too: Git can normalize malformed
-   input or silently drop a spaced breaking footer.
+   input or silently drop a spaced breaking footer or a `Refs #123` footer.
 2. **Standalone Bash grammar.** Full control over diagnostics, at the cost
    of maintaining a separate interpretation of Git trailers.
 3. **Go validator.** Structured parsing would be easier to extend, but
@@ -79,14 +79,27 @@ SHA affects diagnostics alone. Both callers use this entry point.
    `Release-Bump: patch` is a declaration; quote examples explicitly.
    Reject standalone declaration headers outside the block even if a valid
    one follows. Ordinary mentions in sentences and quoted examples are inert.
-3. For parsing only, translate the exact footer header `BREAKING CHANGE:`
-   to `BREAKING-CHANGE:`. Parse the isolated block with a neutral subject
-   and blank separator using Git. Check raw headers against parsed results;
-   disallow silent loss, folding of the bump, or config-dependent rewriting.
+3. Identify headers from the original block **before** adapting it for Git.
+   Conventional Commits rule 8 allows unrelated footers with either `: `
+   or ` #` between a token and a nonempty value, in any order around the
+   bump. In the private parsing copy only, keep `Refs: #123` as written
+   and translate `Refs #123` to `Refs: #123`. Apply this to any valid
+   unrelated token at column one, preserving the hash and following text.
+   Leave embedded hashes and continuation text alone. Translate the exact
+   `BREAKING CHANGE:` header to `BREAKING-CHANGE:` for Git only.
+   Never apply the space-hash conversion to a bump candidate in any case
+   or use it to manufacture a breaking indicator.
+
+   Parse the isolated block with a neutral subject and blank separator
+   using Git. Match parsed headers one-for-one in order against the expected
+   transformed headers, including repeated unrelated tokens. Reject silent
+   loss, folding of the bump, or config-dependent rewriting. Keep the raw
+   headers authoritative for cardinality, syntax and breaking indicators.
    Isolate Git trailer configuration from user and repository overrides.
    Never use a successful parser exit alone as evidence of valid structure.
-4. Count candidate bump headers before interpreting values. Include empty,
-   wrong-case and repeated keys in the count; reject zero or multiple,
+4. Count original candidate bump headers before interpreting values or
+   reporting individual syntax errors. Include empty, wrong-case, malformed
+   separator (`Release-Bump #patch`) and repeated keys; reject zero or multiple,
    including identical repeats. Require the exact case-sensitive
    `Release-Bump: ` prefix and a single lowercase `patch`, `minor` or `major`.
    Reject malformed separators and extra value text. Check `!` immediately
@@ -132,10 +145,27 @@ by the next push's range.
 
 In the image workflow's existing read-only `source` job, obtain full history
 for pushes (`fetch-depth: 0`), preserving SHA checkout and disabled credential
-persistence. Keep RM-020's exact `env -u SKIP pre-commit run --all-files`
-step. Add a separate required message step after it, only for pushes. Pass
-event `before` and `after` through environment variables, never shell source.
-The Bash range driver is also usable locally with the same two SHAs.
+persistence. Give the unconditional source checkout `id: checkout`. Keep
+RM-020's exact `env -u SKIP pre-commit run --all-files` step and its existing
+failure behavior. Add a separate required message step after it with this
+exact condition:
+
+```yaml
+if: ${{ !cancelled() && github.event_name == 'push' && steps.checkout.outcome == 'success' }}
+```
+
+The explicit [status check function](https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#status-check-functions)
+overrides GitHub's implicit `success()`. After checkout succeeds, the step
+runs on a non-cancelled push even if setup, source tests or lint failed.
+It needs only the checkout, Bash and Git, independent of source setup.
+Cancellation stops validation; failed checkout fails `source` without
+running the driver. Neither permits promotion. Never use `continue-on-error`
+or clear a prior failure. Either check failing must fail `source`.
+
+Pass event `before`, `after` and `created` through environment variables,
+never shell source. Validate required inputs and history inside the driver;
+missing data must fail the step, never cause it to skip. The Bash range
+driver is also usable locally with the same two SHAs for ordinary pushes.
 
 - Verify full commit IDs, checkout tip equal to `after`, complete non-shallow
   history and B reachable from `after`. Fail closed on missing inputs,
@@ -204,15 +234,37 @@ repository Python. Reuse existing suites. Register any new source suite in
   lower bumps and `major`, before/after unrelated trailers, in a separate
   breaking paragraph, and as inert quoted or fenced text. Probe installed
   Git's raw spaced-key behavior and verify consistent policy despite it.
+- Through both the installed hook and CI range driver, accept `Refs #123`
+  before and after `Release-Bump: patch`, with and without `Signed-off-by`.
+  Include `Refs: #123`, repeated unrelated footers with both separators,
+  and a breaking footer with `major`. Verify the original message remains
+  intact. Reject the same breaking case with `patch` or `minor`. Reject
+  `Release-Bump #patch` alone and next to a valid bump, including a
+  wrong-case variant. Check duplicate diagnostics before value errors.
 - Test real disposable graphs using a fixture boundary substituted only
   in the test copy. Include valid batches, bypassed bad middle with valid
   tip, subsequent valid recovery, both merge parents, invalid merge itself,
   mixed rollout, creation, shallow/missing history and wrong checkout.
+- Exercise a push with successful checkout, a bypassed invalid middle
+  commit, a valid tip and a tracked file that fails the all-files step.
+  Require evidence of **both** failures: the file diagnostic and a separate
+  message-step failure naming the middle SHA. With successful trusted builds,
+  `source` and aggregate `build` must fail and `release` must skip promotion.
+  Also check that valid messages cannot erase a file failure. Use disposable
+  Git and the workflow contract offline; distinguish those checks from
+  hosted evidence of actual Actions scheduling and step outcomes.
 - Extend `tests/test-container-startup-support.bats` to run both installed
   hooks and legacy hooks after two starts. Retain staged/unstaged, lint,
   checkout isolation and conflict tests. Extend `tests/test_helper/native-workflow.jq`
-  and `tests/test-native-ci-support.bats` to allow only the exact new step
-  condition, require history and range inputs, and reject bypass mutations.
+  and `tests/test-native-ci-support.bats` to require the unconditional
+  checkout ID, full push history, exact range inputs and driver invocation,
+  and exactly one message step after the unchanged all-files step. Allow
+  only that step's exact condition as an exception to the current strict
+  step rules. Mutate away the step, checkout ID, history or inputs; reject
+  each change. Reject push-only conditions with implicit `success()`,
+  explicit success dependencies, `always()`, missing checkout or event
+  guards, and tolerated failures. Cover earlier success and failure,
+  failed checkout, cancellation, PRs and both dispatch lanes.
   Retain all-files, dispatch, matrix, aggregate and release assertions.
 - Run affected focused suites via `bash tests/run-bats.sh`, `make test_source`
   and the exact RM-020 all-files command. Document author rules in `AGENTS.md`;
@@ -250,7 +302,10 @@ reviewed implementation plan. After verification identify RM-022 and stop.
   `scripts/ci/aggregate.sh` and `scripts/ci/release.sh` establish existing
   gates. Git 2.43.0 returned no trailers for a spaced breaking footer plus
   bump alone; with a sign-off it dropped the breaking footer. It retained
-  identical duplicate bump lines. The brief's older tip snapshot is stale.
+  identical duplicate bump lines. With `Refs #123` on either side of a
+  lone bump it returned nothing; adding a sign-off after the bump when
+  `Refs #123` came first lost only `Refs`. The parsing copy with `Refs: #123`
+  retained the reference and bump. The brief's older tip snapshot is stale.
 - **Inferred from source:** native pre-commit defaults should cover both
   install commands. Existing suites should suffice. The specific script
   names, parser isolation and test organization are design proposals;
