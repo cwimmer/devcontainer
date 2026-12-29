@@ -20,7 +20,10 @@ setup() {
     local tool executable
     fixture="$BATS_TEST_TMPDIR/hook fixture"
     mkdir -p -- "$fixture"/{bin,home,tmp,repo}
-    for tool in bash dirname git jq pre-commit; do
+    parser_env=()
+    env_bin=$(fixture_tool_path env)
+    validator="$REPO_ROOT/scripts/validate-commit-message.sh"
+    for tool in bash dirname git jq pre-commit mktemp rm cat; do
         executable=$(fixture_tool_path "$tool")
         ln -s -- "$executable" "$fixture/bin/$tool"
     done
@@ -61,6 +64,7 @@ BASH
     in_fixture git config --local user.email 'hooks@example.invalid'
     in_fixture git add -- .
     in_fixture git commit -qm baseline
+    fixture_sha=$(in_fixture git rev-parse HEAD)
     in_fixture pre-commit install
 }
 
@@ -238,4 +242,165 @@ BASH
     run in_fixture git commit -qm 'valid config without jq'
     assert_failure
     assert_output --partial 'jq required for validation'
+}
+
+check_message() {
+    local file="$fixture/message" example=patch
+    printf '%s' "$1" > "$file"
+    run in_fixture "$env_bin" "${parser_env[@]}" bash "$validator" "$file" "$fixture_sha"
+    printf '%s' "$1" | cmp - "$file"
+    refute_output --partial '::error::untrusted'
+    if [[ $2 == 0 ]]; then
+        assert_success
+        return
+    fi
+    assert_failure "$2"
+    assert_output --partial "$fixture_sha"
+    if [[ -n ${3:-} ]]; then
+        assert_output --partial "$3"
+    fi
+    if [[ $2 == 1 ]]; then
+        if [[ ${3:-} == breaking ]]; then example=major; fi
+        assert_output --partial $'Example:\nfix: update image tooling\n\nRelease-Bump: '"$example"
+        assert_output --partial 'consumers'
+        assert_output --partial 'patch for compatible fixes or maintenance'
+        assert_output --partial 'minor for backward-compatible capabilities'
+        assert_output --partial 'major for incompatibilities'
+        if [[ ${3:-} == duplicate ]]; then
+            assert_output --partial 'replace all declarations with one'
+        fi
+    fi
+}
+
+message_cases() {
+    local check=$1 subject footer bump signoff marker text
+    "$check" $'docs: edit\n\nRelease-Bump: patch\n' 0
+    "$check" $'feat: internal\n\nRefs #123\nRelease-Bump: patch\nRefs: #456\n' 0
+    "$check" $'docs: edit\n\nRelease-Bump: \nRelease-Bump: BAD\n' 1 'duplicate'
+    "$check" $'docs: edit\n\nRelease-Bump #patch\nRelease-Bump: patch\n' 1 'duplicate'
+    "$check" $'docs: edit\n\nRelease-Bump: patch\n\nMore prose\n' 1 'misplaced'
+    "$check" $'docs: edit\n\n> Release-Bump: patch\n' 1 'missing'
+
+    "$check" $'docs: clarify image selection\n\nRelease-Bump: patch\n' 0
+    "$check" $'feat(image): add Ansible to the base image\n\nRelease-Bump: minor\nSigned-off-by: Example Author <author@example.org>\n' 0
+    "$check" $'build(base)!: move the base image to Ubuntu 26.04\n\nBREAKING CHANGE: consumers must support the new Ubuntu generation\nRelease-Bump: major\n' 0
+    "$check" $'custom: new generation\n\nRelease-Bump: major' 0
+    "$check" $'merge: integrate fixes!\n\nMention Release-Bump: major here.\n\nIssue #abc#123\n  continued #value\nRelease-Bump: patch\n\n# editor\n# Release-Bump: major\n\n' 0
+    for signoff in '' $'\nSigned-off-by: Example Author <author@example.org>'; do
+        "$check" $'docs: edit\n\nRefs #123\nRelease-Bump: patch'"$signoff"$'\n' 0
+        "$check" $'docs: edit\n\nRelease-Bump: patch\nRefs #123'"$signoff"$'\n' 0
+    done
+    for subject in 'edit' ': edit' 'docs(): edit' 'docs( ): edit' 'docs: ' 'docs:edit' 'docs!x: edit' '::error::untrusted'; do
+        "$check" "$subject"$'\n\nRelease-Bump: patch\n' 1 subject
+    done
+    "$check" $'docs: edit\nRelease-Bump: patch\n' 1 blank
+    "$check" $'docs: edit\nBody\n\nRelease-Bump: patch\n' 1 blank
+    "$check" $'docs: edit\n\nBody only\n' 1 missing
+    "$check" $'docs: edit\n\n Release-Bump: patch\n' 1 missing
+    "$check" $'docs: edit\n\n```\n\nRelease-Bump: patch\n' 1 missing
+    "$check" $'docs: edit\n\nMore prose\nRelease-Bump: patch\n' 1 trailer
+    "$check" $'docs: edit\n\nRelease-Bump: patch\n  extra\n' 1 folded
+    "$check" $'docs: edit\n\nRelease-Bump: patch\n# editor\n  extra\n' 1 folded
+    "$check" $'docs: edit\n\nRelease-Bump: patch\nRefs #\n' 1 trailer
+    "$check" $'docs: edit\n\nBREAKING-CHANGE #123\nRelease-Bump: patch\n' 0
+    "$check" $'docs: edit\n\nRelease-Bump: patch\n\nBody\n\nRelease-Bump: minor\n' 1 duplicate
+    for footer in 'Release-Bump:' 'Release-Bump: ' 'Release-Bump: unknown' 'release-bump: patch' \
+        'Release-Bump: PATCH' 'Release-Bump:patch' 'Release-Bump : patch' 'Release-Bump #patch' \
+        'Release-Bump=patch' 'Release-Bump:  patch' 'Release-Bump: patch ' 'Release-Bump: patch extra'; do
+        "$check" $'docs: edit\n\n'"$footer"$'\n' 1 invalid
+    done
+    for footer in 'Release-Bump: patch' 'Release-Bump: minor' 'release-bump #patch'; do
+        "$check" $'docs: edit\n\n'"$footer"$'\nRelease-Bump: patch\n' 1 duplicate
+    done
+    for marker in 'BREAKING CHANGE' 'BREAKING-CHANGE'; do
+        "$check" $'docs: edit\n\n> '"$marker"$': quoted\n```text\n'"$marker"$': fenced\nRelease-Bump: major\n```\nMention '"$marker"$': here\n\nRelease-Bump: patch\n' 0
+    done
+    for text in $'feat!: change\n\n' $'feat(image)!: change\n\n' \
+        $'feat: change\n\nBREAKING CHANGE: change\nRefs #123\n' \
+        $'feat: change\n\nBREAKING-CHANGE: change\n\n' \
+        $'feat: change\n\nBREAKING CHANGE: change\n\n'; do
+        for bump in patch minor major; do
+            footer="Release-Bump: $bump"$'\nSigned-off-by: Example Author <author@example.org>\n'
+            if [[ $bump == major ]]; then
+                "$check" "$text$footer" 0
+            else
+                "$check" "$text$footer" 1 breaking
+            fi
+        done
+    done
+    "$check" $'feat: change\n\nRefs #123\nRelease-Bump: major\nBREAKING-CHANGE: change\n' 0
+    "$check" $'feat: change\n\nRefs #123\nRelease-Bump: minor\nBREAKING-CHANGE: change\n' 1 breaking
+    "$check" $'feat: change\n\nRelease-Bump: patch\nBREAKING CHANGE: change\n' 1 breaking
+    "$check" $'feat: change\n\nRelease-Bump: major\nBREAKING CHANGE: change\n' 0
+}
+
+@test "only one original final declaration counts" {
+    message_cases check_message
+}
+
+check_raw_parser() {
+    run in_fixture "$env_bin" "${parser_env[@]}" git interpret-trailers --parse <<< "$1"
+    assert_success
+    assert_output "$2"
+}
+check_parser_baseline() {
+    valid=$'docs: edit\n\nRelease-Bump: patch\n'
+    invalid=$'docs: edit\n\nRelease-Bump=patch\n'
+    check_raw_parser "$valid" 'Release-Bump: patch'
+    check_raw_parser "$invalid" ''
+}
+check_parser_isolation() {
+    check_raw_parser "$valid" ''
+    check_raw_parser "$invalid" 'Release-Bump= patch'
+    check_message "$valid" 0
+    check_message "$invalid" 1
+}
+
+@test "repository trailer settings cannot change message decisions" {
+    check_parser_baseline
+    in_fixture git config --local trailer.separators '='
+    check_parser_isolation
+}
+@test "user trailer settings cannot change message decisions" {
+    check_parser_baseline
+    in_fixture git config --file "$fixture/global.gitconfig" trailer.separators '='
+    parser_env=(GIT_CONFIG_GLOBAL="$fixture/global.gitconfig")
+    check_parser_isolation
+}
+@test "injected trailer settings cannot change message decisions" {
+    check_parser_baseline
+    parser_env=(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=trailer.separators GIT_CONFIG_VALUE_0='=')
+    check_parser_isolation
+}
+
+@test "without SHA the same rules apply without a commit identifier" {
+    printf 'docs: edit\n\nRelease-Bump: patch\n' > "$fixture/message"
+    run in_fixture bash "$validator" "$fixture/message"
+    assert_success
+    printf 'docs: edit\n\n::error::untrusted\n' > "$fixture/message"
+    run in_fixture bash "$validator" "$fixture/message"
+    assert_failure 1
+    assert_line --index 0 'Commit message: missing Release-Bump declaration'
+    refute_output --partial '::error::untrusted'
+}
+
+@test "input and parser errors fail distinctly even after complete parser output" {
+    run in_fixture bash "$validator" "$fixture/missing"
+    assert_failure 2
+    printf 'docs: edit\n\nRelease-Bump: pa\0tch\n' > "$fixture/message"
+    run in_fixture bash "$validator" "$fixture/message"
+    assert_failure 1
+    assert_output --partial 'NUL'
+    rm "$fixture/bin/git"
+    printf '#!/bin/bash\necho "Release-Bump: patch"\nexit 42\n' > "$fixture/bin/git"
+    chmod +x "$fixture/bin/git"
+    check_message $'docs: edit\n\nRelease-Bump: patch\n' 2 parser
+}
+
+@test "successful parsing must preserve repeated headers and the bump value" {
+    rm "$fixture/bin/git"
+    printf '#!/bin/bash\necho "Refs: #123"\necho "Release-Bump: patch"\n' > "$fixture/bin/git"
+    chmod +x "$fixture/bin/git"
+    check_message $'docs: edit\n\nRefs #123\nRefs: #456\nRelease-Bump: patch\n' 1 trailer
+    check_message $'docs: edit\n\nRefs #123\nRelease-Bump: minor\n' 1 trailer
 }
