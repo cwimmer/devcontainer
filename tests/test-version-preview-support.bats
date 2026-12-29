@@ -392,7 +392,215 @@ BASH
 exec "$REAL_GIT" "$@"
 BASH
     chmod +x "$BATS_TEST_TMPDIR/git"
-    export PATH="$BATS_TEST_TMPDIR:$PATH"
+    PATH="$BATS_TEST_TMPDIR:$PATH" preview
+    assert_refused 2
+}
+
+ordered_builds() {
+    new_history
+    seed_release v1.4.2
+    push_batch minor
+    cp "$request" "$request.a"
+    start=$before; a=$after
+    push_batch patch
+    b=$after
+    preceding pending "$start" "$a"
+    cp "$request" "$request.b"
+    preview
+    assert_success
+    jq -e --arg a "$a" --arg start "$start" '.status=="pending" and
+        .unresolved_predecessor=={before:$start,after:$a} and .proposed_version==null' <<<"$output"
+
+    git checkout -q --detach "$a"
+    cp "$request.a" "$request"
+    preview
+    assert_success
+    jq -e '.proposed_version=="v1.5.0"' <<<"$output"
+    cp "$request.b" "$request"
+    if [[ $1 == pass ]]; then
+        complete_release v1.5.0
+        change_request ". + $(cat "$request.history") | .predecessors=[]"
+        winner=$b; version=v1.5.1
+    else
+        change_request '.predecessors[0].outcome="failed_checks"'
+        winner=$a; version=v1.5.0
+    fi
+    git checkout -q --detach "$b"
+    snapshot_tags
+    preview
+    assert_success
+    jq -e --arg winner "$winner" --arg version "$version" '
+        .winning_sha==$winner and .proposed_version==$version' <<<"$output"
+    if [[ $2 == pass ]]; then complete_release "$version"; fi
+    assert_equal "$(git tag --list 'v1.5.*')" "$3"
+}
+
+@test "B waits for A and increments its completed minor" { ordered_builds pass pass $'v1.5.0\nv1.5.1'; }
+@test "B waits for A and carries a failed minor" { ordered_builds fail pass v1.5.0; }
+@test "failed B leaves only successful A released" { ordered_builds pass fail v1.5.0; }
+@test "failed A and B leave no release" { ordered_builds fail fail ''; }
+
+@test "gaps and publication wait, contradictory ranges and unknown outcomes refuse" {
+    new_history
+    seed_release v1.4.2
+    push_batch minor
+    start=$before; a=$after
+    push_batch patch
+    preview
+    assert_success
+    jq -e '.status=="pending" and .unresolved_predecessor.after==.before and
+        .proposed_version==null' <<<"$output"
+    preceding awaiting_publication "$start" "$a"
+    preview
+    assert_success
+    jq -e '.status=="pending" and .proposed_version==null' <<<"$output"
+    cp "$request" "$request.orig"
+    for edit in '.outcome="unknown"' '.outcome="invalid_messages"' '.after=.before' \
+        '{before:.after,after:.before,outcome}' '.repository="wrong/repo"'; do
+        jq ".predecessors[0] |= ($edit)" "$request.orig" > "$request"
+        preview
+        assert_refused 2
+    done
+    cp "$request.orig" "$request"
+    preceding failed_checks "$start" "$a"
+    preview
+    assert_refused 2
+}
+
+@test "invalid push fails independently and compliant recovery keeps valid impact only" {
+    new_history
+    seed_release v1.4.2
+    push_batch minor missing
+    start=$before; bad=$after; good=${commits[0]}
+    preview
+    assert_refused 1
+    push_batch patch
+    preceding invalid_messages "$start" "$bad"
+    preview
+    assert_success
+    jq -e --arg bad "$bad" --arg good "$good" '.invalid_ancestor_shas==[$bad] and
+        .winning_sha==$good and .proposed_version=="v1.5.0"' <<<"$output"
+    change_request '.predecessors[0].outcome="failed_checks"'
+    preview
+    assert_refused 2
+}
+
+@test "partial failed-range walks cannot supply a winner" {
+    new_history
+    seed_release v1.4.2
+    push_batch major
+    start=$before; a=$after
+    push_batch patch
+    preceding failed_checks "$start" "$a"
+    export HISTORICAL=$a
+    printf '#!/bin/bash\nREAL_GIT=%q\n' "$(command -v git)" > "$BATS_TEST_TMPDIR/git"
+    cat >> "$BATS_TEST_TMPDIR/git" <<'BASH'
+if [[ $1 == rev-list && $2 == "$HISTORICAL" && $# == 4 ]]; then
+    echo "$HISTORICAL"
+    echo partial >&2
+    exit 128
+fi
+exec "$REAL_GIT" "$@"
+BASH
+    chmod +x "$BATS_TEST_TMPDIR/git"
+    PATH="$BATS_TEST_TMPDIR:$PATH" preview
+    assert_refused 2
+    assert_regex "$stderr" partial
+}
+
+@test "activation replays its original tuple after newer releases" {
+    new_history
+    seed_release v1.0.0
+    change_request '.mode="active" | .activation={before,after} |
+        .disposition={kind:"completed",before,after,tag:"v1.0.0",sha:.after}'
+    cp "$request" "$request.a"
+    push_batch minor
+    complete_release v1.1.0
+    git checkout -q --detach v1.0.0
+    cp "$request.a" "$request"
+    snapshot_tags
+    preview
+    assert_success
+    jq -e '.status=="replay" and .prior_release==null and .winning_sha==.after and
+        .proposed_version=="v1.0.0"' <<<"$output"
+    change_request '.mode="activate"'
+    preview
+    assert_success
+    jq -e '.status=="replay" and .proposed_version=="v1.0.0"' <<<"$output"
+    change_request '.disposition.before=.after'
+    preview
+    assert_refused 2
+}
+
+@test "consecutive failures fold once, replay the original winner and refuse historical retries" {
+    new_history
+    seed_release v1.4.2
+    push_batch major
+    start=$before; a=$after
+    cp "$request" "$request.a"
+    push_batch minor
+    b=$after
+    push_batch patch
+    c=$after
+    preceding failed_checks "$start" "$a"
+    preceding failed_checks "$a" "$b"
+    preview
+    assert_success
+    jq -e --arg a "$a" '.winning_sha==$a and .proposed_version=="v2.0.0"' <<<"$output"
+    cp "$request" "$request.c"
+    complete_release v2.0.0 annotated
+    push_batch patch
+    complete_release v2.0.1
+    later=$after
+    git checkout -q --detach "$c"
+    cp "$request.c" "$request"
+    snapshot_tags
+    preview
+    assert_refused 2
+    change_request '.disposition={kind:"completed",tag:"v2.0.0",sha:.after,before,after}'
+    preview
+    assert_success
+    jq -e --arg a "$a" --arg c "$c" '.status=="replay" and .after==$c and
+        .prior_release.tag=="v1.4.2" and .winning_sha==$a and .proposed_version=="v2.0.0"' <<<"$output"
+    change_request '.predecessors=[]'
+    preview
+    assert_refused 2
+    git checkout -q --detach "$a"
+    cp "$request.a" "$request"
+    snapshot_tags
+    preview
+    assert_refused 2
+    change_request ".disposition={kind:\"included\",tag:\"v2.0.0\",sha:\"$c\",before,after}"
+    preview
+    assert_refused 1
+    jq -e --arg c "$c" '.refusal_reason=="already_included" and
+        .covering_release=={tag:"v2.0.0",sha:$c}' <<<"$output"
+    preceding pending "$a" "$start"
+    preview
+    assert_refused 2
+    change_request '.predecessors=[]'
+    change_request ".disposition += {tag:\"v2.0.1\",sha:\"$later\"}"
+    preview
+    assert_refused 2
+}
+
+@test "current merge can exclude confirmed maintenance but cannot conceal a main completion" {
+    new_history
+    seed_release v2.0.0
+    side=$(git commit-tree -p v1.0.0 -m 'fix: backport' -m 'Release-Bump: patch' 'HEAD^{tree}')
+    git tag v1.0.1 "$side"
+    push_batch patch
+    first=$after
+    git merge -q --no-ff "$side" -m $'fix: merge\n\nRelease-Bump: patch'
+    change_request ".after=\"$(git rev-parse HEAD)\""
+    preview
+    assert_refused 2
+    change_request '.main_releases=[{tag:"v1.0.0",sha:.activation.after},.prior_release]'
+    preview
+    assert_success
+    jq -e '.proposed_version=="v2.0.1"' <<<"$output"
+    git tag v2.0.5 "$first"
+    snapshot_tags
     preview
     assert_refused 2
 }

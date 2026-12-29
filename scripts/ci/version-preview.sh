@@ -9,16 +9,21 @@ invalid=/dev/null
 winner_sha=
 winner_bump=
 prior_release=null
+unresolved=null
+covering=null
+replay=
 
 emit() {
     jq -cn --argjson identity "$identity" --arg status "$1" --arg reason "${2-}" \
         --arg version "${3-}" --arg sha "$winner_sha" --arg bump "$winner_bump" \
+        --argjson unresolved "$unresolved" --argjson covering "$covering" \
         --argjson prior_release "$prior_release" --slurpfile invalid "$invalid" '
         def optional: if .=="" then null else . end;
         $identity | {mode, repository, ref, before, after, $status, $prior_release,
             winning_sha:($sha|optional), winning_declaration:($bump|optional),
-            proposed_version:($version|optional), unresolved_predecessor:null,
-            refusal_reason:($reason|optional), invalid_ancestor_shas:$invalid}'
+            proposed_version:($version|optional), unresolved_predecessor:$unresolved,
+            refusal_reason:($reason|optional), invalid_ancestor_shas:$invalid} +
+            (if $covering then {covering_release:$covering} else {} end)'
 }
 
 increment() {
@@ -50,6 +55,88 @@ refuse() {
     exit "${2:-2}"
 }
 
+resolve_chain() {
+    local request=$1 dir=$2 disposition=$3 cursor start tip outcome result gap=null types
+    cursor=$(jq -r .sha <<<"$prior_release") || refuse invalid_release_history
+    jq -r '.predecessors[] | [.before,.after,.outcome] | @tsv' "$request" \
+        > "$dir/chain" || refuse invalid_context
+    # Include the final adjacency check even when the list is empty.
+    printf '%s\t%s\tcurrent\n' "$before" "$after" >> "$dir/chain" || refuse invalid_history
+    while read -r start tip outcome; do
+        if [[ $cursor != "$start" ]]; then
+            git merge-base --is-ancestor "$cursor" "$start" || refuse invalid_chain
+            if [[ $gap == null ]]; then
+                gap=$(jq -cn --arg after "$start" '{$after}')
+            fi
+        fi
+        [[ $outcome != current ]] || break
+        types=$(printf '%s\n' "$start" "$tip" | git cat-file --batch-check='%(objecttype)') ||
+            refuse invalid_chain
+        [[ $types == $'commit\ncommit' ]] || refuse invalid_chain
+        git merge-base --is-ancestor "$start" "$tip" || refuse invalid_chain
+        cursor=$tip
+        case $outcome in
+            pending|awaiting_publication)
+                [[ $disposition == new ]] || refuse inconsistent_outcome
+                if [[ $gap == null ]]; then
+                    gap=$(jq -cn --arg before "$start" --arg after "$tip" '{$before,$after}')
+                fi
+                ;;
+            failed_checks|invalid_messages)
+                mkdir "$dir/$tip" || refuse invalid_history
+                result=0
+                validate_range "$start" "$tip" false "$dir/$tip" || result=$?
+                [[ $result != 2 ]] || refuse invalid_history
+                [[ $outcome:$result == failed_checks:0 || $outcome:$result == invalid_messages:1 ]] ||
+                    refuse inconsistent_outcome
+                cat "$dir/$tip/valid" >> "$dir/valid" || refuse invalid_history
+                jq -R . "$dir/$tip/invalid" >> "$dir/invalid.jsonl" || refuse invalid_history
+                invalid="$dir/invalid.jsonl"
+                ;;
+            *) refuse invalid_context ;;
+        esac
+    done < "$dir/chain"
+    # A verified covering identity needs no winner reconstruction.
+    if [[ $gap != null && $disposition != included ]]; then
+        [[ $disposition == new ]] || refuse incomplete_replay
+        unresolved=$gap
+        emit pending
+        exit 0
+    fi
+}
+
+resolve_push() {
+    local request=$1 dir=$2 selected kind
+    if jq -e '.activation=={before,after}' "$request" >/dev/null; then
+        jq -e '.prior_release==null and .predecessors==[] and
+            ((has("main_releases")|not) or .main_releases==[]) and
+            .disposition=={kind:"completed",tag:"v1.0.0",sha:.after,before,after}' \
+            "$request" >/dev/null || refuse invalid_activation
+        : > "$dir/endpoints"
+        check_completion "$request" "$dir" || refuse invalid_completion
+        replay=v1.0.0
+        return
+    fi
+    selected=$(select_prior "$request" "$dir") || refuse invalid_release_history
+    prior_release=$selected
+    kind=$(jq -r 'if .disposition==null then "new" else .disposition.kind end' "$request")
+    case $kind in
+        new) check_new_identity "$request" "$dir" || refuse conflicting_history ;;
+        completed|included)
+            check_completion "$request" "$dir" || refuse invalid_completion
+            ;;
+        *) refuse invalid_context ;;
+    esac
+    resolve_chain "$request" "$dir" "$kind"
+    if [[ $kind == included ]]; then
+        awk -v sha="$after" '$2==sha {exit 1}' "$dir/releases" || refuse invalid_completion
+        covering=$(jq -c '.disposition|{tag,sha}' "$request")
+        refuse already_included 1
+    elif [[ $kind == completed ]]; then
+        replay=$(jq -r .disposition.tag "$request")
+    fi
+}
+
 dir=$(mktemp -d) || refuse scratch_error
 trap 'rm -rf -- "$dir"' EXIT
 request="$dir/request"
@@ -63,7 +150,15 @@ jq -e '
     .created==false and .deleted==false and .forced==false and
     (.before|id) and (.after|id) and .before!=.after and
     has("prior_release") and has("activation") and has("disposition") and
-    (.predecessors|type=="array") and (.mode|IN("preview","activate","active"))
+    (.predecessors|type=="array" and all(.[];
+        .=={before,after,outcome} and (.before|id) and (.after|id) and .before!=.after and
+        (.outcome|IN("pending","awaiting_publication","failed_checks","invalid_messages")))) and
+    (.disposition==null or
+        (.disposition=={before,after,kind:.disposition.kind,tag:.disposition.tag,sha:.disposition.sha}
+        and (.disposition.sha|id) and
+        ((.disposition.kind=="completed" and .disposition.sha==.after) or
+         (.disposition.kind=="included" and .disposition.sha!=.after)))) and
+    (.mode|IN("preview","activate","active"))
 ' "$request" >/dev/null || refuse invalid_request
 
 before=$(jq -r .before "$request")
@@ -82,11 +177,11 @@ validate_range "$before" "$after" false "$dir" || {
 }
 
 verify_inventory "$request" "$dir" || refuse invalid_inventory
-jq -e '.predecessors==[] and .disposition==null' "$request" >/dev/null || refuse invalid_context
-if jq -e '.mode=="active"' "$request" >/dev/null; then
-    selected=$(select_prior "$request" "$dir") || refuse invalid_release_history
-    prior_release=$selected
+if jq -e '.mode=="active" or
+    (.mode=="activate" and .activation=={before,after} and .disposition!=null)' "$request" >/dev/null; then
+    resolve_push "$request" "$dir"
 else
+    jq -e '.predecessors==[] and .disposition==null' "$request" >/dev/null || refuse invalid_context
     [[ ! -s $dir/releases ]] || refuse unexpected_releases
     jq -e '
         .prior_release==null and ((has("main_releases")|not) or .main_releases==[]) and
@@ -98,6 +193,10 @@ fi
 # Impact names sort in descending impact order, then bytewise by full SHA.
 sort -k2,2 -k1,1 "$dir/valid" > "$dir/ranked" || refuse ranking_error
 read -r winner_sha winner_bump < "$dir/ranked" || refuse missing_declaration
+if [[ -n $replay ]]; then
+    emit replay '' "$replay"
+    exit 0
+fi
 proposal=v1.0.0
 if [[ $prior_release != null ]]; then
     proposal=$(increment "$winner_bump" "$(jq -r .tag <<<"$prior_release")") || refuse svu_error

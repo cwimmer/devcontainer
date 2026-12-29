@@ -72,3 +72,43 @@ select_prior() {
     done < "$dir/endpoints" || return 2
     jq -ce .prior_release "$request"
 }
+
+# Check the claimed completion against the same main history as the
+# original baseline. A covering release must be the next endpoint.
+check_completion() {
+    local request=$1 dir=$2 target
+    target=$(jq -r .disposition.sha "$request") || return 2
+    git merge-base --is-ancestor "${after:?}" "$target" || return 2
+    mkdir "$dir/completion" || return 2
+    cp "$dir/releases" "$dir/completion/releases" || return 2
+    jq '.before=.disposition.sha | .prior_release=(.disposition|{tag,sha}) |
+        if has("main_releases") then .main_releases += [.prior_release] else . end' \
+        "$request" > "$dir/completion/request" || return 2
+    select_prior "$dir/completion/request" "$dir/completion" >/dev/null || return 2
+    cat "$dir/endpoints" > "$dir/expected" || return 2
+    printf '%s\n' "$target" >> "$dir/expected" || return 2
+    cmp -s "$dir/expected" "$dir/completion/endpoints"
+}
+
+# A tag inside the push conflicts with the event boundaries, except for
+# merged maintenance explicitly excluded by the recorded main endpoints.
+check_new_identity() {
+    local request=$1 dir=$2 tag sha
+    git rev-list --first-parent "$before..$after" > "$dir/current-line" || return 2
+    jq -e --rawfile commits "$dir/commits" --rawfile line "$dir/current-line" \
+        --rawfile tags "$dir/releases" '
+        ($commits|split("\n")|INDEX(.)) as $all |
+        ($line|split("\n")|INDEX(.)) as $main |
+        has("main_releases") as $confirmed |
+        all($tags|split("\n")[]|select(length>0)|split("\t")|.[1];
+            ($all[.] == null or ($confirmed and $main[.] == null)))
+    ' "$request" >/dev/null || return 2
+    while read -r tag sha; do
+        if git merge-base --is-ancestor "$after" "$sha"; then
+            printf 'Missing retry evidence for %s before %s\n' "$after" "$tag" >&2
+            return 2
+        else
+            [[ $? == 1 ]] || return 2
+        fi
+    done < "$dir/releases"
+}

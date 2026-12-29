@@ -75,6 +75,10 @@ snapshot_tags() {
     mv "$request.next" "$request"
 }
 
+preceding() {
+    change_request ".predecessors += [{outcome:\"$1\",before:\"$2\",after:\"$3\"}]"
+}
+
 preview() {
     run --separate-stderr bash scripts/ci/version-preview.sh < "$request"
 }
