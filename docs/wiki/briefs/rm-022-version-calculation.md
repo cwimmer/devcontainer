@@ -85,12 +85,12 @@ are independent tests with their own starting point.
 ## Verification and handoff
 
 The [local checks](../testing.md#rm-022-local-verification--2026-12-29)
-cover detached implementation `690a38127b73a55bce806057892f1ca6f7dbf318`.
+cover local `main` at `98659b26d571e4fd4b2f1bc56d292a10cf7c6867`.
 The [adapter](../../../scripts/ci/preview-push.sh) supplies hypothetical
 context only. The [calculator](../../../scripts/ci/version-preview.sh)
 uses `svu` 3.4.4 for active increments. RM-024 must authorize activation,
 persist ordered outcomes and reconcile retries with completed Git tags.
-Integration and a matching hosted preview remain outstanding under the
+A matching hosted preview remains outstanding under the
 [working agreement](../roadmap.md#working-agreement).
 
 ### Original acceptance criteria

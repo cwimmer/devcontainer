@@ -308,6 +308,13 @@ the new suite. Neither passing run skipped tests. An all-files run detected
 concurrent documentation edits; with edits paused, `env -u SKIP pre-commit
 run --all-files` passed source tests, yamllint, ShellCheck and actionlint.
 
+Final review reproduced a double-counting risk when a tagged main push
+was reachable through a merge's second parent but omitted from the supplied
+main history. `98659b26d571e4fd4b2f1bc56d292a10cf7c6867` rejects that
+contradiction. All 37 preview tests and all four file checks passed.
+After fast-forwarding local `main` to that commit, `make test_source`
+passed 223/223 without skips. The parser fixture failure did not recur.
+
 ## Source map
 - [Run 52613582630](https://github.com/cwimmer/devcontainer/actions/runs/52613582630) — RM-021 push job and step outcomes
 - Local RM-022 task reports 1–5, 2026-12-29 — failure-first observations
@@ -384,7 +391,7 @@ run --all-files` passed source tests, yamllint, ShellCheck and actionlint.
 
 ## Confidence / gaps
 
-- RM-022: local fixtures leave integration, hosted execution and registry
+- RM-022: local integration checks leave hosted execution and registry
   state unverified. See the [remaining checks](roadmap.md#rm-022).
 
 - The cached base image reported ten passes and two skips. A passing run with

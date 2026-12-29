@@ -1085,12 +1085,14 @@ The [design](../superpowers/specs/2026-12-29-rm-022-version-calculation-design.m
 and [plan](../superpowers/plans/2026-12-29-rm-022-version-calculation.md)
 guide the local implementation inspected on 2026-12-29.
 
-**Local implementation:** Detached `690a38127b73a55bce806057892f1ca6f7dbf318`
+**Local integration:** `main` fast-forwarded to `98659b26d571e4fd4b2f1bc56d292a10cf7c6867`
+on 2026-12-29. The change
 adds the [calculator](../../scripts/ci/version-preview.sh), [release history](../../scripts/ci/release-history.sh)
 and [advisory adapter](../../scripts/ci/preview-push.sh) in the
 [workflow](../../.github/workflows/image-build.yaml). See the
 [local evidence](testing.md#rm-022-local-verification--2026-12-29).
-TODO: Verify integration on `main` and a matching hosted push with a
+All 223 source tests passed on local `main` without skips.
+TODO: Verify a matching hosted push with a
 conditional preview, mandatory checks, native builds, aggregate and
 unchanged release behavior. Record registry evidence separately.
 
@@ -1334,7 +1336,7 @@ exactly.
   and untrusted event handling were exercised in local fixtures.
 
 - Solid: the owner selected the six release projects on 2026-12-28.
-  RM-021 blocked a hosted push. RM-022 has detached local evidence;
+  RM-021 blocked a hosted push. RM-022 passed local integration checks;
   RM-023 through RM-026 remain planned.
 - Uncertain / to verify: hosted preview, release recovery details
   and consumer migration evidence remain work for the relevant phases.
