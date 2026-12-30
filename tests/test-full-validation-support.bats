@@ -107,7 +107,7 @@ assert_full_trace() {
 @test "full Make parallel waits for source and shares the base" {
     local poison="$BATS_TEST_TMPDIR/inherited.mk"
     printf '%s\n' "\$(error inherited MAKEFILES)" > "$poison"
-    MAKEFLAGS=' -- CONTAINER_NAME=poison' GNUMAKEFLAGS='OPENCODE_TAG=poison' \
+    MAKEFLAGS=' -- BASE_REF=poison OPENCODE1_REF=poison' GNUMAKEFLAGS='OPENCODE2_REF=poison' \
         MAKEFILES="$poison" run run_full_make parallel aarch64
     assert_success
     assert_full_trace linux/arm64

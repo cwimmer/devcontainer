@@ -174,11 +174,12 @@ checks both modes in a disposable checkout. It verifies the shared base's
 builds and runtime calls, each variant's build and verification order, image
 references despite inherited Make settings, and where work stops on failure.
 
-The multi-platform targets build both linux/amd64 and linux/arm64, load native
-images, and runtime-check native only. Host-native alternatives are not the
-complete remote gate. Derived recipes still resolve the published base, not
-the independently checked local base. See the
-[contributor build guide](../../CONTRIBUTING.md#image-builds-and-full-validation)
+The multi-platform targets build both `linux/amd64` and `linux/arm64` into
+the builder cache without exporting an image. A separate host-native build
+uses `--load` to make the image available to Docker for runtime checks.
+Host-native alternatives are not the complete remote gate. Derived recipes
+still resolve the published base, not the independently checked local base.
+See the [contributor build guide](../../CONTRIBUTING.md#image-builds-and-full-validation)
 for commands.
 
 `/update-devcontainer` calls the remote driver, which refreshes pre-commit hook

@@ -1032,12 +1032,12 @@ CASES
     assert_equal "$(cat "$REG/manifest.writes")" "$ref"
     assert_equal "$(sha256sum "$REG"/repos/devcontainer/{latest,opencode,opencode2})" "$before"
     hash=$(sha256sum < "$REG/repos/devcontainer-opencode1/latest")
-    grep -F "| $ref | uncertain | sha256:${hash%% *} |" "$GITHUB_STEP_SUMMARY"
-    grep -F '| ghcr.io/cwimmer/devcontainer-opencode2:latest | pending |' "$GITHUB_STEP_SUMMARY"
+    grep -Fx "| $ref | uncertain | sha256:${hash%% *} | — |" "$GITHUB_STEP_SUMMARY"
+    grep -E '^\| ghcr\.io/cwimmer/devcontainer-opencode2:latest \| pending \| sha256:[0-9a-f]{64} \| — \|$' "$GITHUB_STEP_SUMMARY"
     for path in latest opencode opencode2; do
         hash=$(sha256sum < "$REG/repos/devcontainer/$path")
-        grep -F "| ghcr.io/cwimmer/devcontainer:$path | pending |" "$GITHUB_STEP_SUMMARY" |
-            grep -F "| sha256:${hash%% *} |"
+        grep -E "^\| ghcr\.io/cwimmer/devcontainer:$path \| pending \| sha256:[0-9a-f]{64} \| sha256:${hash%% *} \|$" \
+            "$GITHUB_STEP_SUMMARY"
     done
 
     writes=$(sha256sum "$REG/tags" "$REG/manifest.writes" "$REG/blob.writes")
@@ -1093,4 +1093,49 @@ CASES
     grep -Fx "$target" "$REG/descriptor.lookups"
     assert_equal "$(sha256sum "$REG"/records-*.json)" "$before"
     assert_equal "$(sha256sum "$REG/tags" "$REG/manifest.writes" "$REG/blob.writes")" "$writes"
+}
+
+@test "final live verification marks all legacy package references sharing a missing layer" {
+    release_fixture
+    local repo=ghcr.io/cwimmer/devcontainer digest target before writes tag hash
+    digest=$(jq -er '.[] | select(.image=="base") | .layers[0].digest' "$REG/records-amd64.json")
+    target=$repo@$digest
+    before=$(sha256sum "$REG"/records-*.json)
+    MISSING_LIVE="$target" run promote
+    assert_failure
+    assert_equal "$(wc -l < "$REG/tags")" 5
+    assert_equal "$(cat "$REG/live.misses")" "$target"
+    grep -Fx "Release failed in release_verification for $repo:latest at $digest." "$GITHUB_STEP_SUMMARY"
+    for tag in latest opencode opencode2; do
+        hash=$(sha256sum < "$REG/repos/devcontainer/$tag")
+        grep -Fx "| $repo:$tag | uncertain | sha256:${hash%% *} | sha256:${hash%% *} |" "$GITHUB_STEP_SUMMARY"
+    done
+    for tag in opencode1 opencode2; do
+        hash=$(sha256sum < "$REG/repos/devcontainer-$tag/latest")
+        grep -Fx "| $repo-$tag:latest | changed and verified | sha256:${hash%% *} | sha256:${hash%% *} |" \
+            "$GITHUB_STEP_SUMMARY"
+    done
+
+    writes=$(sha256sum "$REG/tags" "$REG/manifest.writes" "$REG/blob.writes")
+    : > "$REG/descriptor.lookups"
+    : > "$GITHUB_STEP_SUMMARY"
+    run promote
+    assert_success
+    grep -Fx "$target" "$REG/descriptor.lookups"
+    assert_equal "$(grep -Fc '| unchanged |' "$GITHUB_STEP_SUMMARY")" 5
+    assert_equal "$(sha256sum "$REG"/records-*.json)" "$before"
+    assert_equal "$(sha256sum "$REG/tags" "$REG/manifest.writes" "$REG/blob.writes")" "$writes"
+}
+
+@test "final live verification isolates a missing child config in the legacy package" {
+    release_fixture
+    local repo=ghcr.io/cwimmer/devcontainer digest hash
+    digest=$(jq -er '.[] | select(.image=="opencode2") | .config.digest' "$REG/records-arm64.json")
+    MISSING_LIVE="$repo@$digest" run promote
+    assert_failure
+    grep -Fx "Release failed in release_verification for $repo:opencode2 at $digest." "$GITHUB_STEP_SUMMARY"
+    hash=$(sha256sum < "$REG/repos/devcontainer/opencode2")
+    assert_equal "$(grep -F '| uncertain |' "$GITHUB_STEP_SUMMARY")" \
+        "| $repo:opencode2 | uncertain | sha256:${hash%% *} | sha256:${hash%% *} |"
+    assert_equal "$(grep -Fc '| changed and verified |' "$GITHUB_STEP_SUMMARY")" 4
 }

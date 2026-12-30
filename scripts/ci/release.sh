@@ -11,6 +11,20 @@ while IFS=$'\t' read -r edition ref; do
     tag_state[$ref]=pending
 done <<< "$refs"
 
+index_references_failed_digest() {
+    local edition=$1 manifest manifests
+    manifests=$(jq -er '.manifests[].digest' "$tmp/$edition") || return
+    # Preflight cached the verified runnable and attestation manifest bodies.
+    while IFS= read -r manifest; do
+        if [[ $manifest == "$failed_digest" ]] ||
+            jq -e --arg digest "$failed_digest" 'any((.config, .layers[]); .digest == $digest)' \
+                "$tmp/ledger/$active_repository/blobs/sha256/${manifest#*:}" >/dev/null; then
+            return 0
+        fi
+    done <<< "$manifests"
+    return 1
+}
+
 finish() {
     local status=$? summary=${GITHUB_STEP_SUMMARY:-/dev/null} edition ref
     # Keep the release's exit status even if reporting or cleanup fails.
@@ -18,6 +32,14 @@ finish() {
     if ((status)); then
         if [[ $phase == release_verification && -n $active_ref ]]; then
             tag_state[$active_ref]=uncertain
+            if [[ -n $failed_digest ]]; then
+                while IFS=$'\t' read -r edition ref; do
+                    [[ $ref != "$active_ref" && ${ref%:*} == "$active_repository" ]] || continue
+                    if index_references_failed_digest "$edition"; then
+                        tag_state[$ref]=uncertain
+                    fi
+                done <<< "$refs"
+            fi
         fi
         printf 'Release failed in %s%s%s.\n' "$phase" "${active_ref:+ for $active_ref}" \
             "${failed_digest:+ at $failed_digest}" | tee -a "$summary" >&2

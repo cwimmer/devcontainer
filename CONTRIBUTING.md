@@ -426,11 +426,11 @@ to that Base. Manual dispatch defaults to a fresh build; clear `fresh` to
 reuse architecture-specific caches.
 
 The verification targets cover the base image, OpenCode v1, and OpenCode v2.
-The `test*` targets build both `linux/amd64` and `linux/arm64`; the
-`test_native*` targets build only the host's native platform. Each target runs
-runtime checks on the locally loaded image for the relevant variant. A
-multi-platform target also loads its native-platform image for those runtime
-checks; it does not runtime-test the other architecture.
+The `test`, `test_opencode`, and `test_opencode2` targets first build both
+`linux/amd64` and `linux/arm64` into the builder cache without exporting an
+image. A separate host-native build uses `--load` to put the image in the
+local Docker image store for runtime checks. The `test_native*` targets run
+only the host-native build and checks.
 
 ```sh
 make test                    # base: multi-platform build, native runtime checks
