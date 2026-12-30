@@ -223,6 +223,19 @@ load_bats_helpers
     done
 }
 
+@test "local children need only the published Base" {
+    setup_image_build
+    for file in Dockerfile.OpenCode Dockerfile.OpenCode2; do
+        grep -Fx 'FROM ghcr.io/cwimmer/devcontainer:latest' "$IMAGE_REPO/$file"
+    done
+    run run_image_make test_opencode test_opencode2
+    assert_success
+    jq -es 'map(select(.[0]=="buildx" and .[1]=="build") | .[index("--tag")+1])
+      | unique == ["ghcr.io/cwimmer/devcontainer-opencode1:latest",
+                   "ghcr.io/cwimmer/devcontainer-opencode2:latest",
+                   "ghcr.io/cwimmer/devcontainer:latest"]' "$IMAGE_LOG"
+}
+
 @test "image trace selects the detected host platform" {
     setup_image_build
     local expected="$BATS_TEST_TMPDIR/expected.jsonl" platform other_arch
@@ -414,8 +427,8 @@ CASES
     {
         image_call buildx rm builder
         image_call rmi ghcr.io/cwimmer/devcontainer:latest
-        image_call rmi ghcr.io/cwimmer/devcontainer:opencode
-        image_call rmi ghcr.io/cwimmer/devcontainer:opencode2
+        image_call rmi ghcr.io/cwimmer/devcontainer-opencode1:latest
+        image_call rmi ghcr.io/cwimmer/devcontainer-opencode2:latest
     } > "$expected"
     for failure in remove-builder remove; do
         diagnostic='stubbed image removal failure'

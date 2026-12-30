@@ -87,25 +87,27 @@ expected_base_calls() {
 }
 
 expected_variant_calls() {
-    local target=$1 platform=${2-} image=ghcr.io/cwimmer/devcontainer
+    local target=$1 platform=${2-} image
     local -a native_platform=()
 
     case "$target" in
         test_opencode|test_native_opencode)
+            image=ghcr.io/cwimmer/devcontainer-opencode1:latest
             if [[ "$target" == test_opencode ]]; then
-                image_call buildx build --platform linux/amd64,linux/arm64 --tag "$image:opencode" -f Dockerfile.OpenCode .
+                image_call buildx build --platform linux/amd64,linux/arm64 --tag "$image" -f Dockerfile.OpenCode .
                 native_platform=(--platform "$platform")
             fi
-            image_call buildx build --load "${native_platform[@]}" --tag "$image:opencode" -f Dockerfile.OpenCode .
-            image_call run --rm "$image:opencode" cat /usr/local/share/asdf-tool-versions
-            image_call run --rm "$image:opencode" opencode --version
+            image_call buildx build --load "${native_platform[@]}" --tag "$image" -f Dockerfile.OpenCode .
+            image_call run --rm "$image" cat /usr/local/share/asdf-tool-versions
+            image_call run --rm "$image" opencode --version
             ;;
         test_opencode2|test_native_opencode2)
+            image=ghcr.io/cwimmer/devcontainer-opencode2:latest
             if [[ "$target" == test_opencode2 ]]; then
-                image_call buildx build --platform linux/amd64,linux/arm64 --pull --tag "$image:opencode2" -f Dockerfile.OpenCode2 .
+                image_call buildx build --platform linux/amd64,linux/arm64 --pull --tag "$image" -f Dockerfile.OpenCode2 .
             fi
-            image_call buildx build --load --platform "$platform" --pull --tag "$image:opencode2" -f Dockerfile.OpenCode2 .
-            expected_v2_verifier_calls "$image:opencode2" "$TRACE_IMAGE_ID"
+            image_call buildx build --load --platform "$platform" --pull --tag "$image" -f Dockerfile.OpenCode2 .
+            expected_v2_verifier_calls "$image" "$TRACE_IMAGE_ID"
             ;;
     esac
 }

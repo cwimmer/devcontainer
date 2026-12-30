@@ -1,8 +1,11 @@
-CONTAINER_NAME:=ghcr.io/cwimmer/devcontainer
+BASE_REPOSITORY:=ghcr.io/cwimmer/devcontainer
+OPENCODE1_REPOSITORY:=ghcr.io/cwimmer/devcontainer-opencode1
+OPENCODE2_REPOSITORY:=ghcr.io/cwimmer/devcontainer-opencode2
 TAG:=latest
-OPENCODE_TAG:=opencode
+BASE_REF:=$(BASE_REPOSITORY):$(TAG)
+OPENCODE1_REF:=$(OPENCODE1_REPOSITORY):$(TAG)
+OPENCODE2_REF:=$(OPENCODE2_REPOSITORY):$(TAG)
 OPENCODE_DOCKERFILE:=Dockerfile.OpenCode
-OPENCODE2_TAG:=opencode2
 OPENCODE2_DOCKERFILE:=Dockerfile.OpenCode2
 HOST_ARCH:=$(shell uname -m)
 NATIVE_PLATFORM:=$(if $(filter aarch64 arm64,$(HOST_ARCH)),linux/arm64,linux/amd64)
@@ -11,28 +14,28 @@ NATIVE_PLATFORM:=$(if $(filter aarch64 arm64,$(HOST_ARCH)),linux/arm64,linux/amd
 test: Dockerfile builder
 	docker buildx build \
 	--platform linux/amd64,linux/arm64 \
-	--tag $(CONTAINER_NAME):$(TAG) .
+	--tag $(BASE_REF) .
 	docker buildx build --load \
 	--platform $(NATIVE_PLATFORM) \
-	--tag $(CONTAINER_NAME):$(TAG) .
-	docker run --rm $(CONTAINER_NAME):$(TAG) cat /usr/local/share/asdf-tool-versions
-	docker run --rm $(CONTAINER_NAME):$(TAG) sh -lc 'ln -sf /usr/local/share/asdf-tool-versions ~/.tool-versions && bats --version'
-	docker run --rm $(CONTAINER_NAME):$(TAG) gh --version
+	--tag $(BASE_REF) .
+	docker run --rm $(BASE_REF) cat /usr/local/share/asdf-tool-versions
+	docker run --rm $(BASE_REF) sh -lc 'ln -sf /usr/local/share/asdf-tool-versions ~/.tool-versions && bats --version'
+	docker run --rm $(BASE_REF) gh --version
 	docker run --rm -e ASDF_BATS_VERSION=$$(grep '^ARG BATS_VERSION=' Dockerfile | cut -d= -f2) \
 		-v "$(CURDIR):/repo" -w /repo/tests \
-		$(CONTAINER_NAME):$(TAG) \
+		$(BASE_REF) \
 		bash /repo/tests/run-image-tests.sh
 
 .PHONY: test_opencode
 test_opencode: $(OPENCODE_DOCKERFILE) builder test
 	docker buildx build \
 	--platform linux/amd64,linux/arm64 \
-	--tag $(CONTAINER_NAME):$(OPENCODE_TAG) -f $(OPENCODE_DOCKERFILE) .
+	--tag $(OPENCODE1_REF) -f $(OPENCODE_DOCKERFILE) .
 	docker buildx build --load \
 	--platform $(NATIVE_PLATFORM) \
-	--tag $(CONTAINER_NAME):$(OPENCODE_TAG) -f $(OPENCODE_DOCKERFILE) .
-	docker run --rm $(CONTAINER_NAME):$(OPENCODE_TAG) cat /usr/local/share/asdf-tool-versions
-	docker run --rm $(CONTAINER_NAME):$(OPENCODE_TAG) opencode --version
+	--tag $(OPENCODE1_REF) -f $(OPENCODE_DOCKERFILE) .
+	docker run --rm $(OPENCODE1_REF) cat /usr/local/share/asdf-tool-versions
+	docker run --rm $(OPENCODE1_REF) opencode --version
 
 .PHONY: builder
 builder:
@@ -43,48 +46,48 @@ builder:
 .PHONY: clean
 clean:
 	-docker buildx rm builder
-	-docker rmi $(CONTAINER_NAME):$(TAG)
-	-docker rmi $(CONTAINER_NAME):$(OPENCODE_TAG)
-	-docker rmi $(CONTAINER_NAME):$(OPENCODE2_TAG)
+	-docker rmi $(BASE_REF)
+	-docker rmi $(OPENCODE1_REF)
+	-docker rmi $(OPENCODE2_REF)
 
 .PHONY: test_native
 test_native: Dockerfile builder
 	docker buildx build --load \
-	--tag $(CONTAINER_NAME):$(TAG) .
-	docker run --rm $(CONTAINER_NAME):$(TAG) cat /usr/local/share/asdf-tool-versions
-	docker run --rm $(CONTAINER_NAME):$(TAG) sh -lc 'ln -sf /usr/local/share/asdf-tool-versions ~/.tool-versions && bats --version'
-	docker run --rm $(CONTAINER_NAME):$(TAG) gh --version
+	--tag $(BASE_REF) .
+	docker run --rm $(BASE_REF) cat /usr/local/share/asdf-tool-versions
+	docker run --rm $(BASE_REF) sh -lc 'ln -sf /usr/local/share/asdf-tool-versions ~/.tool-versions && bats --version'
+	docker run --rm $(BASE_REF) gh --version
 	docker run --rm -e ASDF_BATS_VERSION=$$(grep '^ARG BATS_VERSION=' Dockerfile | cut -d= -f2) \
 		-v "$(CURDIR):/repo" -w /repo/tests \
-		$(CONTAINER_NAME):$(TAG) \
+		$(BASE_REF) \
 		bash /repo/tests/run-image-tests.sh
 
 .PHONY: test_native_opencode
 test_native_opencode: $(OPENCODE_DOCKERFILE) builder test_native
 	docker buildx build --load \
-	--tag $(CONTAINER_NAME):$(OPENCODE_TAG) -f $(OPENCODE_DOCKERFILE) .
-	docker run --rm $(CONTAINER_NAME):$(OPENCODE_TAG) cat /usr/local/share/asdf-tool-versions
-	docker run --rm $(CONTAINER_NAME):$(OPENCODE_TAG) opencode --version
+	--tag $(OPENCODE1_REF) -f $(OPENCODE_DOCKERFILE) .
+	docker run --rm $(OPENCODE1_REF) cat /usr/local/share/asdf-tool-versions
+	docker run --rm $(OPENCODE1_REF) opencode --version
 
 .PHONY: test_opencode2
 test_opencode2: $(OPENCODE2_DOCKERFILE) builder test
 	docker buildx build \
 	--platform linux/amd64,linux/arm64 \
 	--pull \
-	--tag $(CONTAINER_NAME):$(OPENCODE2_TAG) -f $(OPENCODE2_DOCKERFILE) .
+	--tag $(OPENCODE2_REF) -f $(OPENCODE2_DOCKERFILE) .
 	docker buildx build --load \
 	--platform $(NATIVE_PLATFORM) \
 	--pull \
-	--tag $(CONTAINER_NAME):$(OPENCODE2_TAG) -f $(OPENCODE2_DOCKERFILE) .
-	sh scripts/verify-opencode2.sh "$(CONTAINER_NAME):$(OPENCODE2_TAG)"
+	--tag $(OPENCODE2_REF) -f $(OPENCODE2_DOCKERFILE) .
+	sh scripts/verify-opencode2.sh "$(OPENCODE2_REF)"
 
 .PHONY: test_native_opencode2
 test_native_opencode2: $(OPENCODE2_DOCKERFILE) builder test_native
 	docker buildx build --load \
 	--platform $(NATIVE_PLATFORM) \
 	--pull \
-	--tag $(CONTAINER_NAME):$(OPENCODE2_TAG) -f $(OPENCODE2_DOCKERFILE) .
-	sh scripts/verify-opencode2.sh "$(CONTAINER_NAME):$(OPENCODE2_TAG)"
+	--tag $(OPENCODE2_REF) -f $(OPENCODE2_DOCKERFILE) .
+	sh scripts/verify-opencode2.sh "$(OPENCODE2_REF)"
 
 .PHONY: pre-commit
 pre-commit:
