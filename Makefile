@@ -96,7 +96,7 @@ UPGRADE_TARGETS := \
 	upgrade-terraform upgrade-golang upgrade-kubectl \
 	upgrade-tflint upgrade-trivy upgrade-terraform-docs \
 	upgrade-doctl upgrade-gh upgrade-bats upgrade-helm \
-	upgrade-kind upgrade-kubectx upgrade-updatecli upgrade-yq \
+	upgrade-kind upgrade-kubectx upgrade-svu upgrade-updatecli upgrade-yq \
 	upgrade-runner-server upgrade-asdf upgrade-nodejs \
 	upgrade-opencode upgrade-opencode2 upgrade-pre-commit upgrade-reuse \
 	upgrade-github-actions
@@ -222,6 +222,13 @@ upgrade-kind:
 upgrade-kubectx:
 	@echo "Updating kubectx version in Dockerfile..."
 	updatecli pipeline apply --config updatecli.d/kubectx.yaml \
+		--commit=false --push=false \
+		--disable-changelog --disable-version-check
+
+.PHONY: upgrade-svu
+upgrade-svu:
+	@echo "Updating svu version in Dockerfile..."
+	updatecli pipeline apply --config updatecli.d/svu.yaml \
 		--commit=false --push=false \
 		--disable-changelog --disable-version-check
 

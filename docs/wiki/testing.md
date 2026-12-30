@@ -37,8 +37,8 @@ real version APIs.
 Unmocked Docker/curl/wget calls are denied and logged; even swallowed failures
 fail the outer runner.
 
-The Updatecli suite records all 22 Make routes and exercises native updates
-for 21 pins against local fixtures. Actions uses manifest discovery only.
+The Updatecli suite records all 23 Make routes and exercises native updates
+for 22 pins against local fixtures. Actions uses manifest discovery only.
 Tests compare entire fixture trees, including unrelated edits and backups.
 Pre-commit represents preview and repeat behavior. Go exercises refused
 transport, kubectl follows a local redirect and npm uses a loopback registry.
@@ -150,7 +150,7 @@ and checks that Docker receives the matching `ASDF_BATS_VERSION`.
 It runs the shared startup gate, Git, jq, system pip, pip in a fresh venv,
 pipx and cz offline. It compares the installed REUSE package version with
 `REUSE_VERSION` and runs `reuse --version`. It exercises `file`, verifies the default asdf versions of
-Updatecli and yq, and runs a basic YAML query. The Runner.Server case loads the
+svu, Updatecli and yq, and runs a basic YAML query. The Runner.Server case loads the
 same Bash/jq package gate used by the offline fixtures and applies it to the
 installed manifest, runtime files, and `PATH` apphost. BATS then builds the Go
 probe offline and runs the exact apphost on an ephemeral loopback port.
@@ -364,6 +364,7 @@ passed 223/223 without skips. The parser fixture failure did not recur.
 - `updatecli.d/reuse.yaml` — REUSE pin update and invalid PyPI release checks
 - `tests/test_helper/aggregate-updatecli.bash` — sequential aggregate fixtures and retained-edit assertions
 - `updatecli.d/yq.yaml` — manifest exercised with local release fixtures for v4 selection and pin-only updates
+- `updatecli.d/svu.yaml` — svu release fixture and pin-only update coverage
 - `tests/test-devcontainer-support.bats` — standalone configuration and lock scenarios
 - `tests/test_helper/devcontainer-contract.jq` — configuration and lock expectations
 - `tests/test-source-runner-support.bats` — offline source selection, failure, Make and external guard scenarios

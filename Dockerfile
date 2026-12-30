@@ -10,6 +10,7 @@ ARG GOLANG_VERSION=1.27.5
 ARG HELM_VERSION=4.3.3
 ARG KIND_VERSION=0.33.0
 ARG KUBECTX_VERSION=0.11.0
+ARG SVU_VERSION=3.4.4
 ARG KUBECTL_VERSION=1.38.0
 ARG PRE_COMMIT_VERSION=4.7.0
 ARG REUSE_VERSION=6.3.0
@@ -107,6 +108,8 @@ RUN asdf plugin add updatecli https://github.com/updatecli/asdf-updatecli.git
 RUN asdf install updatecli $UPDATECLI_VERSION
 RUN asdf plugin add yq https://github.com/sudermanjr/asdf-yq.git
 RUN asdf install yq $YQ_VERSION
+RUN asdf plugin add svu
+RUN asdf install svu $SVU_VERSION
 
 RUN case "$TARGETARCH" in \
         amd64) runtime_arch=x64 ;; \
@@ -170,6 +173,7 @@ RUN printf '%s\n' \
     "kind $KIND_VERSION" \
     "kubectx $KUBECTX_VERSION" \
     "kubectl $KUBECTL_VERSION" \
+    "svu $SVU_VERSION" \
     "terraform $TERRAFORM_VERSION" \
     "terraform-docs $TERRAFORM_DOCS_VERSION" \
     "tflint $TFLINT_VERSION" \

@@ -29,7 +29,8 @@ upgrade checks, including aggregate order and retained edits on failure.
 The [contributor maintenance guide](../../CONTRIBUTING.md#tool-version-maintenance)
 owns version update and check-only commands. Upgrade targets remain pin-only:
 they do not refresh hooks, stage files, set up tests, run tests, or build images.
-All 21 individual targets use Updatecli manifests. `make upgrade` iterates
+All individual targets use Updatecli manifests. `make upgrade-svu` updates
+`SVU_VERSION` from the latest `caarlos0/svu` release. `make upgrade` iterates
 the explicit individual-target list sequentially, even under `make -j`, and
 inherits their selection policies, including GitHub Latest stable 2.x for
 OpenCode v2 and GitHub Latest stable v4 for mikefarah/yq. `make upgrade-yq`
@@ -120,6 +121,7 @@ can miss the repository-wide annotations in `REUSE.toml`.
 - `REUSE.toml` — repository license annotations
 - `Dockerfile.OpenCode2` — v2 version pin used for runtime verification
 - `updatecli.d/` — direct tool pin upgrade manifests
+- `updatecli.d/svu.yaml` — GitHub Latest source and Dockerfile pin for svu
 - `updatecli.d/yq.yaml` — yq stable-v4 selection and Dockerfile target
 - `updatecli.d/pre-commit.yaml` — PyPI pre-commit release and CLI pin
 - `updatecli.d/reuse.yaml` — PyPI REUSE release and CLI pin
