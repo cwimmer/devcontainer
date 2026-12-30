@@ -1250,7 +1250,25 @@ to be determined.
 The [Node.js update manifest](../../updatecli.d/nodejs.yaml) selects the latest
 major, so its behavior needs consideration when making this change.
 
+### RM-030
+
+**Title:** Replace Runner.Server with Gitea Runner
+
+**Kind:** feature
+
+**Status:** idea
+
+**Intent:** Replace Runner.Server in the image with Gitea Runner.
+
+**Basis:** Owner request in conversation on 2026-12-30. The
+[base Dockerfile](../../Dockerfile) installs Runner.Server and Runner.Client;
+the [runtime suite](../../tests/runtime/test-base-runtime.bats) checks the
+Runner.Server package and startup. The replacement and its verification details
+remain to be determined.
+
 ## Source map
+- Owner request in conversation on 2026-12-30 — Gitea Runner replacement idea
+- `updatecli.d/runner-server.yaml` — existing Runner.Server pin update
 - Owner request in conversation on 2026-12-30 — OpenCode v1 Node.js 26 roadmap idea
 - `Dockerfile.OpenCode` — OpenCode v1 Node.js installation and major pin
 - `updatecli.d/nodejs.yaml` — Node.js major version discovery and pin update
