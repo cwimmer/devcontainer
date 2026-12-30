@@ -59,7 +59,7 @@ current_run_number() {
     jq -ers '
       def descriptor:
         .mediaType=="application/vnd.oci.image.manifest.v1+json" and
-        (.digest | test("^sha256:[0-9a-f]{64}$")) and
+        (.digest | test("\\Asha256:[0-9a-f]{64}\\z")) and
         (.size | type=="number" and .>0 and floor==.) and
         (.platform | (.os | type=="string" and length>0) and
           (.architecture | type=="string" and length>0));
@@ -73,7 +73,7 @@ current_run_number() {
       then error("expected an OCI index with one Linux manifest per platform")
       elif .annotations["org.opencontainers.image.revision"]==$ENV.GITHUB_SHA then
         .annotations["io.cwimmer.run-number"] |
-        if type=="string" and test("^(0|[1-9][0-9]*)$") then .
+        if type=="string" and test("\\A(0|[1-9][0-9]*)\\z") then .
         else error("invalid run number on existing index") end
       else "0" end' "$1"
 }

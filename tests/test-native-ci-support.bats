@@ -891,6 +891,27 @@ CASES
     [[ ! -s $REG/tags && ! -s $REG/manifest.writes ]]
 }
 
+@test "migration preflight rejects a trailing newline in a same-SHA run number" {
+    release_fixture
+    # shellcheck disable=SC2016 # jq reads the fixture SHA from its environment.
+    edit_registry_index devcontainer/opencode2 \
+        '.annotations["org.opencontainers.image.revision"]=$ENV.GITHUB_SHA |
+         .annotations["io.cwimmer.run-number"]="9\n"'
+    run promote
+    assert_failure
+    assert_output --partial 'invalid run number on existing index'
+    [[ ! -s $REG/tags && ! -s $REG/manifest.writes ]]
+}
+
+@test "migration preflight rejects a trailing newline in an index descriptor digest" {
+    release_fixture
+    edit_registry_index devcontainer/opencode2 '.manifests[0].digest += "\n"'
+    run promote
+    assert_failure
+    assert_output --partial 'expected an OCI index with one Linux manifest per platform'
+    [[ ! -s $REG/tags && ! -s $REG/manifest.writes ]]
+}
+
 @test "new primary tags accept ORAS 1.3.0 absence and reject ambiguous errors" {
     release_fixture
     local ref=ghcr.io/cwimmer/devcontainer-opencode2:latest reply
