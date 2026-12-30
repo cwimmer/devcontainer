@@ -1,7 +1,7 @@
 ---
 title: Roadmap
 type: operations
-updated: 2026-12-29
+updated: 2026-12-30
 confidence: high
 ---
 
@@ -1217,7 +1217,27 @@ before they were skipped.
 base image. `ssh -Q kex` and `ssh -Q key` must list the respective names
 exactly.
 
+### RM-028
+
+**Title:** Move doctl installation into asdf
+
+**Kind:** feature
+
+**Status:** idea
+
+**Intent:** Move the base image's `doctl` installation into asdf.
+
+**Basis:** Owner request in conversation on 2026-12-30. The
+[Dockerfile](../../Dockerfile) currently installs a pinned Linux AMD64 archive
+directly, while other tools use asdf. The
+[contributor guide](../../CONTRIBUTING.md#tool-version-maintenance) identifies
+the related defaults, upgrade configuration, documentation and tests to review
+when adding an asdf-managed tool. The asdf plugin and migration details remain
+to be determined.
+
 ## Source map
+- Owner request in conversation on 2026-12-30 — doctl asdf roadmap idea
+- `updatecli.d/doctl.yaml` — existing doctl pin update
 - `docs/superpowers/specs/2026-12-29-rm-020-ci-pre-commit-design.md` — approved CI scope
 - `docs/superpowers/plans/2026-12-29-rm-020-ci-pre-commit.md` — approved validation plan
 
