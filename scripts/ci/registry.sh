@@ -107,8 +107,7 @@ upload_graph() {
                 error=$(<"$tmp/head")
                 # ORAS 1.3.0 wraps a blob HEAD 404 with the exact reference.
                 if [[ $status != 1 || -n $response ||
-                    ( $error != "Error response from registry: $repo@$blob: not found" &&
-                      $error != 'Error: not found' ) ]]; then
+                    $error != "Error response from registry: $repo@$blob: not found" ]]; then
                     printf '%s\n' "$error" >&2
                     return 1
                 fi

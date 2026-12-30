@@ -776,6 +776,7 @@ DESTINATIONS
         assert_failure
         [[ ! -s $REG/blob.writes && ! -e $OUT/records-amd64.json ]]
     done <<CASES
+1|Error: not found
 1|Error response from registry: $target: denied: not found
 1|Error response from registry: HEAD "https://ghcr.io/v2/cwimmer/devcontainer-opencode2/blobs/$digest": response status code 403: Forbidden
 1|Error: dial tcp 192.0.2.1:404: connect: network is unreachable

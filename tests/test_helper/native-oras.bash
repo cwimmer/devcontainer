@@ -18,7 +18,7 @@ ref=${BASH_REMATCH[2]:1}
 path=$REG/repos/$package/$ref
 
 denied() { echo '403 denied: not found' >&2; exit 1; }
-missing() { echo 'Error: not found' >&2; exit 1; }
+missing() { echo "Error response from registry: $target: not found" >&2; exit 1; }
 
 all_tags_written() {
     local root=ghcr.io/cwimmer/devcontainer tag
