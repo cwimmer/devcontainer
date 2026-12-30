@@ -30,11 +30,16 @@ native_fixture() {
 native() { bash "$CI_SCRIPTS/native.sh" "$ARCH" "$OUT" "$1"; }
 
 registry_fixture() {
+    local log
+    unset CORRUPT FAIL_TAG DENY LOSE_REPLY FAIL_READ_AFTER_WRITE MISSING_LIVE
     export REG GITHUB_REF=refs/heads/main GITHUB_EVENT_NAME=push GITHUB_REPOSITORY=cwimmer/devcontainer
-    REG=$(mktemp -d "$BATS_TEST_TMPDIR/registry.XXXX")
-    mkdir "$REG/bin"
-    cp "$REPO_ROOT/tests/test_helper/native-oras.bash" "$REG/bin/oras"
-    chmod +x "$REG/bin/oras"
+    REG=$(mktemp -d "$BATS_TEST_TMPDIR/registry.XXXX") || return
+    mkdir "$REG/bin" "$REG/repos" || return
+    for log in tags manifest.reads blob.reads manifest.writes blob.writes descriptor.lookups live.misses summary; do
+        : > "$REG/$log" || return
+    done
+    cp "$REPO_ROOT/tests/test_helper/native-oras.bash" "$REG/bin/oras" || return
+    chmod +x "$REG/bin/oras" || return
     export PATH="$REG/bin:$PATH" GITHUB_STEP_SUMMARY="$REG/summary"
 }
 
@@ -54,16 +59,43 @@ stage() { bash "$CI_SCRIPTS/registry.sh" stage "$ARCH" "$OUT"; }
 
 copy_release_inputs() {
     local from=$1 to=$2 arch
-    cp "$from"/sha256:* "$from"/records-*.json "$to/" || return
+    cp -R "$from/repos" "$to/" || return
     for arch in amd64 arm64; do
+        cp "$from/records-$arch.json" "$to/" || return
         mkdir "$to/$arch" || return
         cp "$from/$arch/records-$arch.json" "$to/$arch/" || return
     done
 }
 
+seed_release_inputs() (
+    local seed=$1 arch edition tag candidate
+    registry_fixture || return
+    for arch in amd64 arm64; do
+        family_fixture "$arch" || return
+        stage || return
+        cp "$OUT/records-$arch.json" "$REG/" || return
+    done
+    while read -r edition tag; do
+        jq -s --arg edition "$edition" '
+            (add | map(select(.image==$edition))) as $records |
+            {schemaVersion:2,mediaType:"application/vnd.oci.image.index.v1+json",
+             manifests:(($records | map(.manifest)) + [$records[].attestations[]]),
+             annotations:{"org.opencontainers.image.revision":"2222222222222222222222222222222222222222",
+                          "io.cwimmer.run-id":"80","io.cwimmer.run-number":"8"}}
+        ' "$REG"/records-{amd64,arm64}.json > "$REG/repos/devcontainer/$tag" || return
+    done <<'TAGS'
+base latest
+opencode1 opencode
+opencode2 opencode2
+TAGS
+    candidate=$(mktemp -d "$BATS_TEST_TMPDIR/release-seed.XXXXXX") || return
+    copy_release_inputs "$REG" "$candidate" || return
+    mv -T "$candidate" "$seed" || [[ -d $seed ]]
+)
+
 release_fixture() {
-    local arch seed="$BATS_FILE_TMPDIR/release-inputs"
-    registry_fixture
+    local seed="$BATS_FILE_TMPDIR/release-inputs"
+    registry_fixture || return
     export GH_TOKEN=test HEAD_SHA=$GITHUB_SHA
     cat > "$REG/bin/gh" <<'SH'
 #!/usr/bin/env bash
@@ -76,22 +108,9 @@ else
 fi
 SH
     chmod +x "$REG/bin/gh"
-    # All release cases start from the same verified two-architecture build.
-    # Copy only the staged bytes; every invocation owns its registry and logs.
-    if [[ -d $seed ]]; then
-        copy_release_inputs "$seed" "$REG" || return
-    else
-        for arch in amd64 arm64; do
-            family_fixture "$arch"
-            stage
-            cp "$OUT/records-$arch.json" "$REG/" || return
-        done
-        mkdir "$seed.tmp" || return
-        copy_release_inputs "$REG" "$seed.tmp" || return
-        mv "$seed.tmp" "$seed" || return
-    fi
-    [[ ! -s $REG/tags && ! -e $REG/first-head ]] || return 1
-    : > "$REG/blob.reads"
+    # The cached seed and every release case own independent copies.
+    [[ -d $seed ]] || seed_release_inputs "$seed" || return
+    copy_release_inputs "$seed" "$REG"
 }
 
 promote() { bash "$CI_SCRIPTS/release.sh" "$REG"; }

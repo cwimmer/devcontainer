@@ -595,6 +595,50 @@ RECIPES
     done
 }
 
+@test "equal tags and shared digests have independent package namespaces" {
+    registry_fixture
+    a=ghcr.io/cwimmer/devcontainer
+    b=$a-opencode1
+    echo one > "$REG/one"
+    echo two > "$REG/two"
+    oras manifest push "$a:latest" "$REG/one"
+    oras manifest push "$b:latest" "$REG/two"
+    run oras manifest fetch "$a:latest"
+    assert_success
+    assert_output one
+    d=sha256:$(sha256sum < "$REG/one" | cut -d' ' -f1)
+    oras blob push "$a@$d" "$REG/one"
+    run oras blob fetch --descriptor "$b@$d"
+    assert_failure
+    assert_output --partial 'not found'
+}
+
+@test "a live blob miss requires all five distinct tag writes and only affects the selected descriptor" {
+    registry_fixture
+    local a=ghcr.io/cwimmer/devcontainer b=ghcr.io/cwimmer/devcontainer-opencode1 digest
+    echo one > "$REG/body"
+    digest=sha256:$(sha256sum < "$REG/body" | cut -d' ' -f1)
+    oras blob push "$a@$digest" "$REG/body"
+    oras blob push "$b@$digest" "$REG/body"
+    MISSING_LIVE="$a@$digest" run oras blob fetch --descriptor "$a@$digest"
+    assert_success
+    printf '%s\n' "$a:latest" "$a:opencode" "$a:opencode2" "$b:latest" "$b:latest" > "$REG/tags"
+    MISSING_LIVE="$a@$digest" run oras blob fetch --descriptor "$a@$digest"
+    assert_success
+    echo ghcr.io/cwimmer/devcontainer-opencode2:latest >> "$REG/tags"
+    MISSING_LIVE="$a@$digest" run oras blob fetch --descriptor "$a@$digest"
+    assert_failure
+    assert_output --partial 'not found'
+    MISSING_LIVE="$a@$digest" run oras blob fetch --descriptor "$b@$digest"
+    assert_success
+    MISSING_LIVE="$a@$digest" run oras blob fetch --output - "$a@$digest"
+    assert_success
+    assert_output one
+    assert_equal "$(cat "$REG/live.misses")" "$a@$digest"
+    run oras blob fetch --descriptor "$a@$digest"
+    assert_success
+}
+
 @test "stage writes exactly digest destinations, verifies and reuses shared blobs" {
     registry_fixture
     family_fixture amd64
@@ -606,7 +650,7 @@ RECIPES
     assert_failure 1
     jq -r '.manifests[].digest|"ghcr.io/cwimmer/devcontainer@"+.' "$OUT"/*/oci/index.json > "$REG/expected"
     diff -u <(sort "$REG/expected") <(sort "$REG/manifest.writes")
-    run grep -Fxc "$(jq -r '.layers[0].digest' "$OUT/base/record.json")" "$REG/blob.reads"
+    run grep -Fxc "ghcr.io/cwimmer/devcontainer@$(jq -r '.layers[0].digest' "$OUT/base/record.json")" "$REG/blob.reads"
     assert_success
     assert_output 1
     grep -q registry_stage "$GITHUB_STEP_SUMMARY"
@@ -626,10 +670,8 @@ RECIPES
     assert_failure
     [[ ! -s $REG/manifest.writes && ! -s $REG/blob.writes ]]
     export GITHUB_REF=refs/heads/main
-    export CORRUPT
     for path in .manifest.digest .config.digest '.layers[0].digest' '.attestations[0].digest'; do
-        CORRUPT=$(jq -r "$path" "$OUT/base/record.json")
-        run stage
+        CORRUPT="ghcr.io/cwimmer/devcontainer@$(jq -r "$path" "$OUT/base/record.json")" run stage
         assert_failure
         [[ ! -e $OUT/records-amd64.json ]]
     done
@@ -650,7 +692,7 @@ RECIPES
     cp "$REG/amd64/records-amd64.json" "$records"
     GH_TOKEN='' run promote
     assert_failure
-    CORRUPT=$(jq -r '.[2].manifest.digest' "$records") run promote
+    CORRUPT="ghcr.io/cwimmer/devcontainer@$(jq -r '.[2].manifest.digest' "$records")" run promote
     assert_failure
     [[ ! -s $REG/tags ]]
 }
@@ -663,7 +705,7 @@ RECIPES
 }
 
 @test "current release survives both queue orders and a stale retry after a partial write" {
-    local older=1111111111111111111111111111111111111111 order tag
+    local older=1111111111111111111111111111111111111111 order tag repo=ghcr.io/cwimmer/devcontainer
     for order in stale-first current-first; do
         release_fixture
         if [[ $order == stale-first ]]; then
@@ -671,28 +713,28 @@ RECIPES
             assert_success
             [[ ! -s $REG/tags ]]
         fi
-        FAIL_TAG=opencode run promote
+        FAIL_TAG="$repo:opencode" run promote
         assert_failure
-        assert_equal "$(cat "$REG/tags")" latest
+        assert_equal "$(cat "$REG/tags")" "$repo:latest"
         if [[ $order == current-first ]]; then
             GITHUB_SHA=$older run promote
             assert_success
         fi
         run older_same_sha
         assert_success
-        assert_equal "$(cat "$REG/tags")" latest
+        assert_equal "$(cat "$REG/tags")" "$repo:latest"
         : > "$REG/blob.reads"
         : > "$GITHUB_STEP_SUMMARY"
         run promote
         assert_success
-        assert_equal "$(cat "$REG/tags")" $'latest\nopencode\nopencode2'
+        assert_equal "$(cat "$REG/tags")" "$repo:latest"$'\n'"$repo:opencode"$'\n'"$repo:opencode2"
         [[ -s $REG/blob.reads && -z $(sort "$REG/blob.reads" | uniq -d) ]]
         grep -q release_verification "$GITHUB_STEP_SUMMARY"
         for tag in latest opencode opencode2; do
             jq -e '(.manifests|length)==4 and
               ([.manifests[]|select(.platform.os=="linux")|.platform.architecture]==["amd64","arm64"]) and
               .annotations["org.opencontainers.image.revision"]==$ENV.GITHUB_SHA and
-              .annotations["io.cwimmer.run-number"]==$ENV.GITHUB_RUN_NUMBER' "$REG/$tag"
+              .annotations["io.cwimmer.run-number"]==$ENV.GITHUB_RUN_NUMBER' "$REG/repos/devcontainer/$tag"
         done
     done
 
@@ -701,10 +743,10 @@ RECIPES
     run promote
     assert_success
     [[ ! -s $REG/tags ]]
-    CORRUPT=latest run promote
+    CORRUPT="$repo:latest" run promote
     assert_failure
     : > "$REG/tags"
-    jq '.annotations["io.cwimmer.run-number"]="11"' "$REG/latest" > "$REG/opencode"
+    jq '.annotations["io.cwimmer.run-number"]="11"' "$REG/repos/devcontainer/latest" > "$REG/repos/devcontainer/opencode"
     run promote
     assert_success
     [[ ! -s $REG/tags ]]
