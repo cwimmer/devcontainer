@@ -2,23 +2,36 @@
 set -euo pipefail
 # shellcheck source=scripts/ci/registry.sh
 source "$(dirname "$0")/registry.sh"
-trusted_run
-: "${GH_TOKEN:?missing GH_TOKEN}"
-records=$1
 platform=multi
-tmp=$(mktemp -d)
+tmp=
 active_ref=
-changed=()
-pending=()
-declare -A expected_digest=() edition_for=()
+declare -A expected_digest=() observed_digest=() tag_state=()
+refs=$(promotion_refs)
+while IFS=$'\t' read -r edition ref; do
+    tag_state[$ref]=pending
+done <<< "$refs"
 
 finish() {
-    local status=$?
+    local status=$? summary=${GITHUB_STEP_SUMMARY:-/dev/null} edition ref
+    # Keep the release's exit status even if reporting or cleanup fails.
+    set +e
     if ((status)); then
-        echo "Release failed in $phase${active_ref:+ for $active_ref}${failed_digest:+ at $failed_digest}. Changed: ${changed[*]:-none}. Pending or uncertain: ${pending[*]:-none}." \
-            >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+        if [[ $phase == release_verification && -n $active_ref ]]; then
+            tag_state[$active_ref]=uncertain
+        fi
+        printf 'Release failed in %s%s%s.\n' "$phase" "${active_ref:+ for $active_ref}" \
+            "${failed_digest:+ at $failed_digest}" | tee -a "$summary" >&2
     fi
-    cleanup_registry "$status"
+    (cleanup_registry "$status")
+    {
+        printf '\n| Reference | State | Expected digest | Observed digest |\n'
+        printf '| --- | --- | --- | --- |\n'
+        while IFS=$'\t' read -r edition ref; do
+            printf '| %s | %s | %s | %s |\n' "$ref" "${tag_state[$ref]}" \
+                "${expected_digest[$edition]:-—}" "${observed_digest[$ref]:-—}"
+        done <<< "$refs"
+    } >> "$summary"
+    exit "$status"
 }
 trap finish EXIT
 
@@ -47,6 +60,7 @@ verify_family() {
             verify_record "${ref%:*}" "$edition" "$tmp/$edition-$arch" "$tmp/ledger"
         done <<< "$refs"
         base_record="$tmp/base-$arch"
+        set_active_ref "${primary_repo[base]}:${primary_tag[base]}"
         base_digest=$(jq -er .manifest.digest "$base_record")
         for edition in opencode1 opencode2; do
             set_active_ref "${primary_repo[$edition]}:${primary_tag[$edition]}"
@@ -78,9 +92,16 @@ current_run_number() {
       else "0" end' "$1"
 }
 
+file_digest() {
+    local hash
+    hash=$(sha256sum < "$1") || return
+    printf 'sha256:%s\n' "${hash%% *}"
+}
+
 readback_tag() {
     local ref=$1 edition=$2
     oras manifest fetch "$ref" > "$tmp/actual"
+    observed_digest[$ref]=$(file_digest "$tmp/actual")
     downloaded=$((downloaded+$(stat -c%s "$tmp/actual")))
     if ! cmp -s "$tmp/$edition" "$tmp/actual"; then
         echo "Unexpected index bytes for $ref; expected ${expected_digest[$edition]}" >&2
@@ -89,17 +110,19 @@ readback_tag() {
 }
 
 # All five tags are protected by the same Actions concurrency group.
-check_head
 begin_phase release_preflight
-refs=$(promotion_refs)
+trusted_run
+: "${GH_TOKEN:?missing GH_TOKEN}"
+records=$1
+check_head
+tmp=$(mktemp -d)
 # Verify the same record snapshot used to prepare the indexes.
 cp -- "$records"/records-{amd64,arm64}.json "$tmp/"
 jq -ne --slurpfile amd64 "$tmp/records-amd64.json" --slurpfile arm64 "$tmp/records-arm64.json" \
     -f "$here/release.jq" > "$tmp/indexes"
 for edition in "${editions[@]}"; do
     jq -ceS --arg edition "$edition" '.[$edition]' "$tmp/indexes" > "$tmp/$edition"
-    hash=$(sha256sum < "$tmp/$edition")
-    expected_digest[$edition]="sha256:${hash%% *}"
+    expected_digest[$edition]=$(file_digest "$tmp/$edition")
     for arch in amd64 arm64; do
         jq -ec --arg edition "$edition" '.[]|select(.image==$edition)' \
             "$tmp/records-$arch.json" > "$tmp/$edition-$arch"
@@ -110,8 +133,8 @@ verify_family
 superseded=false
 while IFS=$'\t' read -r edition ref; do
     set_active_ref "$ref"
-    edition_for[$ref]=$edition
     if oras manifest fetch "$ref" > "$tmp/old" 2>"$tmp/error"; then
+        observed_digest[$ref]=$(file_digest "$tmp/old")
         downloaded=$((downloaded+$(stat -c%s "$tmp/old")))
         previous=$(current_run_number "$tmp/old")
         # Compare canonical decimal strings without integer overflow.
@@ -119,7 +142,7 @@ while IFS=$'\t' read -r edition ref; do
             (${#previous} -eq ${#GITHUB_RUN_NUMBER} && $previous > $GITHUB_RUN_NUMBER) ]]; then
             superseded=true
         fi
-        if cmp -s "$tmp/$edition" "$tmp/old"; then continue; fi
+        if cmp -s "$tmp/$edition" "$tmp/old"; then tag_state[$ref]=unchanged; fi
     else
         status=$?
         error=$(<"$tmp/error")
@@ -132,8 +155,8 @@ while IFS=$'\t' read -r edition ref; do
             exit 1
         fi
     fi
-    pending+=("$ref")
 done <<< "$refs"
+set_active_ref ''
 if [[ $superseded == true ]]; then
     echo "Skipping superseded run $GITHUB_RUN_NUMBER"
     exit 0
@@ -142,16 +165,18 @@ check_head
 end_phase 0
 
 begin_phase tag_promotion
-while ((${#pending[@]})); do
-    ref=${pending[0]}
-    edition=${edition_for[$ref]}
+while IFS=$'\t' read -r edition ref; do
+    [[ ${tag_state[$ref]} == pending ]] || continue
     set_active_ref "$ref"
+    tag_state[$ref]=uncertain
+    # A write attempt invalidates the preflight observation.
+    observed_digest[$ref]=
     oras manifest push "$ref" "$tmp/$edition"
     uploaded=$((uploaded+$(stat -c%s "$tmp/$edition")))
     readback_tag "$ref" "$edition"
-    changed+=("$ref")
-    pending=("${pending[@]:1}")
-done
+    tag_state[$ref]='changed and verified'
+done <<< "$refs"
+set_active_ref ''
 end_phase 0
 
 begin_phase release_verification
@@ -160,4 +185,5 @@ while IFS=$'\t' read -r edition ref; do
     readback_tag "$ref" "$edition"
 done <<< "$refs"
 verify_family
+set_active_ref ''
 end_phase 0

@@ -826,8 +826,11 @@ CASES
         [[ ! -s $REG/tags ]]
     done
     cp "$REG/amd64/records-amd64.json" "$records"
+    : > "$GITHUB_STEP_SUMMARY"
     GH_TOKEN='' run promote
     assert_failure
+    grep -F 'Release failed in release_preflight' "$GITHUB_STEP_SUMMARY"
+    grep -F '| ghcr.io/cwimmer/devcontainer:latest | pending |' "$GITHUB_STEP_SUMMARY"
     CORRUPT="ghcr.io/cwimmer/devcontainer@$(jq -r '.[2].manifest.digest' "$records")" run promote
     assert_failure
     [[ ! -s $REG/tags ]]
@@ -938,6 +941,15 @@ CASES
     NEXT_SHA=1111111111111111111111111111111111111111 run promote
     assert_success
     [[ -e $REG/first-head && ! -s $REG/tags ]]
+
+    rm "$REG/first-head"
+    : > "$GITHUB_STEP_SUMMARY"
+    NEXT_SHA=invalid run promote
+    assert_failure
+    run grep -F 'Release failed in release_preflight' "$GITHUB_STEP_SUMMARY"
+    assert_success
+    refute_output --partial 'ghcr.io/'
+    [[ ! -s $REG/tags ]]
 }
 
 @test "current release survives both queue orders and a stale retry after a partial write" {
@@ -952,7 +964,7 @@ CASES
         fi
         before=$(sha256sum "$REG"/repos/devcontainer/{latest,opencode,opencode2})
         FAIL_TAG="$root-opencode2:latest" run promote
-        assert_failure
+        assert_failure 2
         assert_equal "$(cat "$REG/tags")" "$root-opencode1:latest"
         assert_equal "$(sha256sum "$REG"/repos/devcontainer/{latest,opencode,opencode2})" "$before"
         [[ ! -e $REG/repos/devcontainer-opencode2/latest ]]
@@ -991,4 +1003,94 @@ CASES
     [[ ! -s $REG/tags ]]
     CORRUPT="$root:latest" run promote
     assert_failure
+}
+
+@test "lost acknowledgement retries from retained records without rewriting" {
+    release_fixture
+    ref=ghcr.io/cwimmer/devcontainer-opencode2:latest
+    before=$(sha256sum "$REG"/records-*.json)
+    LOSE_REPLY="$ref" run promote
+    assert_failure
+    grep -F "$ref" "$GITHUB_STEP_SUMMARY" | grep -F uncertain
+    grep -F 'ghcr.io/cwimmer/devcontainer:opencode2' "$GITHUB_STEP_SUMMARY" | grep -F pending
+    assert_equal "$(wc -l < "$REG/tags")" 2
+    run promote
+    assert_success
+    assert_equal "$(sha256sum "$REG"/records-*.json)" "$before"
+    assert_equal "$(grep -Fxc "$ref" "$REG/tags")" 1
+    assert_equal "$(wc -l < "$REG/tags")" 5
+}
+
+@test "failed immediate readback reports every tag and retry requires staged content" {
+    release_fixture
+    local ref=ghcr.io/cwimmer/devcontainer-opencode1:latest before hash path writes digest
+    before=$(sha256sum "$REG"/repos/devcontainer/{latest,opencode,opencode2})
+    FAIL_READ_AFTER_WRITE="$ref" run promote
+    assert_failure
+    assert_output --partial 'read after tag write failed'
+    assert_equal "$(cat "$REG/tags")" "$ref"
+    assert_equal "$(cat "$REG/manifest.writes")" "$ref"
+    assert_equal "$(sha256sum "$REG"/repos/devcontainer/{latest,opencode,opencode2})" "$before"
+    hash=$(sha256sum < "$REG/repos/devcontainer-opencode1/latest")
+    grep -F "| $ref | uncertain | sha256:${hash%% *} |" "$GITHUB_STEP_SUMMARY"
+    grep -F '| ghcr.io/cwimmer/devcontainer-opencode2:latest | pending |' "$GITHUB_STEP_SUMMARY"
+    for path in latest opencode opencode2; do
+        hash=$(sha256sum < "$REG/repos/devcontainer/$path")
+        grep -F "| ghcr.io/cwimmer/devcontainer:$path | pending |" "$GITHUB_STEP_SUMMARY" |
+            grep -F "| sha256:${hash%% *} |"
+    done
+
+    writes=$(sha256sum "$REG/tags" "$REG/manifest.writes" "$REG/blob.writes")
+    digest=$(jq -er '.[]|select(.image=="opencode2")|.config.digest' "$REG/records-amd64.json")
+    path="$REG/repos/devcontainer-opencode2/$digest"
+    mv "$path" "$REG/removed-config"
+    : > "$GITHUB_STEP_SUMMARY"
+    run promote
+    assert_failure
+    grep -F release_preflight "$GITHUB_STEP_SUMMARY" |
+        grep -F 'ghcr.io/cwimmer/devcontainer-opencode2:latest' | grep -F "$digest"
+    assert_equal "$(sha256sum "$REG/tags" "$REG/manifest.writes" "$REG/blob.writes")" "$writes"
+
+    mv "$REG/removed-config" "$path"
+    : > "$GITHUB_STEP_SUMMARY"
+    run promote
+    assert_success
+    assert_equal "$(grep -Fxc "$ref" "$REG/tags")" 1
+    assert_equal "$(wc -l < "$REG/tags")" 5
+    hash=$(sha256sum < "$REG/repos/devcontainer-opencode1/latest")
+    grep -F "| $ref | unchanged | sha256:${hash%% *} | sha256:${hash%% *} |" "$GITHUB_STEP_SUMMARY"
+    hash=$(sha256sum < "$REG/repos/devcontainer-opencode2/latest")
+    grep -F "| ghcr.io/cwimmer/devcontainer-opencode2:latest | changed and verified | sha256:${hash%% *} | sha256:${hash%% *} |" \
+        "$GITHUB_STEP_SUMMARY"
+}
+
+@test "final live verification detects a shared layer lost only in v2" {
+    release_fixture
+    d=$(jq -r '.[] | select(.image=="base") | .layers[0].digest' "$REG/records-amd64.json")
+    repo=ghcr.io/cwimmer/devcontainer-opencode2
+    target=$repo@$d
+    before=$(sha256sum "$REG"/records-*.json)
+    MISSING_LIVE="$target" run promote
+    assert_failure
+    assert_equal "$(wc -l < "$REG/tags")" 5
+    for p in devcontainer devcontainer-opencode1 devcontainer-opencode2; do
+        grep -Fx "ghcr.io/cwimmer/$p@$d" "$REG/blob.reads"
+    done
+    assert_equal "$(cat "$REG/live.misses")" "$target"
+    grep -F release_verification "$GITHUB_STEP_SUMMARY" | grep -F "$repo:latest" | grep -F "$d"
+    grep -F "$repo:latest" "$GITHUB_STEP_SUMMARY" | grep -F uncertain
+    run grep -F 'ghcr.io/cwimmer/devcontainer:opencode2' "$GITHUB_STEP_SUMMARY"
+    assert_success
+    refute_output --partial uncertain
+    hash=$(sha256sum < "$REG/repos/devcontainer-opencode2/latest")
+    assert_equal "$(grep -F '| uncertain |' "$GITHUB_STEP_SUMMARY")" \
+        "| $repo:latest | uncertain | sha256:${hash%% *} | sha256:${hash%% *} |"
+    writes=$(sha256sum "$REG/tags" "$REG/manifest.writes" "$REG/blob.writes")
+    : > "$REG/descriptor.lookups"
+    : > "$GITHUB_STEP_SUMMARY"
+    run promote
+    assert_success
+    grep -Fx "$target" "$REG/descriptor.lookups"
+    assert_equal "$(sha256sum "$REG"/records-*.json)" "$before"
+    assert_equal "$(sha256sum "$REG/tags" "$REG/manifest.writes" "$REG/blob.writes")" "$writes"
 }

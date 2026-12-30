@@ -58,7 +58,8 @@ if [[ $1 == --descriptor ]]; then
 fi
 
 [[ $target != "${DENY:-}" ]] || denied
-if [[ $target == "${FAIL_READ_AFTER_WRITE:-}" ]] && grep -Fxq -- "$target" "$REG/tags"; then
+if [[ $kind == manifest && $target != *@* && $target == "${FAIL_READ_AFTER_WRITE:-}" ]] &&
+    grep -Fxq -- "$target" "$REG/tags"; then
     echo 'Error: read after tag write failed' >&2
     exit 1
 fi
