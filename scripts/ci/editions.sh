@@ -27,17 +27,30 @@ validate_editions() {
             [[ -v map[$edition] ]] || return 1
         done
     done
+    [[ -z ${legacy_repo[base]} && -z ${legacy_tag[base]} ]] || return 1
     for edition in base opencode1 opencode2; do
         [[ -n ${recipe[$edition]} && -n ${primary_repo[$edition]} &&
             -n ${primary_tag[$edition]} ]] || return 1
         ref=${primary_repo[$edition]}:${primary_tag[$edition]}
         [[ ! -v seen[$ref] ]] || return 1
         seen[$ref]=1
-        if [[ -n ${legacy_repo[$edition]} || -n ${legacy_tag[$edition]} ]]; then
+        if [[ $edition != base ]]; then
             [[ -n ${legacy_repo[$edition]} && -n ${legacy_tag[$edition]} ]] || return 1
             ref=${legacy_repo[$edition]}:${legacy_tag[$edition]}
             [[ ! -v seen[$ref] ]] || return 1
             seen[$ref]=1
         fi
     done
+}
+
+repositories_for() {
+    local edition=$1
+    case $edition in
+        base|opencode1|opencode2) ;;
+        *) echo "Unknown edition: $edition" >&2; return 1 ;;
+    esac
+    printf '%s\n' "${primary_repo[$edition]}"
+    if [[ -n ${legacy_repo[$edition]} ]]; then
+        printf '%s\n' "${legacy_repo[$edition]}"
+    fi
 }

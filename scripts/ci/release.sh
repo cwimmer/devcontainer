@@ -33,12 +33,13 @@ check_head() {
 }
 
 verify_family() {
-    local arch edition base_record
+    local arch edition base_record ref
     for arch in amd64 arm64; do
         for edition in "${editions[@]}"; do
             jq -ec --arg edition "$edition" '.[]|select(.image==$edition)' \
                 "$records/records-$arch.json" > "$tmp/$edition-$arch"
-            verify_record "$tmp/$edition-$arch" "$tmp/ledger" "$edition"
+            ref=$(published_ref "$edition")
+            verify_record "${ref%:*}" "$edition" "$tmp/$edition-$arch" "$tmp/ledger"
         done
         base_record="$tmp/base-$arch"
         for edition in opencode1 opencode2; do

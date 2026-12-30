@@ -5,8 +5,8 @@ source "$(dirname "${BASH_SOURCE[0]}")/oci.sh"
 # shellcheck source=scripts/ci/editions.sh
 source "$here/editions.sh"
 validate_editions
-# All currently published references share the Base repository.
-repo=${primary_repo[base]}
+phase=
+records_tmp=
 
 trusted_run() {
     [[ $GITHUB_REPOSITORY == cwimmer/devcontainer && $GITHUB_REF == refs/heads/main &&
@@ -16,6 +16,7 @@ trusted_run() {
 milliseconds() { awk '{printf "%.0f\n", $1*1000}' /proc/uptime; }
 begin_phase() {
     phase=$1
+    active_repository=
     started=$(milliseconds)
     uploaded=0 downloaded=0 unique=0 reused=0
 }
@@ -24,8 +25,10 @@ end_phase() {
     line=$(jq -cn --arg phase "$phase" --arg arch "$platform" --argjson status "$1" \
         --argjson elapsed "$(($(milliseconds)-started))" --argjson up "$uploaded" \
         --argjson down "$downloaded" --argjson unique "$unique" --argjson reused "$reused" \
+        --arg repository "$active_repository" \
         '{phase:$phase,arch:$arch,elapsed_ms:$elapsed,uploaded_bytes:$up,downloaded_bytes:$down,
-          unique_blobs:$unique,reused_blobs:$reused,status:$status}')
+          unique_blobs:$unique,reused_blobs:$reused,status:$status} +
+          if $status!=0 and $repository!="" then {repository:$repository} else {} end')
     echo "$line" >&2
     echo "\`$line\`" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
     phase=
@@ -33,7 +36,13 @@ end_phase() {
 cleanup_registry() {
     local code=${1:-$?}
     if [[ -n ${phase:-} ]]; then end_phase "$code"; fi
+    if [[ -n $records_tmp ]]; then rm -f -- "$records_tmp"; fi
     rm -rf -- "$tmp"
+}
+
+matches_descriptor() {
+    jq -es --arg digest "$1" --argjson size "$2" \
+        'length==1 and .[0].digest==$digest and .[0].size==$size' >/dev/null
 }
 
 # Called by the same descriptor walker used on the initial OCI export.
@@ -42,19 +51,19 @@ fetch_content() {
     local digest=$1 size=$2 type=$3 path=$4 kind=blob
     if [[ $type == application/vnd.oci.image.manifest.v1+json ]]; then kind=manifest; fi
     if [[ -e $path.meta ]]; then
-        [[ $(<"$path.meta") == "$size $type" ]]
+        [[ $(<"$path.meta") == "$size $type" ]] || return 1
         reused=$((reused+1))
         if [[ $phase == release_verification && ! -e $path.live ]]; then
             oras "$kind" fetch --descriptor "$repo@$digest" |
-                jq -e --arg d "$digest" --argjson n "$size" '.digest==$d and .size==$n' >/dev/null
-            touch "$path.live"
+                matches_descriptor "$digest" "$size" || return 1
+            touch "$path.live" || return
         fi
         return
     fi
     if [[ $kind == manifest ]]; then
-        oras manifest fetch "$repo@$digest" > "$path"
+        oras manifest fetch "$repo@$digest" > "$path" || return
     else
-        oras blob fetch --output - "$repo@$digest" > "$path"
+        oras blob fetch --output - "$repo@$digest" > "$path" || return
     fi
     downloaded=$((downloaded+$(stat -c%s "$path")))
     unique=$((unique+1))
@@ -62,63 +71,107 @@ fetch_content() {
 }
 
 verify_record() {
-    local file=$1 dir=$2 edition=$3 arch remote=true
+    local repo=$1 edition=$2 file=$3 dir="$4/$1" arch remote=true
+    active_repository=$repo
     mkdir -p "$dir/blobs/sha256"
     arch=$(jq -er '.arch' "$file")
+    [[ $arch == amd64 || $arch == arm64 ]]
     jq '{schemaVersion:2,manifests:([.manifest]+.attestations)}' "$file" > "$dir/index.json"
-    record_layout "$dir" "$edition" "$arch" > "$tmp/readback"
-    jq -es 'map(del(.root)) | length==2 and .[0]==.[1]' "$file" "$tmp/readback" >/dev/null
+    record_layout "$dir" "$edition" "$arch" > "$dir/readback"
+    jq -es 'map(del(.root)) | length==2 and .[0]==.[1]' "$file" "$dir/readback" >/dev/null
 }
 
 upload_graph() {
-    local dir=$1 manifest blob list children file
-    list=$(jq -er '.manifest.digest,.attestations[].digest' "$dir/record.json")
-    while read -r manifest; do
-        [[ $manifest =~ ^sha256:[a-f0-9]{64}$ ]]
+    local repo=$1 dir=$2 marks="$tmp/upload/$1" manifest blob size list children file path response status error
+    active_repository=$repo
+    mkdir -p "$marks" || return
+    list=$(jq -er '.manifest.digest,.attestations[].digest' "$dir/record.json") || return
+    while IFS= read -r manifest; do
+        [[ $manifest =~ ^sha256:[a-f0-9]{64}$ ]] || return 1
         file="$dir/oci/blobs/sha256/${manifest#*:}"
-        children=$(jq -er '.config.digest,.layers[].digest' "$file")
-        while read -r blob; do
-            [[ $blob =~ ^sha256:[a-f0-9]{64}$ ]]
-            if [[ -e $tmp/$blob ]] || oras blob fetch --descriptor "$repo@$blob" >/dev/null 2>"$tmp/head"; then
+        children=$(jq -er '(.config,.layers[]) | [.digest,.size] | @tsv' "$file") || return
+        while IFS=$'\t' read -r blob size; do
+            [[ $blob =~ ^sha256:[a-f0-9]{64}$ && $size =~ ^[0-9]+$ ]] || return 1
+            path="$dir/oci/blobs/sha256/${blob#*:}"
+            if [[ -e $marks/$blob ]]; then
+                [[ $(<"$marks/$blob") == "$size" ]] || return 1
+                reused=$((reused+1))
+            elif response=$(oras blob fetch --descriptor "$repo@$blob" 2>"$tmp/head"); then
+                matches_descriptor "$blob" "$size" <<< "$response" || {
+                    echo "Unexpected blob descriptor for $repo@$blob" >&2
+                    return 1
+                }
                 reused=$((reused+1))
             else
-                grep -qi 'not found\|404' "$tmp/head" || { cat "$tmp/head" >&2; exit 1; }
-                oras blob push "$repo@$blob" "$dir/oci/blobs/sha256/${blob#*:}"
-                uploaded=$((uploaded+$(stat -c%s "$dir/oci/blobs/sha256/${blob#*:}")))
+                status=$?
+                error=$(<"$tmp/head")
+                # ORAS 1.3.0 wraps a blob HEAD 404 with the exact reference.
+                if [[ $status != 1 || -n $response ||
+                    ( $error != "Error response from registry: $repo@$blob: not found" &&
+                      $error != 'Error: not found' ) ]]; then
+                    printf '%s\n' "$error" >&2
+                    return 1
+                fi
+                oras blob push "$repo@$blob" "$path" || return
+                uploaded=$((uploaded+size))
                 unique=$((unique+1))
             fi
-            touch "$tmp/$blob"
+            printf '%s\n' "$size" > "$marks/$blob" || return
         done <<< "$children"
-        oras manifest push "$repo@$manifest" "$file"
-        uploaded=$((uploaded+$(stat -c%s "$file")))
+        size=$(stat -c%s "$file") || return
+        oras manifest push "$repo@$manifest" "$file" || return
+        uploaded=$((uploaded+size))
     done <<< "$list"
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     trusted_run
-    tmp=$(mktemp -d)
-    trap 'cleanup_registry "$?"' EXIT
     if [[ $1 == verify ]]; then
         platform=$(jq -er .arch "$2")
+        edition=$(jq -er .image "$2")
+        repos=$(repositories_for "$edition")
+        mkdir -p "$3"
+        tmp=$(mktemp -d -- "$3/verify.XXXXXX")
+        trap 'cleanup_registry "$?"' EXIT
         begin_phase registry_readback
-        verify_record "$2" "$3" "$(jq -er .image "$2")"
+        while IFS= read -r destination; do
+            verify_record "$destination" "$edition" "$2" "$tmp/ledger"
+        done <<< "$repos"
         exit
     fi
     [[ $1 == stage && ($2 == amd64 || $2 == arm64) ]]
+    tmp=$(mktemp -d)
+    trap 'cleanup_registry "$?"' EXIT
     platform=$2 out=$3
     records="$out/records-$platform.json"
     rm -f "$records"
     begin_phase registry_stage
-    for edition in "${editions[@]}"; do upload_graph "$out/$edition"; done
-    end_phase 0
-    begin_phase registry_readback
     files=()
     for edition in "${editions[@]}"; do
         file="$out/$edition/record.json"
-        verify_record "$file" "$tmp/ledger" "$edition"
+        jq -es --arg edition "$edition" --arg arch "$platform" \
+            'length==1 and .[0].image==$edition and .[0].arch==$arch' "$file" >/dev/null || {
+            echo "Invalid staging record for $edition/$platform: $file" >&2
+            exit 1
+        }
         files+=("$file")
     done
+    for edition in "${editions[@]}"; do
+        repos=$(repositories_for "$edition")
+        while IFS= read -r destination; do
+            upload_graph "$destination" "$out/$edition"
+        done <<< "$repos"
+    done
     end_phase 0
-    jq -s '.' "${files[@]}" > "$records.tmp"
-    mv "$records.tmp" "$records"
+    begin_phase registry_readback
+    for edition in "${editions[@]}"; do
+        repos=$(repositories_for "$edition")
+        while IFS= read -r destination; do
+            verify_record "$destination" "$edition" "$out/$edition/record.json" "$tmp/ledger"
+        done <<< "$repos"
+    done
+    end_phase 0
+    records_tmp=$(mktemp "$records.XXXXXX")
+    jq -s '.' "${files[@]}" > "$records_tmp"
+    mv "$records_tmp" "$records"
 fi

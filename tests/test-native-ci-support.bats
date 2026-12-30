@@ -461,9 +461,19 @@ SH
     source "$CI_SCRIPTS/editions.sh"
     validate_editions
     assert_equal "${primary_repo[opencode1]}:${primary_tag[opencode1]}" ghcr.io/cwimmer/devcontainer-opencode1:latest
-    primary_repo[opencode1]=${primary_repo[base]}
-    run validate_editions
-    assert_failure
+    local fault
+    for fault in collision opencode1-forgotten opencode2-forgotten base-legacy; do
+        # shellcheck source=scripts/ci/editions.sh
+        source "$CI_SCRIPTS/editions.sh"
+        case $fault in
+            collision) primary_repo[opencode1]=${primary_repo[base]} ;;
+            opencode1-forgotten) legacy_repo[opencode1]='' legacy_tag[opencode1]='' ;;
+            opencode2-forgotten) legacy_repo[opencode2]='' legacy_tag[opencode2]='' ;;
+            base-legacy) legacy_repo[base]=${primary_repo[base]} legacy_tag[base]=old ;;
+        esac
+        run validate_editions
+        assert_failure
+    done
     oci_fixture amd64
     run record amd64 latest
     assert_failure
@@ -606,6 +616,9 @@ RECIPES
     run oras manifest fetch "$a:latest"
     assert_success
     assert_output one
+    run oras manifest fetch "$b:latest"
+    assert_success
+    assert_output two
     d=sha256:$(sha256sum < "$REG/one" | cut -d' ' -f1)
     oras blob push "$a@$d" "$REG/one"
     run oras blob fetch --descriptor "$b@$d"
@@ -645,19 +658,48 @@ RECIPES
     run stage
     assert_success
     jq -e 'map(.image)|sort==["base","opencode1","opencode2"]' "$OUT/records-amd64.json"
-    [[ -s $REG/manifest.writes && -s $REG/blob.writes ]]
-    run grep -Ev '^ghcr.io/cwimmer/devcontainer@sha256:[0-9a-f]{64}$' "$REG/manifest.writes" "$REG/blob.writes" -h
-    assert_failure 1
-    jq -r '.manifests[].digest|"ghcr.io/cwimmer/devcontainer@"+.' "$OUT"/*/oci/index.json > "$REG/expected"
-    diff -u <(sort "$REG/expected") <(sort "$REG/manifest.writes")
-    run grep -Fxc "ghcr.io/cwimmer/devcontainer@$(jq -r '.layers[0].digest' "$OUT/base/record.json")" "$REG/blob.reads"
-    assert_success
-    assert_output 1
+    local edition package oci digest
+    while read -r edition package; do
+        oci="$OUT/$edition/oci"
+        jq -r --arg repo "ghcr.io/cwimmer/$package" \
+            '.manifests[].digest|$repo+"@"+.' "$oci/index.json" >> "$REG/expected.manifests"
+        while read -r digest; do
+            jq -r --arg repo "ghcr.io/cwimmer/$package" \
+                '(.config,.layers[]).digest|$repo+"@"+.' "$oci/blobs/sha256/${digest#*:}" \
+                >> "$REG/expected.blobs"
+        done < <(jq -r '.manifests[].digest' "$oci/index.json")
+    done <<'DESTINATIONS'
+base devcontainer
+opencode1 devcontainer-opencode1
+opencode1 devcontainer
+opencode2 devcontainer-opencode2
+opencode2 devcontainer
+DESTINATIONS
+    diff -u <(sort "$REG/expected.manifests") <(sort "$REG/manifest.writes")
+    diff -u <(sort "$REG/expected.manifests") <(sort "$REG/manifest.reads")
+    diff -u <(sort -u "$REG/expected.blobs") <(sort "$REG/blob.writes")
+    diff -u <(sort -u "$REG/expected.blobs") <(sort "$REG/blob.reads")
     grep -q registry_stage "$GITHUB_STEP_SUMMARY"
     grep -q registry_readback "$GITHUB_STEP_SUMMARY"
 }
 
-@test "untrusted events never write; changed registry content never yields records" {
+@test "staging repairs a shared layer missing in only one child package" {
+    registry_fixture
+    family_fixture amd64
+    stage
+    d=$(jq -r '.layers[0].digest' "$OUT/base/record.json")
+    rm "$REG/repos/devcontainer-opencode1/$d"
+    : > "$REG/blob.writes"
+    : > "$REG/blob.reads"
+    stage
+    assert_equal "$(cat "$REG/blob.writes")" "ghcr.io/cwimmer/devcontainer-opencode1@$d"
+    for p in devcontainer devcontainer-opencode1 devcontainer-opencode2; do
+        assert_equal "$(grep -Fxc "ghcr.io/cwimmer/$p@$d" "$REG/blob.reads")" 1
+    done
+    jq -e 'map(.image)|sort==["base","opencode1","opencode2"]' "$OUT/records-amd64.json"
+}
+
+@test "untrusted events never write" {
     registry_fixture
     family_fixture amd64
     for GITHUB_EVENT_NAME in pull_request pull_request_target; do
@@ -669,12 +711,103 @@ RECIPES
     run stage
     assert_failure
     [[ ! -s $REG/manifest.writes && ! -s $REG/blob.writes ]]
-    export GITHUB_REF=refs/heads/main
-    for path in .manifest.digest .config.digest '.layers[0].digest' '.attestations[0].digest'; do
-        CORRUPT="ghcr.io/cwimmer/devcontainer@$(jq -r "$path" "$OUT/base/record.json")" run stage
+}
+
+@test "corrupted objects in a primary child graph prevent staging records" {
+    local object digest ref
+    for object in manifest config layer attestation statement; do
+        registry_fixture
+        family_fixture amd64
+        digest=$(graph_object "$OUT/opencode2" "$object")
+        ref="ghcr.io/cwimmer/devcontainer-opencode2@$digest"
+        CORRUPT="$ref" run stage
         assert_failure
+        assert_output --partial '"phase":"registry_readback"'
+        assert_output --partial '"repository":"ghcr.io/cwimmer/devcontainer-opencode2"'
         [[ ! -e $OUT/records-amd64.json ]]
     done
+}
+
+@test "mismatched staging record IDs or architecture stop all uploads" {
+    local fault
+    for fault in swapped wrong-arch; do
+        registry_fixture
+        family_fixture amd64
+        if [[ $fault == swapped ]]; then
+            edit_stage_record opencode1 '.image="opencode2"'
+            edit_stage_record opencode2 '.image="opencode1"'
+        else
+            edit_stage_record opencode2 '.arch="arm64"'
+        fi
+        run stage
+        assert_failure
+        [[ ! -s $REG/manifest.writes && ! -s $REG/blob.writes && ! -e $OUT/records-amd64.json ]]
+    done
+}
+
+@test "a denied child lookup is never an upload opportunity" {
+    registry_fixture
+    family_fixture amd64
+    d=$(jq -r '.layers[0].digest' "$OUT/base/record.json")
+    target=ghcr.io/cwimmer/devcontainer-opencode2@$d
+    DENY="$target" run stage
+    assert_failure
+    assert_output --partial '403 denied: not found'
+    grep -Fx "$target" "$REG/descriptor.lookups"
+    run grep -Fx "$target" "$REG/blob.writes"
+    assert_failure 1
+    [[ ! -e $OUT/records-amd64.json && ! -e $REG/repos/devcontainer-opencode2/$d ]]
+}
+
+@test "a blob lookup accepts the ORAS 1.3.0 absence response or a matching descriptor" {
+    registry_fixture
+    family_fixture amd64
+    local digest target reply status
+    digest=$(graph_object "$OUT/opencode2" layer)
+    target="ghcr.io/cwimmer/devcontainer-opencode2@$digest"
+    override_blob_lookup "$target"
+    LOOKUP_STATUS=1 LOOKUP_REPLY="Error response from registry: $target: not found" run stage
+    assert_success
+    [[ -f $REG/repos/devcontainer-opencode2/$digest ]]
+    : > "$REG/blob.writes"
+
+    while IFS='|' read -r status reply; do
+        LOOKUP_STATUS="$status" LOOKUP_REPLY="$reply" run stage
+        assert_failure
+        [[ ! -s $REG/blob.writes && ! -e $OUT/records-amd64.json ]]
+    done <<CASES
+1|Error response from registry: $target: denied: not found
+1|Error response from registry: HEAD "https://ghcr.io/v2/cwimmer/devcontainer-opencode2/blobs/$digest": response status code 403: Forbidden
+1|Error: dial tcp 192.0.2.1:404: connect: network is unreachable
+1|Error response from registry: ghcr.io/cwimmer/devcontainer@$digest: not found
+0|{"digest":"$digest","size":0}
+0|{"digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000","size":11}
+0|not a descriptor
+CASES
+}
+
+@test "standalone verification checks both child packages and the attested edition" {
+    registry_fixture
+    family_fixture amd64
+    stage
+    local file="$OUT/opencode2/record.json" ledger="$REG/ledger"
+    local legacy=ghcr.io/cwimmer/devcontainer primary=ghcr.io/cwimmer/devcontainer-opencode2
+    local manifest
+    manifest=$(graph_object "$OUT/opencode2" manifest)
+    run bash "$CI_SCRIPTS/registry.sh" verify "$file" "$ledger"
+    assert_success
+    CORRUPT="$legacy@$manifest" run bash "$CI_SCRIPTS/registry.sh" verify "$file" "$ledger"
+    assert_failure
+    CORRUPT="$primary@$manifest" run bash "$CI_SCRIPTS/registry.sh" verify "$file" "$ledger"
+    assert_failure
+    cp "$REG/repos/devcontainer-opencode1"/sha256:* "$REG/repos/devcontainer-opencode2/"
+    jq '.image="opencode2"' "$OUT/opencode1/record.json" > "$file"
+    run bash "$CI_SCRIPTS/registry.sh" verify "$file" "$ledger"
+    assert_failure
+    assert_output --partial 'edition mismatch'
+    edit_stage_record opencode2 '.image="latest"'
+    run bash "$CI_SCRIPTS/registry.sh" verify "$file" "$ledger"
+    assert_failure
 }
 
 @test "six records or zero tags; corrupted content prevents all promotion" {

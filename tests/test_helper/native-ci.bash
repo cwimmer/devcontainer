@@ -57,6 +57,43 @@ family_fixture() {
 
 stage() { bash "$CI_SCRIPTS/registry.sh" stage "$ARCH" "$OUT"; }
 
+graph_object() {
+    local dir=$1 attestation
+    case $2 in
+        manifest) jq -er '.manifest.digest' "$dir/record.json" ;;
+        config) jq -er '.config.digest' "$dir/record.json" ;;
+        layer) jq -er '.layers[0].digest' "$dir/record.json" ;;
+        attestation) jq -er '.attestations[0].digest' "$dir/record.json" ;;
+        statement)
+            attestation=$(graph_object "$dir" attestation) || return
+            jq -er '.layers[0].digest' "$dir/oci/blobs/sha256/${attestation#*:}"
+            ;;
+    esac
+}
+
+edit_stage_record() {
+    local file="$OUT/$1/record.json"
+    jq "$2" "$file" > "$file.new" && mv "$file.new" "$file"
+}
+
+override_blob_lookup() {
+    export LOOKUP_TARGET=$1
+    mv "$REG/bin/oras" "$REG/bin/oras-double"
+    cat > "$REG/bin/oras" <<'SH'
+#!/usr/bin/env bash
+if [[ $* == "blob fetch --descriptor $LOOKUP_TARGET" ]]; then
+    if (( LOOKUP_STATUS )); then
+        printf '%s\n' "$LOOKUP_REPLY" >&2
+    else
+        printf '%s\n' "$LOOKUP_REPLY"
+    fi
+    exit "$LOOKUP_STATUS"
+fi
+exec "$0-double" "$@"
+SH
+    chmod +x "$REG/bin/oras"
+}
+
 copy_release_inputs() {
     local from=$1 to=$2 arch
     cp -R "$from/repos" "$to/" || return
