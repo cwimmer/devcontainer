@@ -1,7 +1,7 @@
 ---
 title: Architecture
 type: architecture
-updated: 2026-12-29
+updated: 2026-12-30
 confidence: high
 ---
 
@@ -19,11 +19,12 @@ including svu, Updatecli and mikefarah/yq v4. Runner.Server uses a self-containe
 architecture-specific upstream release; the recipe adds `Runner.Server`
 and `Runner.Client` symlinks to `/usr/local/bin` and does not start the server.
 
-`Dockerfile.OpenCode` and `Dockerfile.OpenCode2` both use the published
-`ghcr.io/cwimmer/devcontainer:latest` image as their base. The v1 recipe adds
+`Dockerfile.OpenCode` and `Dockerfile.OpenCode2` both declare
+`ghcr.io/cwimmer/devcontainer:latest` as their parent. The v1 recipe adds
 Node.js and OpenCode v1; the v2 recipe installs standalone OpenCode v2 and does
-not add Node.js. The Make targets build/check the base first as a prerequisite,
-but that local base image is not passed to the derived-image build.
+not add Node.js. Make builds and checks the checkout Base first and uses the
+[primary references](configuration.md#image-and-tool-versions) as local tags.
+Its Buildx builder still resolves the children’s parent from the registry.
 The configured dev container pulls the published base during rebuild; delivery
 of base changes therefore requires publication before a rebuild can use them.
 Runtime tests verify the installed asdf BATS core, the selected runner and
@@ -116,12 +117,20 @@ establish push outcomes. The [RM-024 interface](../../CONTRIBUTING.md#rm-024-req
 accepts those records and returns a proposal, pending result, replay or
 refusal. No release job reads the result.
 
-Both native runners select BATS from the checkout's
-`BATS_VERSION` for base verification. Each runner then supplies the verified
-base manifest as the local build context for both parallel variants. Each image
-must pass its runtime check. The aggregate `build` check requires the source
-job and selected matrix to succeed. Only trusted main runs stage digests, then one
-serialized release job checks provenance and promotes all three indexes.
+Each native runner selects BATS from the checkout's `BATS_VERSION` and tests
+Base first. CI supplies the verified platform manifest as an OCI-layout
+override for the exact `FROM` key in both parallel child builds. It checks
+the provenance parent digest and the ordered Base layer and diff-ID prefixes.
+Each image must pass its runtime check.
+
+The edition mapping fixes the recipe and primary/legacy destinations for
+`base`, `opencode1` and `opencode2`. Trusted main jobs stage and read back
+Base in one package and each child in two packages. The aggregate `build`
+check requires source and the selected matrix. The serialized release
+revalidates all ten destination graphs from the six records, prepares three
+indexes and verifies all five references. Each legacy child index uses the
+same bytes as its primary. See [operations](operations.md#ci-and-publication)
+for the promotion and recovery rules.
 The separate REUSE compliance workflow has no job dependency in the image
 build or release gates.
 
@@ -141,10 +150,14 @@ build or release gates.
 - `.github/workflows/image-build.yaml` — CI build, test, verify, and conditional push stages
 - `.github/workflows/reuse.yaml` — independent REUSE check
 - `.github/actions/native-image/action.yml` — native setup, validation and staging
+- `scripts/ci/editions.sh` — recipe, edition identity and destination mapping
 - `scripts/ci/native.sh` — per-architecture builds and parallel checks
 - `scripts/ci/identity.sh` — local image identity and base ancestry
 - `scripts/ci/oci.sh` — descriptor and layer verification
 - `scripts/ci/oci.jq` — platform and provenance selection
+- `scripts/ci/registry.sh` — per-package staging and graph verification
+- `scripts/ci/release.jq` — run record validation and index assembly
+- `scripts/ci/release.sh` — five-reference preflight, promotion and readback
 - `tests/test-opencode-support.bats` — ordered image-build and v2 verifier checks
 - `tests/test-updatecli-support.bats` — upgrade routing and native manifest behavior
 - `tests/test-full-validation-support.bats` — offline source gate and shared Make image graph
@@ -176,5 +189,5 @@ build or release gates.
 - Solid: Image ancestry, configured mount, updater mapping and independent
   job dependencies are verified in source. Actual overlap depends on runner availability.
 - Verified locally: `make test_native` checked both pipx pins in the native base image.
-- Uncertain / to verify: Publication of this build has not been verified.
-  Repository configuration alone cannot establish whether a CI run succeeded.
+- Uncertain / to verify: [RM-023 rollout evidence](roadmap.md#rm-023) is
+  still outstanding; the mapping and checks are verified from checkout source.

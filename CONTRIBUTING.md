@@ -286,7 +286,7 @@ Setup failure fails `source`. After checkout, non-cancelled pushes still
 run mandatory validation; failure produces a refusal without tag discovery.
 Only the advisory preview tolerates failure and warns. PRs and manual
 dispatches skip previews. The [manual override](#push-preflight-and-recovery)
-can publish legacy images but cannot supply a versioned push.
+can publish current image references but cannot supply a versioned push.
 
 ## Source testing
 
@@ -417,15 +417,13 @@ bash tests/run-bats.sh tests/test-bats-support.bats
 
 ## Image builds and full validation
 
-On GitHub, the AMD64 and ARM64 runners each test their own base and then
-build both OpenCode variants in parallel from its verified OCI manifest.
-PRs and non-main dispatches stay read-only. On main, successful runners can
-stage untagged content in GHCR while pre-commit runs. The release job checks
-both sets of digests after all required source and image
-checks pass. Re-run just a failed release to reuse its tested artifacts;
-check the job summary for any tags already updated. A newer main commit
-supersedes older releases. Manual dispatch defaults to a fresh build;
-clear `fresh` to reuse the architecture-specific caches.
+On GitHub, each native runner validates and runtime-tests its checkout Base
+before it builds both OpenCode editions in parallel. For each child, CI
+overrides the exact `FROM` key `ghcr.io/cwimmer/devcontainer:latest` with
+`oci-layout://<base-layout>@<verified-platform-manifest-digest>`. It verifies
+each child's runtime and binds the child's provenance, layers and diff IDs
+to that Base. Manual dispatch defaults to a fresh build; clear `fresh` to
+reuse architecture-specific caches.
 
 The verification targets cover the base image, OpenCode v1, and OpenCode v2.
 The `test*` targets build both `linux/amd64` and `linux/arm64`; the
@@ -443,15 +441,18 @@ make test_native_opencode    # v1: host-native build and runtime checks
 make test_native_opencode2   # v2: host-native build and runtime checks
 ```
 
-The v1 and v2 targets depend on the base target, which independently builds and
-checks the base image from this checkout. That local base image is not passed to
-the derived-image build: derived builds resolve their base from the published
-`ghcr.io/cwimmer/devcontainer:latest` image. The v2 runtime check compares the
-reported version with the pin in `Dockerfile.OpenCode2`.
+The v1 and v2 targets share the checkout Base build and checks as a prerequisite.
+The Make targets resolve their parent from the published
+`ghcr.io/cwimmer/devcontainer:latest` through the Buildx builder. Make uses
+the three primary references as local build tags; it does not pull either
+child. The v2 build uses `--pull` for its parent, and its runtime verifier
+checks the pinned version on the inspected local image ID.
 
-On a capable remote host, `make test_all` runs every configured lint hook and
-the source suite, builds base/v1/v2 for `linux/amd64` and `linux/arm64`, and
-checks host-native images. It does not runtime-test the other architecture.
+On a capable isolated Docker host, run `make test_all` and `make -j3 test_all`.
+Each runs all configured file checks, including the source suite, builds all
+three editions for `linux/amd64` and `linux/arm64`, and runtime-tests the
+host-native images. Record the host architecture; the other platform is only
+built locally.
 
 On the remote machine, `/update-devcontainer` delegates to:
 
@@ -466,6 +467,72 @@ Allow at least 60 minutes. Failed, unavailable, skipped, or timed-out required
 checks are not success. Full validation does not push or publish;
 image-build/native-runtime results are separate evidence from GitHub Actions
 or registry publication.
+
+## Image repository rollout checklist
+
+The [five migration references](README.md#image-variants) use independent
+primary `latest` tags and retain both legacy OpenCode tags. Only a trusted
+`cwimmer/devcontainer` push or dispatch on `main` can write to GHCR. PRs and
+non-main dispatches stay read-only. Each trusted architecture job stages by
+digest after all three images pass native verification, even while source
+checks are running. The job uploads and reads back the full runnable and
+attestation graphs in each destination package: once for Base and twice for
+each child. Successful staging yields one artifact with three verified
+records per architecture and does not change consumer tags.
+
+Release waits for successful source, trusted native and aggregate checks and
+enters the `native-image-release` queue. It validates the six records and all
+destination graphs, prepares three indexes, and inspects all five references
+before writing. For first publication, the two new primary tags may be absent
+if the registry confirms absence; the Base and legacy tags must already
+resolve to indexes with both Linux platforms. Current main and existing tag
+metadata guard against stale runs. Release writes changed tags in this order:
+v1 primary, v2 primary, Base, v1 legacy, v2 legacy. Child indexes use the same
+bytes in their primary and legacy repositories.
+
+- [ ] Pass the [focused and source checks](#source-testing) and both full
+  local validations above; record counts, skips and host limitations in
+  [Testing](docs/wiki/testing.md#rm-023-local-verification--2026-12-30).
+- [ ] Before publication, the owner checks the `cwimmer` package inventory:
+  confirm ownership or availability of both new names, access to the existing
+  Base package, Actions package creation policy and `packages: write` grants
+  for the workflow token. Resolve collisions and missing grants before
+  rollout. Leave unrelated packages under their current ownership.
+- [ ] With a clean Docker configuration, pull `ghcr.io/cwimmer/devcontainer:latest`,
+  `ghcr.io/cwimmer/devcontainer:opencode`, and `ghcr.io/cwimmer/devcontainer:opencode2`
+  anonymously. Stop if any existing reference fails.
+- [ ] Obtain explicit rollout authorization before pushing to `main` or
+  dispatching publication. Record the integrated SHA, hosted U24 run URL,
+  required job outcomes and three primary index digests.
+- [ ] Independently read back all five indexes and their full graphs on
+  both platforms, including configs, layers, diff IDs, provenance subjects
+  and Base materials. Compare with the verified run and confirm each
+  legacy index matches its corresponding primary. Record the registry
+  results separately from the Actions outcomes.
+- [ ] Once the new packages exist, verify their actual GHCR repository
+  linkage and Actions grants. Check each edition's source label
+  `org.opencontainers.image.source=https://github.com/cwimmer/devcontainer`
+  in the published configs. A label alone does not establish linkage. New
+  packages may start private. The owner must confirm intended visibility
+  and explicitly authorize any change.
+- [ ] Test consumer access separately from publisher access. Pull all five
+  references anonymously with clean Docker configurations on both
+  architectures. Run Base runtime tests and the child version and Node.js
+  checks on the pulled identities: Node.js present with v1 and absent with v2.
+  Start a fresh disposable devcontainer from a new primary and verify its
+  tools. Record consumer and publisher evidence separately; keep legacy
+  examples available and announce the new names only after consumer checks
+  pass.
+
+GHCR updates across tags are not atomic. After a failure, read the release
+summary for the failing phase and repository, expected and observed digests,
+and each reference's state: unchanged, changed and verified, pending or
+uncertain. For a release-only failure, select **Re-run failed jobs** on the
+same run while the verified artifacts are available. Release repeats its
+preflight and readback and writes only outstanding differences. If staged
+objects are temporarily unavailable, restore access before retrying; if the
+artifacts or verified inputs are gone, require a new authorized verified
+build. A partial native stage cannot qualify for release.
 
 ## Tool-version maintenance
 

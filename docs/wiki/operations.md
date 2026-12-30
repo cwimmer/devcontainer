@@ -1,7 +1,7 @@
 ---
 title: Operations
 type: operations
-updated: 2026-12-29
+updated: 2026-12-30
 confidence: high
 ---
 
@@ -14,7 +14,8 @@ owns the Make commands for multi-platform, host-native, and complete validation.
 Multi-platform targets build both supported platforms but runtime-check only the
 locally loaded host-native image. Derived-image targets independently build/check
 the base as a prerequisite but resolve their base from the published `latest`
-image. Full validation clears inherited pre-commit skips and never publishes.
+image. Make tags the loaded images with the three primary references.
+Full validation clears inherited pre-commit skips and never publishes.
 The focused OpenCode source suite checks the six targets and the standalone
 v2 verifier with a Bash recorder, including the last attempted Docker call
 after an injected failure. The full-validation suite reuses the recorder to
@@ -92,20 +93,29 @@ the `svu` 3.4.4 checksum and version checks) and file tests remain required.
 A proposal assumes successful checks and builds; it cannot activate U24
 versioning or change a release decision. Dispatches and PRs omit previews.
 
-PRs and dispatches skip message checks. PRs and non-main dispatches stay
-read-only. Dispatch on current `main` deliberately overrides message checks,
-even for a rejected SHA, while retaining all other publication gates.
-Manual runs bypass cache imports
-by default; set `fresh=false` for a warm run. On main, each architecture
-can stage verified content without updating tags while pre-commit runs.
-A failed, skipped or cancelled `source` job fails the aggregate `build`
-check and blocks promotion. After all required jobs succeed, the
-queued release job verifies the digests and checks the current main head.
-The three tag updates are not atomic. On failure, inspect the job summary
-and retry the release with the same records while its commit is current.
-A configured push destination is
-not proof of a completed publication; inspect the workflow run and registry
-manifest for that evidence.
+PRs and dispatches skip message checks. Only trusted `cwimmer/devcontainer`
+main pushes and main dispatches can write. A dispatch on current `main`
+overrides message checks even for a rejected SHA, while retaining the other
+publication gates. Manual runs bypass cache imports by default; set
+`fresh=false` for a warm run. Each trusted native runner stages verified
+graphs by digest separately in each destination before emitting its artifact.
+Staging can happen while file checks run. A failed, skipped or cancelled
+`source` job prevents aggregate success and blocks tag promotion.
+
+The `native-image-release` queue serializes promotion. The release checks
+the six records and input graphs and inspects all five references before any
+write. A newer main SHA or a newer run for this SHA on any reference
+supersedes the release. The five tag updates are not atomic. Use the summary
+to identify changed, unchanged, pending and uncertain references, and use
+**Re-run failed jobs** for a release-only failure with retained artifacts.
+Require a new authorized verified build if the artifacts or verified inputs
+are gone.
+
+Before first publication, check the package inventory and legacy anonymous
+pulls. A new package may start private; confirm linkage, grants and consumer
+pulls separately. The [rollout checklist](../../CONTRIBUTING.md#image-repository-rollout-checklist)
+gives the gates for announcing the new references and
+[Testing](testing.md#rm-023-local-verification--2026-12-30) records local evidence.
 
 The [REUSE workflow](../../.github/workflows/reuse.yaml) runs `fsfe/reuse-action@v6`
 on pushes and pull requests without a branch filter. Check its result separately:
@@ -142,6 +152,8 @@ can miss the repository-wide annotations in `REUSE.toml`.
 - `.github/workflows/image-build.yaml` — CI triggers and conditional publication
 - `.github/workflows/reuse.yaml` — compliance action and triggers
 - `scripts/ci/select-cache.sh` — trust and freshness decisions
+- `.github/actions/native-image/action.yml` — native staging and artifact upload
+- `scripts/ci/editions.sh` — fixed destination and promotion order
 - `scripts/ci/registry.sh` — digest staging and readback
 - `scripts/ci/release.sh` — serialized promotion, retry and verification
 - `scripts/ci/release.jq` — run binding and index assembly
@@ -155,4 +167,5 @@ can miss the repository-wide annotations in `REUSE.toml`.
 - Solid: Local commands, workflow triggers, pre-commit and release conditions,
   and automatic development setup are verified in source.
 - Verified locally: REUSE 6.3.0 passed `reuse lint` in the base image on 2026-12-25.
-- Uncertain / to verify: This page does not assert any current remote CI result or registry manifest.
+- Uncertain / to verify: [RM-023 hosted and consumer evidence](roadmap.md#rm-023)
+  is outstanding.

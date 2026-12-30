@@ -9,8 +9,8 @@ code; each page's **Source map** links back to it.
 - [repo-map](repo-map.md) — directory, guide, and module map
 - [architecture](architecture.md) — image variants, version flow, and data flow
 - [configuration](configuration.md) — image pins, devcontainer settings, and OpenCode setup
-- [testing](testing.md) — file checks, commit and push validation, and remote image tests
-- [operations](operations.md) — build, upgrade, startup, push recovery and publication
+- [testing](testing.md) — source, local image, hosted run and registry evidence
+- [operations](operations.md) — build, upgrade, startup, push recovery and image migration
 - [open-questions](open-questions.md) — verification boundaries, source drift, and unresolved status
 - [roadmap](roadmap.md) — planned changes and owner decisions
 
@@ -27,4 +27,4 @@ and evidence for each phase.
 5. [RM-025 — Emergency maintenance releases](briefs/rm-025-emergency-maintenance.md)
 6. [RM-026 — Ubuntu 26.04 migration](briefs/rm-026-ubuntu-26-04.md)
 
-_Updated: 2026-12-29_
+_Updated: 2026-12-30_

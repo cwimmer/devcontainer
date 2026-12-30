@@ -1,7 +1,7 @@
 ---
 title: Roadmap
 type: operations
-updated: 2026-12-29
+updated: 2026-12-30
 confidence: high
 ---
 
@@ -1072,7 +1072,7 @@ publication in CI. Old history stays intact.
 
 **Kind:** feature
 
-**Status:** in-progress
+**Status:** delivered
 
 **Intent:** Calculate one proposed version for the three images from every
 successful push to `main`. Use the highest declared impact in the push and Git
@@ -1085,16 +1085,24 @@ The [design](../superpowers/specs/2026-12-29-rm-022-version-calculation-design.m
 and [plan](../superpowers/plans/2026-12-29-rm-022-version-calculation.md)
 guide the local implementation inspected on 2026-12-29.
 
-**Local integration:** `main` fast-forwarded to `98659b26d571e4fd4b2f1bc56d292a10cf7c6867`
-on 2026-12-29. The change
-adds the [calculator](../../scripts/ci/version-preview.sh), [release history](../../scripts/ci/release-history.sh)
-and [advisory adapter](../../scripts/ci/preview-push.sh) in the
-[workflow](../../.github/workflows/image-build.yaml). See the
-[local evidence](testing.md#rm-022-local-verification--2026-12-29).
-All 223 source tests passed on local `main` without skips.
-TODO: Verify a matching hosted push with a
-conditional preview, mandatory checks, native builds, aggregate and
-unchanged release behavior. Record registry evidence separately.
+**Delivery:** GitHub's advertised default branch `main` at
+`b9035c1696406fe87cc30bf4147c0ded15e1bcd3` contains the
+[calculator](../../scripts/ci/version-preview.sh), [release history](../../scripts/ci/release-history.sh),
+[advisory adapter](../../scripts/ci/preview-push.sh) and its
+[workflow integration](../../.github/workflows/image-build.yaml).
+
+- **Local, 2026-12-29:** [223 source tests](testing.md#rm-022-local-verification--2026-12-29)
+  passed without skips at integrated ancestor `98659b26d571e4fd4b2f1bc56d292a10cf7c6867`.
+- **Hosted, 2026-12-30:** The GitHub API confirmed mandatory checks, preview,
+  both trusted native jobs, aggregate and release for
+  [main push 52720218539](https://github.com/cwimmer/devcontainer/actions/runs/52720218539).
+- **Owner summary:** The owner supplied the rendered `preview`: prior none,
+  winner `minor` at `3010fcbaaaf54eab450616e6a7ed47ea3cb8d50d`, proposal
+  `v1.0.0`, no refusal or pending endpoint. Git confirmed the winner and
+  ancestry; the public tag list was empty.
+- **Registry:** [Independent anonymous GHCR reads](testing.md#rm-022-hosted-verification--2026-12-30)
+  confirmed both platforms and that run and SHA on all three existing indexes.
+  These predecessor results apply to RM-022.
 
 **Sequence:** After [RM-021](#rm-021). Run in preview mode on Ubuntu 24.04. Keep
 current publication unchanged.
@@ -1109,22 +1117,40 @@ Create no release tags in this phase.
 
 **Kind:** feature
 
-**Status:** planned
+**Status:** in-progress
 
-**Intent:** TODO: Publish Base, OpenCode v1 and OpenCode v2 as three GHCR
+**Intent:** Publish Base, OpenCode v1 and OpenCode v2 as three GHCR
 packages from this Git repository. Keep their shared base and support both Linux
 architectures.
 
 **Basis:** Owner request on 2026-12-28 to plan six separate projects in the
 [versioned release program](#versioned-devcontainer-releases). See the
-[Phase 3 brief](briefs/rm-023-image-repositories.md).
+[Phase 3 brief](briefs/rm-023-image-repositories.md). The owner approved
+implementation on 2026-12-30 using the
+[design](../superpowers/specs/2026-12-30-rm-023-image-repositories-design.md)
+and [plan](../superpowers/plans/2026-12-30-rm-023-image-repositories.md).
+
+**Progress:** The feature checkout at `fd5f434` implements
+[local image routing](../../Makefile), [edition mapping](../../scripts/ci/editions.sh),
+[per-package staging](../../scripts/ci/registry.sh), and
+[five-reference promotion and retry](../../scripts/ci/release.sh).
+See the [dated local results](testing.md#rm-023-local-verification--2026-12-30).
 
 **Sequence:** After [RM-022](#rm-022). Retain the existing U24 pull references
 during migration. Leave versioned publication to [RM-024](#rm-024).
 
-**Finish:** Read all three U24 packages back from GHCR. Verify AMD64 and ARM64,
-the expected parent for each child, normal consumer access and equivalent legacy
-references.
+**Remaining evidence:**
+
+- TODO: Complete owner inventory and grants checks and fresh anonymous
+  pulls of the three existing references before seeking separate rollout
+  authorization. Follow the
+  [rollout checklist](../../CONTRIBUTING.md#image-repository-rollout-checklist).
+- TODO: After authorization, record integrated main SHA, hosted U24 job
+  results and three primary index digests; independently read all five
+  references and their platform graphs from GHCR.
+- TODO: Verify package visibility, linkage and grants, and independently
+  verify consumer pulls/runtime on both architectures and a fresh
+  disposable devcontainer from a new primary before marking delivered.
 
 ### RM-024
 
@@ -1235,7 +1261,13 @@ exactly.
 - `scripts/ci/release-history.sh` — verified tag history
 - `scripts/ci/preview-push.sh` — conditional hosted reporting
 - `tests/test-version-preview-support.bats` — twelfth source suite
+- [Run 52720218539](https://github.com/cwimmer/devcontainer/actions/runs/52720218539) — trusted RM-022 run at `b9035c1`
 - `docs/wiki/briefs/rm-023-image-repositories.md` — RM-023 scope and verification
+- `docs/superpowers/specs/2026-12-30-rm-023-image-repositories-design.md` — RM-022 prerequisite and RM-023 design
+- `docs/superpowers/plans/2026-12-30-rm-023-image-repositories.md` — approved implementation and rollout gates
+- `scripts/ci/editions.sh` — edition and destination routing
+- `scripts/ci/registry.sh` — per-package staging and verification
+- `scripts/ci/release.sh` — five-reference promotion and recovery
 - `docs/wiki/briefs/rm-024-continuous-releases.md` — RM-024 scope and verification
 - `docs/wiki/briefs/rm-025-emergency-maintenance.md` — RM-025 scope and verification
 - `docs/wiki/briefs/rm-026-ubuntu-26-04.md` — RM-026 scope and verification
@@ -1336,10 +1368,10 @@ exactly.
   and untrusted event handling were exercised in local fixtures.
 
 - Solid: the owner selected the six release projects on 2026-12-28.
-  RM-021 blocked a hosted push. RM-022 passed local integration checks;
-  RM-023 through RM-026 remain planned.
-- Uncertain / to verify: hosted preview, release recovery details
-  and consumer migration evidence remain work for the relevant phases.
+  RM-021 blocked a hosted push. RM-022 delivered advisory previews.
+  RM-023 is in progress; RM-024 through RM-026 remain planned.
+- Uncertain / to verify: RM-023 hosted, registry and consumer evidence
+  remaining for delivery is listed in [RM-023](#rm-023).
 
 - The owner supplied the acceptance timings and single-gate decision on
   2026-12-27. The agent’s separate runs did not reproduce that median.

@@ -1,7 +1,7 @@
 ---
 title: Repo Map
 type: repo-map
-updated: 2026-12-29
+updated: 2026-12-30
 confidence: high
 ---
 
@@ -22,6 +22,7 @@ confidence: high
 | `.opencode/` | OpenCode command configuration |
 | `scripts/` | Remote update-and-test driver, v2 verification, image prerequisites, BATS and workflow parser setup |
 | `scripts/ci/` | Native image builds, OCI identity checks, registry staging, and release promotion |
+| [Edition mapping](../../scripts/ci/editions.sh) | Edition IDs, recipes, primary and legacy destinations, and promotion order |
 | `updatecli.d/` | Native tool-version discovery and pin-update manifests |
 | `tests/` | BATS source and runtime tests and their Bash and Go helpers |
 | `tests/runtime/` | Base image checks and the [OpenSSH algorithm tests](../../tests/runtime/test-ssh-pqc.bats) skipped pending [RM-027](roadmap.md#rm-027) |
@@ -60,8 +61,10 @@ The image and version-management relationships are summarized in
 - `.github/actions/native-image/action.yml` — per-architecture validation and trusted staging
 - `scripts/ci/native.sh` — verifies the base before building both variants in parallel
 - `scripts/ci/identity.sh` — local image identity and base ancestry checks
-- `scripts/ci/registry.sh` — digest-only staging and registry readback
-- `scripts/ci/release.sh` — release preflight, tag promotion, and verification
+- `scripts/ci/editions.sh` — fixed edition mapping shared by native staging and release
+- `scripts/ci/registry.sh` — per-package digest staging and graph readback
+- `scripts/ci/release.sh` — five-reference preflight, promotion, verification, and partial summary
+- `scripts/ci/release.jq` — six-record contract and deterministic index assembly
 - `.opencode/commands/update-devcontainer.md` — OpenCode version-update workflow instructions
 - `updatecli.d/` — native tool-version discovery and pin updates through Make, including `yq.yaml` for stable v4
 - `scripts/verify-opencode2.sh` — local v2 image verification

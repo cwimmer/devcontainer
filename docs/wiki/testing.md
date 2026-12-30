@@ -1,7 +1,7 @@
 ---
 title: Testing
 type: testing
-updated: 2026-12-29
+updated: 2026-12-30
 confidence: high
 ---
 
@@ -191,10 +191,10 @@ CI requires file checks, push message validation on pushes, and both
 architectures before tagging. The
 native CI suite checks the workflow gates, immutable image graph, cache
 choices, readback and partial retry offline. It parses the workflow and
-composite once and validates mutations in private JSON files. Release
-fixtures copy the same staged bytes into separate registries. Both queue
-orders exercise interrupted writes, stale attempts and recovery. Hosted runner timings, queue
-behavior and GHCR publication still require independent hosted evidence.
+composite once and validates mutations in private JSON files. Registry
+fixtures isolate object and tag visibility per package and test recovery
+using the same records, including a lost write response. Hosted runner
+timings, queue behavior and GHCR publication need separate evidence.
 
 ## Source suite acceptance
 
@@ -315,8 +315,62 @@ contradiction. All 37 preview tests and all four file checks passed.
 After fast-forwarding local `main` to that commit, `make test_source`
 passed 223/223 without skips. The parser fixture failure did not recur.
 
+## RM-022 hosted verification — 2026-12-30
+
+**Hosted run.** The GitHub API confirmed that [main push
+52720218539](https://github.com/cwimmer/devcontainer/actions/runs/52720218539)
+at `b9035c1696406fe87cc30bf4147c0ded15e1bcd3` passed mandatory checks,
+preview, trusted AMD64 and ARM64, aggregate and release.
+
+**Owner-provided summary.** The rendered conditional preview reported
+`preview`, prior none, winner `minor` at
+`3010fcbaaaf54eab450616e6a7ed47ea3cb8d50d`, proposal `v1.0.0`, and no
+refusal or pending endpoint. Git corroborated the winner's declaration and
+ancestry; the public Git tag inventory was empty. The advisory step's
+conclusion alone cannot establish the proposal.
+
+**Independent registry readback.** Anonymous GHCR reads of the existing
+`ghcr.io/cwimmer/devcontainer` indexes found Linux AMD64 and ARM64, revision
+`b9035c1696406fe87cc30bf4147c0ded15e1bcd3`, and run ID `52720218539` on
+all three. The [prerequisite record](../superpowers/specs/2026-12-30-rm-023-image-repositories-design.md#prerequisite-evidence)
+records the SHA-256 of the response bytes:
+
+| Existing tag | Index digest |
+| --- | --- |
+| `latest` | `sha256:fb1bdc7f3464f6d9523dae85f79006ab162e8f4a418d9ee87896251734e1c42b` |
+| `opencode` | `sha256:ca6efbd50781195246ba8e01c79ab0ec0fd5d468afbdd7c87f3d89b30e0a3135` |
+| `opencode2` | `sha256:3fc0303594f7db226a011dc7b4e6e392ace9ed0654b0c52cbe680904ce6d6311` |
+
+## RM-023 local verification — 2026-12-30
+
+RM-023 checkout: `fd5f434` with guide and wiki edits. Tests use
+`ASDF_SVU_VERSION=3.4.4`.
+
+| Source check | Result |
+| --- | --- |
+| Focused OpenCode, full validation, native CI, devcontainer, version preview and source-runner BATS suites | 125 passed, 0 skipped |
+| `make test_source` | 243 passed, 0 skipped |
+
+The Docker host is Linux `aarch64` (native `linux/arm64`) with Buildx
+0.39.1 and Docker Engine 29.10.2-3. The Make builder advertises both
+`linux/amd64` and `linux/arm64`. Both `make test_all` and `make -j3 test_all`
+exited 0: each passed all four file hooks, built Base and both OpenCode
+editions for both platforms, and loaded and checked the ARM64 images. In
+each run, Base BATS passed 11 checks and skipped the two known
+[RM-027](roadmap.md#rm-027) OpenSSH cases. OpenCode v1 reported `1.19.6`;
+the v2 verifier passed at `2.6.7`. The AMD64 builds were not runtime-tested
+on this ARM64 host. Make's child builds used the published Base; the CI
+parent override is covered by source fixtures and still awaits hosted
+verification.
+
+Hosted execution, publisher and independent registry readback, and normal
+consumer pull/runtime checks have their own [rollout gates](roadmap.md#rm-023).
+RM-022's existing-package evidence applies to its predecessor run.
+
 ## Source map
 - [Run 52613582630](https://github.com/cwimmer/devcontainer/actions/runs/52613582630) — RM-021 push job and step outcomes
+- [Run 52720218539](https://github.com/cwimmer/devcontainer/actions/runs/52720218539) — RM-022 hosted job outcomes at `b9035c1`
+- `docs/superpowers/specs/2026-12-30-rm-023-image-repositories-design.md` — predecessor API, owner-summary and anonymous index evidence, and RM-023 acceptance gates
 - Local RM-022 task reports 1–5, 2026-12-29 — failure-first observations
 - `scripts/ci/push-range.sh` — shared validation
 - `scripts/ci/version-preview.sh` — offline command
@@ -374,7 +428,7 @@ passed 223/223 without skips. The parser fixture failure did not recur.
 - `tests/test_helper/native-workflow.jq` — source and publication gates
 - `tests/test_helper/native-ci.bash` — OCI and workflow fixtures
 - `tests/test_helper/native-docker.bash` — offline native command recorder
-- `tests/test_helper/native-oras.bash` — offline registry fixture
+- `tests/test_helper/native-oras.bash` — offline per-package registry fixture
 - `scripts/update-devcontainer.sh` — remote update-and-validation driver
 - `tests/test-remote-update-support.bats` — offline remote sequence and failure propagation
 - `scripts/verify-opencode2.sh` — actual v2 pin/runtime verification
@@ -382,6 +436,8 @@ passed 223/223 without skips. The parser fixture failure did not recur.
 - `scripts/ci/aggregate.sh` — required source and selected matrix results
 - `.github/workflows/reuse.yaml` — separate compliance check
 - `scripts/ci/native.sh` — BATS selection for base image verification
+- `scripts/ci/editions.sh` — edition and destination mapping
+- `scripts/ci/registry.sh` — per-package digest and readback validation
 - `scripts/ci/release.sh` — promotion, skip conditions, and registry readback
 - [Run 50573287703](https://github.com/cwimmer/devcontainer/actions/runs/50573287703) — previous workflow at `08b1231`
 - [Run 50584381463](https://github.com/cwimmer/devcontainer/actions/runs/50584381463) — native CI job and release results at `6666e0e`
@@ -392,8 +448,11 @@ passed 223/223 without skips. The parser fixture failure did not recur.
 
 ## Confidence / gaps
 
-- RM-022: local integration checks leave hosted execution and registry
-  state unverified. See the [remaining checks](roadmap.md#rm-022).
+- RM-022: GitHub job results, the owner-supplied rendered summary, and
+  independent anonymous index reads establish distinct outcomes for the
+  cited push. Registry tags can move.
+- RM-023: Offline fixtures and local Docker attempts do not establish
+  hosted outcomes, live registry contents, or consumer readiness.
 
 - The cached base image reported ten passes and two skips. A passing run with
   the skip in place leaves OpenSSH algorithm support unverified.

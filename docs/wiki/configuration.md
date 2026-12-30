@@ -1,7 +1,7 @@
 ---
 title: Configuration
 type: configuration
-updated: 2026-12-25
+updated: 2026-12-30
 confidence: high
 ---
 
@@ -28,16 +28,20 @@ CI installs the checkout's exact pre-commit version in its test environment.
 Startup rejects a different installed version. After a pin change, rebuild
 with the matching published base before running setup.
 
-Image tags and recipes:
+Ubuntu 24.04 migration targets for Linux AMD64 and ARM64:
 
-| Variant | Recipe | Tag |
-| ------- | ------ | --- |
-| Base | `Dockerfile` | `ghcr.io/cwimmer/devcontainer:latest` |
-| OpenCode v1 | `Dockerfile.OpenCode` | `ghcr.io/cwimmer/devcontainer:opencode` |
-| OpenCode v2 | `Dockerfile.OpenCode2` | `ghcr.io/cwimmer/devcontainer:opencode2` |
+| Edition ID | Recipe | Primary reference | Retained compatibility reference |
+| ---------- | ------ | ----------------- | -------------------------------- |
+| `base` | `Dockerfile` | `ghcr.io/cwimmer/devcontainer:latest` | — |
+| `opencode1` | `Dockerfile.OpenCode` | `ghcr.io/cwimmer/devcontainer-opencode1:latest` | `ghcr.io/cwimmer/devcontainer:opencode` |
+| `opencode2` | `Dockerfile.OpenCode2` | `ghcr.io/cwimmer/devcontainer-opencode2:latest` | `ghcr.io/cwimmer/devcontainer:opencode2` |
 
 The v1 recipe includes Node.js; the v2 recipe is standalone and does not.
-The OpenCode version pins are independent.
+The OpenCode version pins and the three primary `latest` tags are independent.
+Make uses the primary references as local tags. CI defines all five
+destinations in the [edition mapping](../../scripts/ci/editions.sh).
+See the [consumer guide](../../README.md#image-variants) for existing pull
+references and the migration status.
 
 ## Devcontainer and OpenCode
 
@@ -100,6 +104,7 @@ for the checkout workflow.
 - `CONTRIBUTING.md` — checkout setup and test cache guidance
 - `.devcontainer/devcontainer.json` — selected recipe, feature, extensions, and data mount
 - `scripts/ci/native.sh` — native CI runner selection from the Dockerfile
+- `scripts/ci/editions.sh` — checked-in edition and publication mapping
 - `scripts/ci/workflow-parser.sh` — host-only YAML parser setup and offline check
 - `Makefile` — startup, hook installation and local image runner selection
 - `.devcontainer/devcontainer-lock.json` — locked feature version and digest

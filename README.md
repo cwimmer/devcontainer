@@ -15,19 +15,22 @@ Create `.devcontainer/devcontainer.json` in your project:
 }
 ```
 
-Open your project in Dev Containers. To select another variant, change the
-image tag to one listed below.
+Open your project in Dev Containers. For another edition, set `image` to
+its existing pull reference below.
 
 ## Image variants
 
-| Dockerfile | Image recipe | Availability |
-| ---------- | ------------ | ------------ |
-| `Dockerfile` | Base development tools | `ghcr.io/cwimmer/devcontainer:latest` |
-| `Dockerfile.OpenCode` | Base tools, Node.js, and OpenCode v1 | `ghcr.io/cwimmer/devcontainer:opencode` |
-| `Dockerfile.OpenCode2` | Base tools and standalone OpenCode v2, without Node.js | Configured publication destination: `ghcr.io/cwimmer/devcontainer:opencode2` |
+| Dockerfile | Image recipe | Existing pull reference | Primary migration target |
+| ---------- | ------------ | ----------------------- | ------------------------ |
+| `Dockerfile` | Base development tools | `ghcr.io/cwimmer/devcontainer:latest` | `ghcr.io/cwimmer/devcontainer:latest` |
+| `Dockerfile.OpenCode` | Base tools, Node.js, and OpenCode v1 | `ghcr.io/cwimmer/devcontainer:opencode` | `ghcr.io/cwimmer/devcontainer-opencode1:latest` |
+| `Dockerfile.OpenCode2` | Base tools and standalone OpenCode v2, without Node.js | `ghcr.io/cwimmer/devcontainer:opencode2` | `ghcr.io/cwimmer/devcontainer-opencode2:latest` |
 
-The configured `opencode2` publication destination alone is not evidence of
-a completed registry publication.
+All five migration references target Ubuntu 24.04 on Linux AMD64 and ARM64.
+The two new OpenCode names are migration targets; keep using the existing
+references until consumer access to the new packages has been verified.
+Both legacy OpenCode references remain supported during the migration.
+See the [rollout checklist](CONTRIBUTING.md#image-repository-rollout-checklist).
 
 ## Installed tools
 
