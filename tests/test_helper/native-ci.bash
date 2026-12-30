@@ -76,12 +76,14 @@ edit_stage_record() {
     jq "$2" "$file" > "$file.new" && mv "$file.new" "$file"
 }
 
-override_blob_lookup() {
-    export LOOKUP_TARGET=$1
+override_oras_reply() {
+    export OVERRIDE_COMMAND=$*
     mv "$REG/bin/oras" "$REG/bin/oras-double"
     cat > "$REG/bin/oras" <<'SH'
 #!/usr/bin/env bash
-if [[ $* == "blob fetch --descriptor $LOOKUP_TARGET" ]]; then
+if [[ $* == "$OVERRIDE_COMMAND" ]] &&
+    { [[ -z ${OVERRIDE_UNTIL_WRITE:-} ]] || ! grep -Fxq "$OVERRIDE_UNTIL_WRITE" "$REG/tags"; }; then
+    printf '%s' "${LOOKUP_STDOUT:-}"
     if (( LOOKUP_STATUS )); then
         printf '%s\n' "$LOOKUP_REPLY" >&2
     else
@@ -151,6 +153,11 @@ SH
 }
 
 promote() { bash "$CI_SCRIPTS/release.sh" "$REG"; }
+
+edit_registry_index() {
+    local file="$REG/repos/$1"
+    jq "$2" "$file" > "$file.new" && mv "$file.new" "$file"
+}
 
 older_same_sha() {
     local arch

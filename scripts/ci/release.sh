@@ -7,16 +7,16 @@ trusted_run
 records=$1
 platform=multi
 tmp=$(mktemp -d)
+active_ref=
 changed=()
 pending=()
+declare -A expected_digest=() edition_for=()
 
 finish() {
-    local status=$? edition
-    local -a pending_refs=()
+    local status=$?
     if ((status)); then
-        for edition in "${pending[@]}"; do pending_refs+=("$(published_ref "$edition")"); done
-        echo "Release failed. Changed: ${changed[*]:-none}. Pending or uncertain: ${pending_refs[*]:-none}." \
-            >> "$GITHUB_STEP_SUMMARY"
+        echo "Release failed in $phase${active_ref:+ for $active_ref}${failed_digest:+ at $failed_digest}. Changed: ${changed[*]:-none}. Pending or uncertain: ${pending[*]:-none}." \
+            >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
     fi
     cleanup_registry "$status"
 }
@@ -32,74 +32,132 @@ check_head() {
     fi
 }
 
+set_active_ref() {
+    active_ref=$1
+    active_repository=${active_ref%:*}
+    failed_digest=
+}
+
 verify_family() {
-    local arch edition base_record ref
+    local arch edition base_record base_digest ref
     for arch in amd64 arm64; do
-        for edition in "${editions[@]}"; do
-            jq -ec --arg edition "$edition" '.[]|select(.image==$edition)' \
-                "$records/records-$arch.json" > "$tmp/$edition-$arch"
-            ref=$(published_ref "$edition")
+        while IFS=$'\t' read -r edition ref; do
+            set_active_ref "$ref"
+            # verify_record and the OCI walker rely on errexit.
             verify_record "${ref%:*}" "$edition" "$tmp/$edition-$arch" "$tmp/ledger"
-        done
+        done <<< "$refs"
         base_record="$tmp/base-$arch"
+        base_digest=$(jq -er .manifest.digest "$base_record")
         for edition in opencode1 opencode2; do
-            bash "$here/identity.sh" ancestry "$base_record" "$tmp/$edition-$arch" \
-                "$(jq -er .manifest.digest "$base_record")"
+            set_active_ref "${primary_repo[$edition]}:${primary_tag[$edition]}"
+            bash "$here/identity.sh" ancestry "$base_record" "$tmp/$edition-$arch" "$base_digest"
         done
     done
 }
 
-published_ref() {
-    local edition=$1
-    if [[ $edition == base ]]; then
-        echo "${primary_repo[base]}:${primary_tag[base]}"
-    else
-        echo "${legacy_repo[$edition]}:${legacy_tag[$edition]}"
+current_run_number() {
+    jq -ers '
+      def descriptor:
+        .mediaType=="application/vnd.oci.image.manifest.v1+json" and
+        (.digest | test("^sha256:[0-9a-f]{64}$")) and
+        (.size | type=="number" and .>0 and floor==.) and
+        (.platform | (.os | type=="string" and length>0) and
+          (.architecture | type=="string" and length>0));
+      def runnable($arch):
+        [.manifests[] | select(.platform.os=="linux" and .platform.architecture==$arch)] |
+        length==1 and .[0].annotations["vnd.docker.reference.type"]==null;
+      if length!=1 then error("expected one OCI index") else .[0] end |
+      if .schemaVersion!=2 or .mediaType!="application/vnd.oci.image.index.v1+json" or
+         (.manifests | type!="array" or (all(.[]; descriptor)|not)) or
+         (runnable("amd64") and runnable("arm64") | not)
+      then error("expected an OCI index with one Linux manifest per platform")
+      elif .annotations["org.opencontainers.image.revision"]==$ENV.GITHUB_SHA then
+        .annotations["io.cwimmer.run-number"] |
+        if type=="string" and test("^(0|[1-9][0-9]*)$") then .
+        else error("invalid run number on existing index") end
+      else "0" end' "$1"
+}
+
+readback_tag() {
+    local ref=$1 edition=$2
+    oras manifest fetch "$ref" > "$tmp/actual"
+    downloaded=$((downloaded+$(stat -c%s "$tmp/actual")))
+    if ! cmp -s "$tmp/$edition" "$tmp/actual"; then
+        echo "Unexpected index bytes for $ref; expected ${expected_digest[$edition]}" >&2
+        return 1
     fi
 }
 
-# All three tags are protected by the same Actions concurrency group.
+# All five tags are protected by the same Actions concurrency group.
 check_head
 begin_phase release_preflight
-jq -es -f "$here/release.jq" "$records"/records-{amd64,arm64}.json > "$tmp/indexes"
-verify_family
+refs=$(promotion_refs)
+# Verify the same record snapshot used to prepare the indexes.
+cp -- "$records"/records-{amd64,arm64}.json "$tmp/"
+jq -ne --slurpfile amd64 "$tmp/records-amd64.json" --slurpfile arm64 "$tmp/records-arm64.json" \
+    -f "$here/release.jq" > "$tmp/indexes"
 for edition in "${editions[@]}"; do
-    ref=$(published_ref "$edition")
     jq -ceS --arg edition "$edition" '.[$edition]' "$tmp/indexes" > "$tmp/$edition"
+    hash=$(sha256sum < "$tmp/$edition")
+    expected_digest[$edition]="sha256:${hash%% *}"
+    for arch in amd64 arm64; do
+        jq -ec --arg edition "$edition" '.[]|select(.image==$edition)' \
+            "$tmp/records-$arch.json" > "$tmp/$edition-$arch"
+    done
+done
+verify_family
+
+superseded=false
+while IFS=$'\t' read -r edition ref; do
+    set_active_ref "$ref"
+    edition_for[$ref]=$edition
     if oras manifest fetch "$ref" > "$tmp/old" 2>"$tmp/error"; then
         downloaded=$((downloaded+$(stat -c%s "$tmp/old")))
-        previous=$(jq -er 'if .annotations["org.opencontainers.image.revision"]==$ENV.GITHUB_SHA
-            then (.annotations["io.cwimmer.run-number"] // "0") else "0" end' "$tmp/old")
-        [[ $previous =~ ^[0-9]+$ ]]
-        if ((previous > GITHUB_RUN_NUMBER)); then
-            echo "Skipping superseded run $GITHUB_RUN_NUMBER"
-            exit 0
+        previous=$(current_run_number "$tmp/old")
+        # Compare canonical decimal strings without integer overflow.
+        if [[ ${#previous} -gt ${#GITHUB_RUN_NUMBER} ||
+            (${#previous} -eq ${#GITHUB_RUN_NUMBER} && $previous > $GITHUB_RUN_NUMBER) ]]; then
+            superseded=true
         fi
         if cmp -s "$tmp/$edition" "$tmp/old"; then continue; fi
     else
-        grep -Eqi '(: not found$|MANIFEST_UNKNOWN)' "$tmp/error" || { cat "$tmp/error" >&2; exit 1; }
+        status=$?
+        error=$(<"$tmp/error")
+        # ORAS 1.3.0 wraps a manifest GET 404 with the original reference.
+        missing="Error response from registry: failed to fetch the content of \"$ref\": $ref: not found"
+        if [[ $edition == base || $ref != "${primary_repo[$edition]}:${primary_tag[$edition]}" ||
+            $status != 1 || -s $tmp/old ||
+            ($error != "$missing" && $error != "Error response from registry: $ref: not found") ]]; then
+            printf '%s\n' "$error" >&2
+            exit 1
+        fi
     fi
-    pending+=("$edition")
-done
+    pending+=("$ref")
+done <<< "$refs"
+if [[ $superseded == true ]]; then
+    echo "Skipping superseded run $GITHUB_RUN_NUMBER"
+    exit 0
+fi
 check_head
 end_phase 0
 
 begin_phase tag_promotion
 while ((${#pending[@]})); do
-    edition=${pending[0]}
-    ref=$(published_ref "$edition")
+    ref=${pending[0]}
+    edition=${edition_for[$ref]}
+    set_active_ref "$ref"
     oras manifest push "$ref" "$tmp/$edition"
     uploaded=$((uploaded+$(stat -c%s "$tmp/$edition")))
+    readback_tag "$ref" "$edition"
     changed+=("$ref")
     pending=("${pending[@]:1}")
 done
 end_phase 0
 
 begin_phase release_verification
-for edition in "${editions[@]}"; do
-    oras manifest fetch "$(published_ref "$edition")" > "$tmp/actual"
-    downloaded=$((downloaded+$(stat -c%s "$tmp/actual")))
-    cmp "$tmp/$edition" "$tmp/actual"
-done
+while IFS=$'\t' read -r edition ref; do
+    set_active_ref "$ref"
+    readback_tag "$ref" "$edition"
+done <<< "$refs"
 verify_family
 end_phase 0

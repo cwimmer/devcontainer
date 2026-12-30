@@ -54,3 +54,14 @@ repositories_for() {
         printf '%s\n' "${legacy_repo[$edition]}"
     fi
 }
+
+promotion_refs() {
+    local edition
+    validate_editions || return 1
+    for edition in opencode1 opencode2 base; do
+        printf '%s\t%s:%s\n' "$edition" "${primary_repo[$edition]}" "${primary_tag[$edition]}" || return
+    done
+    for edition in opencode1 opencode2; do
+        printf '%s\t%s:%s\n' "$edition" "${legacy_repo[$edition]}" "${legacy_tag[$edition]}" || return
+    done
+}

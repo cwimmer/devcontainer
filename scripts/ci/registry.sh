@@ -17,6 +17,7 @@ milliseconds() { awk '{printf "%.0f\n", $1*1000}' /proc/uptime; }
 begin_phase() {
     phase=$1
     active_repository=
+    failed_digest=
     started=$(milliseconds)
     uploaded=0 downloaded=0 unique=0 reused=0
 }
@@ -52,18 +53,23 @@ fetch_content() {
     if [[ $type == application/vnd.oci.image.manifest.v1+json ]]; then kind=manifest; fi
     if [[ -e $path.meta ]]; then
         [[ $(<"$path.meta") == "$size $type" ]] || return 1
-        reused=$((reused+1))
         if [[ $phase == release_verification && ! -e $path.live ]]; then
-            oras "$kind" fetch --descriptor "$repo@$digest" |
-                matches_descriptor "$digest" "$size" || return 1
+            if ! oras "$kind" fetch --descriptor "$repo@$digest" | matches_descriptor "$digest" "$size"; then
+                failed_digest=$digest
+                echo "Live descriptor check failed for $repo@$failed_digest" >&2
+                return 1
+            fi
             touch "$path.live" || return
         fi
+        reused=$((reused+1))
         return
     fi
-    if [[ $kind == manifest ]]; then
-        oras manifest fetch "$repo@$digest" > "$path" || return
-    else
-        oras blob fetch --output - "$repo@$digest" > "$path" || return
+    local -a args=(fetch)
+    if [[ $kind == blob ]]; then args+=(--output -); fi
+    if ! oras "$kind" "${args[@]}" "$repo@$digest" > "$path"; then
+        failed_digest=$digest
+        echo "Content fetch failed for $repo@$failed_digest" >&2
+        return 1
     fi
     downloaded=$((downloaded+$(stat -c%s "$path")))
     unique=$((unique+1))

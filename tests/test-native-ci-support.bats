@@ -765,7 +765,7 @@ DESTINATIONS
     local digest target reply status
     digest=$(graph_object "$OUT/opencode2" layer)
     target="ghcr.io/cwimmer/devcontainer-opencode2@$digest"
-    override_blob_lookup "$target"
+    override_oras_reply blob fetch --descriptor "$target"
     LOOKUP_STATUS=1 LOOKUP_REPLY="Error response from registry: $target: not found" run stage
     assert_success
     [[ -f $REG/repos/devcontainer-opencode2/$digest ]]
@@ -813,9 +813,11 @@ CASES
 
 @test "six records or zero tags; corrupted content prevents all promotion" {
     release_fixture
-    local records=$REG/records-amd64.json
+    local records=$REG/records-amd64.json digest
     for edit in '.[0].run_id="old"' '.[1].sha="foreign"' 'del(.[0])' '.+=[.[0]]' \
+        '.[1].repository="foreign"' '.[1].image="opencode2"' '.[0].run_number="wrong"' \
         '.[2].arch="arm64"' '.[1].manifest.platform.os="windows"' \
+        '.[2].manifest.digest="sha256:wrong"' '.[2].config.size+=1' \
         '.[0].attestations=[]' '.[1].attestations=.[0].attestations' \
         '.[1].layers[0].size+=1' '.[1].image="opencode2" | .[2].image="opencode1"'; do
         jq "$edit" "$REG/amd64/records-amd64.json" > "$records"
@@ -829,6 +831,85 @@ CASES
     CORRUPT="ghcr.io/cwimmer/devcontainer@$(jq -r '.[2].manifest.digest' "$records")" run promote
     assert_failure
     [[ ! -s $REG/tags ]]
+    digest=$(jq -er '.[]|select(.image=="opencode2")|.attestations[0].digest' "$REG/records-arm64.json")
+    rm "$REG/repos/devcontainer-opencode2/$digest"
+    run promote
+    assert_failure
+    [[ ! -s $REG/tags ]]
+}
+
+@test "co-located complete child graphs cannot legitimize swapped editions" {
+    release_fixture
+    a=$REG/repos/devcontainer-opencode1
+    b=$REG/repos/devcontainer-opencode2
+    cp "$a"/sha256:* "$b/"
+    cp "$b"/sha256:* "$a/"
+    for arch in amd64 arm64; do
+        jq 'map(if .image=="opencode1" then .image="opencode2"
+                elif .image=="opencode2" then .image="opencode1" else . end)' \
+            "$REG/$arch/records-$arch.json" > "$REG/records-$arch.json"
+    done
+    run promote
+    assert_failure
+    assert_output --partial 'edition mismatch'
+    [[ ! -s $REG/tags ]]
+    run grep -E ':(latest|opencode|opencode2)$' "$REG/manifest.writes"
+    assert_failure 1
+    for arch in amd64 arm64; do
+        cp "$REG/$arch/records-$arch.json" "$REG/"
+    done
+    run promote
+    assert_success
+    assert_equal "$(wc -l < "$REG/tags")" 5
+    cmp "$a/latest" "$REG/repos/devcontainer/opencode"
+    cmp "$b/latest" "$REG/repos/devcontainer/opencode2"
+}
+
+@test "migration preflight protects every existing path" {
+    local fault
+    for fault in missing-legacy duplicate-linux missing-arm64 denied-primary; do
+        release_fixture
+        case $fault in
+            missing-legacy) rm "$REG/repos/devcontainer/opencode" ;;
+            duplicate-linux) edit_registry_index devcontainer/latest '.manifests += [.manifests[0]]' ;;
+            missing-arm64) edit_registry_index devcontainer/opencode2 \
+                '.manifests |= map(select(.platform.architecture!="arm64"))' ;;
+            denied-primary) export DENY=ghcr.io/cwimmer/devcontainer-opencode2:latest ;;
+        esac
+        run promote
+        assert_failure
+        [[ ! -s $REG/tags && ! -s $REG/manifest.writes ]]
+    done
+
+    release_fixture
+    # shellcheck disable=SC2016 # jq reads the fixture SHA from its environment.
+    edit_registry_index devcontainer/opencode2 \
+        '.annotations["org.opencontainers.image.revision"]=$ENV.GITHUB_SHA |
+         .annotations["io.cwimmer.run-number"]="11"'
+    run promote
+    assert_success
+    [[ ! -s $REG/tags && ! -s $REG/manifest.writes ]]
+}
+
+@test "new primary tags accept ORAS 1.3.0 absence and reject ambiguous errors" {
+    release_fixture
+    local ref=ghcr.io/cwimmer/devcontainer-opencode2:latest reply
+    local missing="Error response from registry: failed to fetch the content of \"$ref\": $ref: not found"
+    override_oras_reply manifest fetch "$ref"
+    for reply in 'Error response from registry: denied: not found' \
+        "Error response from registry: failed to fetch the content of \"$ref\": another: not found" \
+        'Error response from registry: denied: MANIFEST_UNKNOWN'; do
+        LOOKUP_STATUS=1 LOOKUP_REPLY="$reply" run promote
+        assert_failure
+        [[ ! -s $REG/manifest.writes ]]
+    done
+    LOOKUP_STATUS=1 LOOKUP_REPLY="$missing" LOOKUP_STDOUT=unexpected run promote
+    assert_failure
+    [[ ! -s $REG/manifest.writes ]]
+    # Let the double read back the real bytes once the write lands.
+    LOOKUP_STATUS=1 LOOKUP_REPLY="$missing" OVERRIDE_UNTIL_WRITE="$ref" run promote
+    assert_success
+    assert_equal "$(wc -l < "$REG/tags")" 5
 }
 
 @test "main moving during preflight stops promotion before the first tag" {
@@ -839,7 +920,8 @@ CASES
 }
 
 @test "current release survives both queue orders and a stale retry after a partial write" {
-    local older=1111111111111111111111111111111111111111 order tag repo=ghcr.io/cwimmer/devcontainer
+    local older=1111111111111111111111111111111111111111 order tag before n path
+    local root=ghcr.io/cwimmer/devcontainer
     for order in stale-first current-first; do
         release_fixture
         if [[ $order == stale-first ]]; then
@@ -847,28 +929,37 @@ CASES
             assert_success
             [[ ! -s $REG/tags ]]
         fi
-        FAIL_TAG="$repo:opencode" run promote
+        before=$(sha256sum "$REG"/repos/devcontainer/{latest,opencode,opencode2})
+        FAIL_TAG="$root-opencode2:latest" run promote
         assert_failure
-        assert_equal "$(cat "$REG/tags")" "$repo:latest"
+        assert_equal "$(cat "$REG/tags")" "$root-opencode1:latest"
+        assert_equal "$(sha256sum "$REG"/repos/devcontainer/{latest,opencode,opencode2})" "$before"
+        [[ ! -e $REG/repos/devcontainer-opencode2/latest ]]
         if [[ $order == current-first ]]; then
             GITHUB_SHA=$older run promote
             assert_success
         fi
         run older_same_sha
         assert_success
-        assert_equal "$(cat "$REG/tags")" "$repo:latest"
+        assert_equal "$(cat "$REG/tags")" "$root-opencode1:latest"
         : > "$REG/blob.reads"
         : > "$GITHUB_STEP_SUMMARY"
         run promote
         assert_success
-        assert_equal "$(cat "$REG/tags")" "$repo:latest"$'\n'"$repo:opencode"$'\n'"$repo:opencode2"
+        assert_equal "$(cat "$REG/tags")" "$(printf '%s\n' "$root-opencode1:latest" \
+            "$root-opencode2:latest" "$root:latest" "$root:opencode" "$root:opencode2")"
+        for n in 1 2; do
+            tag=opencode; [[ $n == 1 ]] || tag=opencode2
+            cmp "$REG/repos/devcontainer-opencode$n/latest" "$REG/repos/devcontainer/$tag"
+        done
         [[ -s $REG/blob.reads && -z $(sort "$REG/blob.reads" | uniq -d) ]]
         grep -q release_verification "$GITHUB_STEP_SUMMARY"
-        for tag in latest opencode opencode2; do
+        for path in devcontainer/{latest,opencode,opencode2} devcontainer-opencode{1,2}/latest; do
             jq -e '(.manifests|length)==4 and
               ([.manifests[]|select(.platform.os=="linux")|.platform.architecture]==["amd64","arm64"]) and
               .annotations["org.opencontainers.image.revision"]==$ENV.GITHUB_SHA and
-              .annotations["io.cwimmer.run-number"]==$ENV.GITHUB_RUN_NUMBER' "$REG/repos/devcontainer/$tag"
+              .annotations["io.cwimmer.run-id"]==$ENV.GITHUB_RUN_ID and
+              .annotations["io.cwimmer.run-number"]==$ENV.GITHUB_RUN_NUMBER' "$REG/repos/$path"
         done
     done
 
@@ -877,11 +968,6 @@ CASES
     run promote
     assert_success
     [[ ! -s $REG/tags ]]
-    CORRUPT="$repo:latest" run promote
+    CORRUPT="$root:latest" run promote
     assert_failure
-    : > "$REG/tags"
-    jq '.annotations["io.cwimmer.run-number"]="11"' "$REG/repos/devcontainer/latest" > "$REG/repos/devcontainer/opencode"
-    run promote
-    assert_success
-    [[ ! -s $REG/tags ]]
 }
