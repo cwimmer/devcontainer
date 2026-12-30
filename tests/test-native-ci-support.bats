@@ -451,8 +451,50 @@ SH
         oci_fixture "$arch"
         run record "$arch"
         assert_success
-        jq -e --arg a "$arch" '.manifest.platform.architecture==$a and
+        jq -e --arg a "$arch" '.image=="base" and .manifest.platform.architecture==$a and
           (.attestations|length)==1 and .config.digest != .manifest.digest' <<< "$output"
+    done
+}
+
+@test "edition mapping rejects collisions and unknown builds" {
+    # shellcheck source=scripts/ci/editions.sh
+    source "$CI_SCRIPTS/editions.sh"
+    validate_editions
+    assert_equal "${primary_repo[opencode1]}:${primary_tag[opencode1]}" ghcr.io/cwimmer/devcontainer-opencode1:latest
+    primary_repo[opencode1]=${primary_repo[base]}
+    run validate_editions
+    assert_failure
+    oci_fixture amd64
+    run record amd64 latest
+    assert_failure
+}
+
+@test "each recipe declares its edition and base declares the source" {
+    grep -Fx 'LABEL org.opencontainers.image.source="https://github.com/cwimmer/devcontainer"' "$REPO_ROOT/Dockerfile"
+    while read -r id file; do
+        grep -Fx "LABEL io.cwimmer.edition=\"$id\"" "$REPO_ROOT/$file"
+    done <<'RECIPES'
+base Dockerfile
+opencode1 Dockerfile.OpenCode
+opencode2 Dockerfile.OpenCode2
+RECIPES
+}
+
+@test "the attested config binds the edition independently of the record" {
+    for arch in amd64 arm64; do
+        oci_fixture "$arch" ok opencode1
+        run record "$arch" opencode1
+        assert_success
+        jq -e '.image=="opencode1"' <<< "$output"
+        run record "$arch" opencode2
+        assert_failure
+        assert_output --partial 'edition mismatch'
+        for fault in missing-edition inherited-base; do
+            oci_fixture "$arch" "$fault" opencode2
+            run record "$arch" opencode2
+            assert_failure
+            assert_output --partial 'edition mismatch'
+        done
     done
 }
 
@@ -492,16 +534,19 @@ SH
 @test "children require both the verified base context and its ordered layers" {
     identity_fixture
     parent=$(jq -r .manifest.digest "$BASE_RECORD")
-    oci_fixture amd64 ok opencode "$parent"
-    record amd64 opencode > "$STORE/child"
+    oci_fixture amd64 ok opencode1 "$parent"
+    record amd64 opencode1 > "$STORE/child"
     local -a check=(bash "$CI_SCRIPTS/identity.sh" ancestry "$BASE_RECORD" "$STORE/child")
     run "${check[@]}" "$parent"
     assert_success
     run "${check[@]}" sha256:other
     assert_failure
-    jq '.layers |= reverse' "$STORE/child" > "$STORE/wrong"
-    run bash "$CI_SCRIPTS/identity.sh" ancestry "$BASE_RECORD" "$STORE/wrong" "$parent"
-    assert_failure
+    for edit in '.layers |= reverse' '.materials=[]' '.diff_ids[0]="wrong"' \
+        '.image="latest"' '.arch="arm64"' '.run_id="other"' '.run_number="other"' '.sha="other"'; do
+        jq "$edit" "$STORE/child" > "$STORE/wrong"
+        run bash "$CI_SCRIPTS/identity.sh" ancestry "$BASE_RECORD" "$STORE/wrong" "$parent"
+        assert_failure
+    done
 }
 
 @test "native children overlap only after base success; cache hits never skip v1" {
@@ -509,9 +554,16 @@ SH
         native_fixture "$arch" cache-hit
         run native read
         assert_success
+        jq -es --arg id "$V1" --arg arch "$arch" '
+          [.[] | select(.argv[:2]==["buildx","build"]) | .argv[] |
+            select(startswith("type=gha,version=2,scope="))] | sort ==
+            (["base","opencode1","opencode2"] | map("type=gha,version=2,scope=native-\($arch)-"+.))' "$EVENTS"
         jq -es --arg id "$V1" 'any(.[]; .argv==["run","--rm","--pull=never",$id,"opencode","--version"])
           and all(.[]; .argv|all(.[]; startswith("--cache-to")|not))' "$EVENTS"
-        [[ -s $OUT/opencode2/record.json ]]
+        for edition in base opencode1 opencode2; do
+            [[ -s $OUT/$edition/record.json ]]
+            assert_output --regexp "$edition seconds=[0-9]+ cache_hits=1"
+        done
     done
 }
 
@@ -531,7 +583,7 @@ SH
     native_fixture arm64 base-failed
     run native fresh
     assert_failure
-    [[ ! -e $F/opencode.started ]]
+    [[ ! -e $F/opencode1.started && ! -e $F/opencode2.started ]]
     for FAULT in child-build-failed v1-wrong-version v2-failed; do
         OUT="$F/out-$FAULT" run native write
         assert_failure
@@ -548,13 +600,13 @@ SH
     family_fixture amd64
     run stage
     assert_success
-    jq -e 'map(.image)|sort==["latest","opencode","opencode2"]' "$OUT/records-amd64.json"
+    jq -e 'map(.image)|sort==["base","opencode1","opencode2"]' "$OUT/records-amd64.json"
     [[ -s $REG/manifest.writes && -s $REG/blob.writes ]]
     run grep -Ev '^ghcr.io/cwimmer/devcontainer@sha256:[0-9a-f]{64}$' "$REG/manifest.writes" "$REG/blob.writes" -h
     assert_failure 1
     jq -r '.manifests[].digest|"ghcr.io/cwimmer/devcontainer@"+.' "$OUT"/*/oci/index.json > "$REG/expected"
     diff -u <(sort "$REG/expected") <(sort "$REG/manifest.writes")
-    run grep -Fxc "$(jq -r '.layers[0].digest' "$OUT/latest/record.json")" "$REG/blob.reads"
+    run grep -Fxc "$(jq -r '.layers[0].digest' "$OUT/base/record.json")" "$REG/blob.reads"
     assert_success
     assert_output 1
     grep -q registry_stage "$GITHUB_STEP_SUMMARY"
@@ -576,7 +628,7 @@ SH
     export GITHUB_REF=refs/heads/main
     export CORRUPT
     for path in .manifest.digest .config.digest '.layers[0].digest' '.attestations[0].digest'; do
-        CORRUPT=$(jq -r "$path" "$OUT/latest/record.json")
+        CORRUPT=$(jq -r "$path" "$OUT/base/record.json")
         run stage
         assert_failure
         [[ ! -e $OUT/records-amd64.json ]]
@@ -589,7 +641,7 @@ SH
     for edit in '.[0].run_id="old"' '.[1].sha="foreign"' 'del(.[0])' '.+=[.[0]]' \
         '.[2].arch="arm64"' '.[1].manifest.platform.os="windows"' \
         '.[0].attestations=[]' '.[1].attestations=.[0].attestations' \
-        '.[1].layers[0].size+=1'; do
+        '.[1].layers[0].size+=1' '.[1].image="opencode2" | .[2].image="opencode1"'; do
         jq "$edit" "$REG/amd64/records-amd64.json" > "$records"
         run promote
         assert_failure

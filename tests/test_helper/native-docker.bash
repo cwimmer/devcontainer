@@ -4,25 +4,35 @@ jq -cn --args '{argv:$ARGS.positional}' -- "$@" >> "$EVENTS"
 case $1 in
     buildx)
         [[ $2 == build ]]
-        for arg in "$@"; do
-            case $arg in
-                type=oci,*dest=*) dir=${arg##*dest=} ;;
-                ghcr.io/cwimmer/devcontainer:latest=oci-layout://*) context=${arg##*@} ;;
+        shift 2
+        while (($#)); do
+            case $1 in
+                --file) file=$2; shift ;;
+                --tag) tag=$2; shift ;;
+                --build-context) context=$2; shift ;;
+                --output) dir=${2##*dest=}; shift ;;
             esac
+            shift
         done
-        tag=$(basename "$(dirname "$dir")")
-        if [[ $tag != latest ]]; then
-            [[ -e $F/base-pass && $context == "$PARENT" ]]
-            touch "$F/$tag.started"
+        edition=$(basename "$(dirname "$dir")")
+        case $edition in
+            base) [[ $file == Dockerfile && $tag == ghcr.io/cwimmer/devcontainer:local-base ]] ;;
+            opencode1) [[ $file == Dockerfile.OpenCode && $tag == ghcr.io/cwimmer/devcontainer-opencode1:local-opencode1 ]] ;;
+            opencode2) [[ $file == Dockerfile.OpenCode2 && $tag == ghcr.io/cwimmer/devcontainer-opencode2:local-opencode2 ]] ;;
+            *) exit 44 ;;
+        esac
+        if [[ $edition != base ]]; then
+            [[ -e $F/base-pass && $context == "ghcr.io/cwimmer/devcontainer:latest=oci-layout://$OUT/base/oci@$PARENT" ]]
+            touch "$F/$edition.started"
             for ((i=0;i<200;i++)); do
-                if [[ -e $F/opencode.started && -e $F/opencode2.started ]]; then break; fi
+                if [[ -e $F/opencode1.started && -e $F/opencode2.started ]]; then break; fi
                 sleep 0.02
             done
             ((i<200))
-            [[ $FAULT != child-build-failed || $tag != opencode ]]
+            [[ $FAULT != child-build-failed || $edition != opencode1 ]]
         fi
-        cp -R "$F/$tag" "$dir"
-        echo CACHED
+        cp -R "$F/$edition" "$dir"
+        echo '#1 CACHED'
         ;;
     load)
         tmp=$(mktemp -d "$F/load.XXXX")

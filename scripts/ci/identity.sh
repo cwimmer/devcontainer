@@ -5,7 +5,7 @@ if [[ $1 == ancestry ]]; then
         .[0] as $base | .[1] as $child | ($base.layers|length) as $n |
         ($base|[.arch,.run_id,.sha,.run_number]) == ($child|[.arch,.run_id,.sha,.run_number]) and
         $base.manifest.digest==$digest and ($child.materials|index($digest)!=null) and
-        $base.image=="latest" and $child.image!="latest" and $n>0 and
+        $base.image=="base" and ($child.image|IN("opencode1","opencode2")) and $n>0 and
         ($child.layers[:$n]|map(.digest))==($base.layers|map(.digest)) and
         $child.diff_ids[:$n]==$base.diff_ids' "$2" "$3" >/dev/null
     exit

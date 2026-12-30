@@ -25,6 +25,8 @@ require($body.config.mediaType=="application/vnd.oci.image.config.v1+json" and
   ($body.layers|length)>0 and
   all($body.layers[]; .mediaType|startswith("application/vnd.oci.image.layer.v1.tar")) and
   $c.rootfs.diff_ids==[$body.layers[] | $objects[.digest]]; "platform or rootfs mismatch") |
+(try $c.config.Labels["io.cwimmer.edition"] catch null) as $edition |
+require(($edition|IN("base","opencode1","opencode2")) and $edition==$expected_edition; "edition mismatch") |
 [$all[] | select(.digest!=$m.digest)] as $att |
 require(($att|length)>0 and ($all|length)==1+($att|length) and
   all($att[]; .platform.os=="unknown" and .platform.architecture=="unknown" and
@@ -40,7 +42,7 @@ require(all($statements[]; (._type=="https://in-toto.io/Statement/v0.1" or ._typ
 [$statements[] | select(.predicateType=="https://slsa.dev/provenance/v1" or
   .predicateType=="https://slsa.dev/provenance/v0.2") | .predicate | select(type=="object")] as $provenance |
 require(($provenance|length)>0; "missing SLSA provenance") |
-{run_id:$run,run_number:$number,sha:$sha,image:$image,arch:$arch,
+{run_id:$run,run_number:$number,sha:$sha,image:$edition,arch:$arch,
  root:{mediaType:"application/vnd.oci.image.index.v1+json",digest:$hash,size:$size},
  manifest:$m,config:$body.config,diff_ids:$c.rootfs.diff_ids,layers:$body.layers,
  attestations:$att,materials:[$provenance[] | (.buildDefinition.resolvedDependencies // .materials // [])[] |

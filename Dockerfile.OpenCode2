@@ -1,4 +1,5 @@
 FROM ghcr.io/cwimmer/devcontainer:latest
+LABEL io.cwimmer.edition="opencode2"
 
 ARG OPENCODE_VERSION=2.6.7
 

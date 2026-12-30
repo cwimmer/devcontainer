@@ -48,14 +48,14 @@ walk() {
 }
 
 record_layout() {
-local dir=$1 image=$2 arch=$3 root children child
-root=$(sha256sum < "$dir/index.json")
-children=$(jq -ec 'select(.schemaVersion==2) | .manifests[]' "$dir/index.json")
-while IFS= read -r child; do walk "$child"; done <<< "$children" > "$tmp/objects"
-jq -esc --slurpfile index "$dir/index.json" --arg hash "sha256:${root%% *}" \
-    --argjson size "$(stat -c%s "$dir/index.json")" --arg image "$image" --arg arch "$arch" \
-    --arg run "$GITHUB_RUN_ID" --arg number "$GITHUB_RUN_NUMBER" --arg sha "$GITHUB_SHA" \
-    -f "$here/oci.jq" "$tmp/objects"
+    local dir=$1 expected_edition=$2 arch=$3 root children child
+    root=$(sha256sum < "$dir/index.json")
+    children=$(jq -ec 'select(.schemaVersion==2) | .manifests[]' "$dir/index.json")
+    while IFS= read -r child; do walk "$child"; done <<< "$children" > "$tmp/objects"
+    jq -esc --slurpfile index "$dir/index.json" --arg hash "sha256:${root%% *}" \
+        --argjson size "$(stat -c%s "$dir/index.json")" --arg expected_edition "$expected_edition" --arg arch "$arch" \
+        --arg run "$GITHUB_RUN_ID" --arg number "$GITHUB_RUN_NUMBER" --arg sha "$GITHUB_SHA" \
+        -f "$here/oci.jq" "$tmp/objects"
 }
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then

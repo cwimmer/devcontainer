@@ -2,8 +2,11 @@
 set -euo pipefail
 # shellcheck source=scripts/ci/oci.sh
 source "$(dirname "${BASH_SOURCE[0]}")/oci.sh"
-repo=ghcr.io/cwimmer/devcontainer
-tags=(latest opencode opencode2)
+# shellcheck source=scripts/ci/editions.sh
+source "$here/editions.sh"
+validate_editions
+# All currently published references share the Base repository.
+repo=${primary_repo[base]}
 
 trusted_run() {
     [[ $GITHUB_REPOSITORY == cwimmer/devcontainer && $GITHUB_REF == refs/heads/main &&
@@ -59,12 +62,11 @@ fetch_content() {
 }
 
 verify_record() {
-    local file=$1 dir=$2 tag arch remote=true
+    local file=$1 dir=$2 edition=$3 arch remote=true
     mkdir -p "$dir/blobs/sha256"
-    tag=$(jq -er '.image' "$file")
     arch=$(jq -er '.arch' "$file")
     jq '{schemaVersion:2,manifests:([.manifest]+.attestations)}' "$file" > "$dir/index.json"
-    record_layout "$dir" "$tag" "$arch" > "$tmp/readback"
+    record_layout "$dir" "$edition" "$arch" > "$tmp/readback"
     jq -es 'map(del(.root)) | length==2 and .[0]==.[1]' "$file" "$tmp/readback" >/dev/null
 }
 
@@ -99,7 +101,7 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     if [[ $1 == verify ]]; then
         platform=$(jq -er .arch "$2")
         begin_phase registry_readback
-        verify_record "$2" "$3"
+        verify_record "$2" "$3" "$(jq -er .image "$2")"
         exit
     fi
     [[ $1 == stage && ($2 == amd64 || $2 == arm64) ]]
@@ -107,11 +109,16 @@ if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     records="$out/records-$platform.json"
     rm -f "$records"
     begin_phase registry_stage
-    for tag in "${tags[@]}"; do upload_graph "$out/$tag"; done
+    for edition in "${editions[@]}"; do upload_graph "$out/$edition"; done
     end_phase 0
     begin_phase registry_readback
-    for tag in "${tags[@]}"; do verify_record "$out/$tag/record.json" "$tmp/ledger"; done
+    files=()
+    for edition in "${editions[@]}"; do
+        file="$out/$edition/record.json"
+        verify_record "$file" "$tmp/ledger" "$edition"
+        files+=("$file")
+    done
     end_phase 0
-    jq -s '.' "$out"/{latest,opencode,opencode2}/record.json > "$records.tmp"
+    jq -s '.' "${files[@]}" > "$records.tmp"
     mv "$records.tmp" "$records"
 fi

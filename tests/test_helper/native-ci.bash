@@ -2,8 +2,8 @@ pin_fixture() { printf '%s\n' "$1" > "$BATS_TEST_TMPDIR/Dockerfile"; }
 pin() { (cd "$BATS_TEST_TMPDIR" && bash "$CI_SCRIPTS/updatecli-version.sh" Dockerfile); }
 
 native_fixture() {
-    local tag id
-    export F ARCH=$1 FAULT=$2 EVENTS OUT PARENT V1 V2 V1_PIN V2_PIN
+    local edition id
+    export F ARCH=$1 FAULT=$2 EVENTS OUT PARENT='' V1 V2 V1_PIN V2_PIN
     F=$(mktemp -d "$BATS_TEST_TMPDIR/native.XXXX")
     OUT="$F/out"
     EVENTS="$F/events"
@@ -13,15 +13,15 @@ native_fixture() {
     export PATH="$F/bin:$PATH" GITHUB_WORKSPACE="$REPO_ROOT"
     V1_PIN=$(sed -n 's/^ARG OPENCODE_VERSION=//p' "$REPO_ROOT/Dockerfile.OpenCode")
     V2_PIN=$(sed -n 's/^ARG OPENCODE_VERSION=//p' "$REPO_ROOT/Dockerfile.OpenCode2")
-    for tag in latest opencode opencode2; do
-        oci_fixture "$ARCH" ok "$tag" "${PARENT:-}"
+    for edition in base opencode1 opencode2; do
+        oci_fixture "$ARCH" ok "$edition" "$PARENT"
         id=$(jq -r '.manifests[1].digest' "$layout/index.json")
-        record "$ARCH" "$tag" | jq '[{Id:.manifest.digest,Os:"linux",Architecture:.arch,
+        record "$ARCH" "$edition" | jq '[{Id:.manifest.digest,Os:"linux",Architecture:.arch,
             RootFS:{Layers:.diff_ids}}]' > "$F/$id.json"
-        mv "$layout" "$F/$tag"
-        case $tag in
-            latest) PARENT=$id ;;
-            opencode) V1=$id ;;
+        mv "$layout" "$F/$edition"
+        case $edition in
+            base) PARENT=$id ;;
+            opencode1) V1=$id ;;
             opencode2) V2=$id ;;
         esac
     done
@@ -39,14 +39,14 @@ registry_fixture() {
 }
 
 family_fixture() {
-    local tag parent=
+    local edition parent=
     export OUT="$REG/$1" ARCH=$1
-    for tag in latest opencode opencode2; do
-        mkdir -p "$OUT/$tag"
-        oci_fixture "$ARCH" ok "$tag" "$parent"
-        record "$ARCH" "$tag" > "$OUT/$tag/record.json"
-        mv "$layout" "$OUT/$tag/oci"
-        parent=$(jq -r .manifest.digest "$OUT/latest/record.json")
+    for edition in base opencode1 opencode2; do
+        mkdir -p "$OUT/$edition"
+        oci_fixture "$ARCH" ok "$edition" "$parent"
+        record "$ARCH" "$edition" > "$OUT/$edition/record.json"
+        mv "$layout" "$OUT/$edition/oci"
+        parent=$(jq -r .manifest.digest "$OUT/base/record.json")
     done
 }
 
@@ -190,7 +190,7 @@ fixture_blob() {
 }
 
 oci_fixture() {
-    local arch=$1 fault=${2:-ok} ref=${3:-latest} parent=${4:-}
+    local arch=$1 fault=${2:-ok} edition=${3:-base} parent=${4:-}
     local layer diff config manifest subject statement attestation ac platform layers
     local mt=application/vnd.oci.image.manifest.v1+json
     export layout
@@ -199,17 +199,20 @@ oci_fixture() {
     echo '{"imageLayoutVersion":"1.0.0"}' > "$layout/oci-layout"
     layer=$(echo "base $arch" | fixture_blob application/vnd.oci.image.layer.v1.tar)
     layers="[$layer]"
-    if [[ $ref != latest ]]; then
-        layers="[$layer,$(echo "$ref" | fixture_blob application/vnd.oci.image.layer.v1.tar)]"
+    if [[ $edition != base ]]; then
+        layers="[$layer,$(echo "$edition" | fixture_blob application/vnd.oci.image.layer.v1.tar)]"
     fi
     diff=$(jq -c 'map(.digest)' <<< "$layers")
     [[ $fault != layer-order ]] || diff='["sha256:bad"]'
     [[ $fault != wrong-arch ]] || arch=mips
     platform=$(jq -cn --arg a "$arch" '{os:"linux",architecture:$a}')
     [[ $fault != wrong-config ]] || arch=s390x
-    config=$(jq -cn --arg a "$arch" --argjson d "$diff" --arg fault "$fault" \
+    config=$(jq -cn --arg a "$arch" --argjson d "$diff" --arg fault "$fault" --arg edition "$edition" \
         '{architecture:$a,os:(if $fault=="wrong-os" then "windows" else "linux" end),
-          rootfs:{type:"layers",diff_ids:$d}}' | fixture_blob application/vnd.oci.image.config.v1+json)
+          rootfs:{type:"layers",diff_ids:$d}} |
+          if $fault=="missing-edition" then .
+          else .config.Labels["io.cwimmer.edition"]=(if $fault=="inherited-base" then "base" else $edition end)
+          end' | fixture_blob application/vnd.oci.image.config.v1+json)
     manifest=$(jq -cn --arg t "$mt" --argjson c "$config" --argjson l "$layers" \
         '{schemaVersion:2,mediaType:$t,config:$c,layers:$l}' | fixture_blob "$mt" |
         jq -c --argjson p "$platform" '.platform=$p')
@@ -245,7 +248,7 @@ oci_fixture() {
         elif $f=="extra-runnable" then .manifests+=[$m] else . end' > "$layout/index.json"
 }
 
-record() { bash "$CI_SCRIPTS/oci.sh" record "$layout" "${2:-latest}" "${1:-amd64}"; }
+record() { bash "$CI_SCRIPTS/oci.sh" record "$layout" "${2:-base}" "${1:-amd64}"; }
 
 identity_fixture() {
     export STORE="$BATS_TEST_TMPDIR/store" BASE_RECORD="$BATS_TEST_TMPDIR/base.json"

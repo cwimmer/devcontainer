@@ -1,5 +1,5 @@
 def valid($arch):
-  type=="array" and (map(.image)|sort)==["latest","opencode","opencode2"] and
+  type=="array" and (map(.image)|sort)==["base","opencode1","opencode2"] and
   all(.[]; .arch==$arch and .sha==$ENV.GITHUB_SHA and
     .run_id==$ENV.GITHUB_RUN_ID and .run_number==$ENV.GITHUB_RUN_NUMBER and
     .manifest.platform==(.manifest.platform + {os:"linux",architecture:$arch}) and

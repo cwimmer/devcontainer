@@ -1,5 +1,7 @@
 # syntax=docker/dockerfile:1
 FROM ubuntu.azurecr.io/ubuntu:24.04_stable
+LABEL org.opencontainers.image.source="https://github.com/cwimmer/devcontainer"
+LABEL io.cwimmer.edition="base"
 ARG ASDF_VERSION=v0.20.3
 ARG BATS_VERSION=1.14.0
 ARG BATS_ASSERT_VERSION=2.1.0
