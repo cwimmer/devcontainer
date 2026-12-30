@@ -1243,7 +1243,63 @@ before they were skipped.
 base image. `ssh -Q kex` and `ssh -Q key` must list the respective names
 exactly.
 
+### RM-028
+
+**Title:** Move doctl installation into asdf
+
+**Kind:** feature
+
+**Status:** idea
+
+**Intent:** Move the base image's `doctl` installation into asdf.
+
+**Basis:** Owner request in conversation on 2026-12-30. The
+[Dockerfile](../../Dockerfile) currently installs a pinned Linux AMD64 archive
+directly, while other tools use asdf. The
+[contributor guide](../../CONTRIBUTING.md#tool-version-maintenance) identifies
+the related defaults, upgrade configuration, documentation and tests to review
+when adding an asdf-managed tool. The asdf plugin and migration details remain
+to be determined.
+
+### RM-029
+
+**Title:** Change OpenCode v1 to Node.js 26
+
+**Kind:** feature
+
+**Status:** idea
+
+**Intent:** Change the Node.js major version used by the OpenCode v1 image to 26.
+
+**Basis:** Owner request in conversation on 2026-12-30. The
+[OpenCode v1 Dockerfile](../../Dockerfile.OpenCode) currently selects Node.js 27.
+The [Node.js update manifest](../../updatecli.d/nodejs.yaml) selects the latest
+major, so its behavior needs consideration when making this change.
+
+### RM-030
+
+**Title:** Replace Runner.Server with Gitea Runner
+
+**Kind:** feature
+
+**Status:** idea
+
+**Intent:** Replace Runner.Server in the image with Gitea Runner.
+
+**Basis:** Owner request in conversation on 2026-12-30. The
+[base Dockerfile](../../Dockerfile) installs Runner.Server and Runner.Client;
+the [runtime suite](../../tests/runtime/test-base-runtime.bats) checks the
+Runner.Server package and startup. The replacement and its verification details
+remain to be determined.
+
 ## Source map
+- Owner request in conversation on 2026-12-30 — Gitea Runner replacement idea
+- `updatecli.d/runner-server.yaml` — existing Runner.Server pin update
+- Owner request in conversation on 2026-12-30 — OpenCode v1 Node.js 26 roadmap idea
+- `Dockerfile.OpenCode` — OpenCode v1 Node.js installation and major pin
+- `updatecli.d/nodejs.yaml` — Node.js major version discovery and pin update
+- Owner request in conversation on 2026-12-30 — doctl asdf roadmap idea
+- `updatecli.d/doctl.yaml` — existing doctl pin update
 - `docs/superpowers/specs/2026-12-29-rm-020-ci-pre-commit-design.md` — approved CI scope
 - `docs/superpowers/plans/2026-12-29-rm-020-ci-pre-commit.md` — approved validation plan
 
