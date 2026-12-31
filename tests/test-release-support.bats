@@ -190,3 +190,162 @@ setup() {
         test ! -e "$D/evidence.json"
     )
 }
+
+@test "C cannot fold validated B after A recovers" {
+    scenario recovered_A_blocked_B
+    run cli release-evidence classify
+    assert_success
+    jq -e --arg a "$A" --arg b "$B" '
+        .blocker=={after:$b,run_id:81,reason:"blocked_predecessor"} and
+        .predecessors==[{before:$a,after:$b,outcome:"awaiting_publication"}]
+    ' <<< "$output"
+}
+
+@test "a queued failed-push retry cannot deadlock a running successor" {
+    scenario queued_retry_of_failed_A
+    run cli release-evidence classify
+    assert_success
+    jq -e '.blocker==null and .predecessors[0].outcome=="failed_checks"' <<< "$output"
+}
+
+@test "zero writes alone never convert an authority block into failed checks" {
+    scenario zero_authority_block
+    run cli release-evidence classify
+    assert_success
+    jq -e '.predecessors[0].outcome=="awaiting_publication" and .blocker!=null' <<< "$output"
+}
+
+@test "admitted cancellation before armed carries a valid minor forward" {
+    scenario admitted_cancel_before_arm
+    run cli release-evidence classify
+    assert_success
+    jq -e '.blocker==null and .predecessors[0].outcome=="failed_checks"' <<< "$output"
+    preview_classified_push "$output"
+    assert_success
+    jq -e '.proposed_version=="v1.1.0" and .winning_declaration=="minor"' <<< "$output"
+}
+
+@test "a successor running before its queued predecessor stops on pending evidence" {
+    scenario queued_predecessor
+    run cli release-evidence classify
+    assert_success
+    jq -e --arg a "$A" '.blocker.after==$a and .predecessors[0].outcome=="pending"' <<< "$output"
+}
+
+@test "cancelling a blocked gate preserves its validated release" {
+    scenario cancelled_blocked_B
+    run cli release-evidence classify
+    assert_success
+    jq -e --arg b "$B" '.blocker.after==$b and .predecessors[-1].outcome=="awaiting_publication"' <<< "$output"
+}
+
+@test "an interrupted readiness gate is still awaiting publication" {
+    scenario interrupted_readiness
+    run cli release-evidence classify
+    assert_success
+    jq -e --arg a "$A" '.blocker.after==$a and .predecessors[0].outcome=="awaiting_publication"' <<< "$output"
+}
+
+@test "a partial successor owns the range before a failed ancestor retry can claim it" {
+    scenario partial_successor
+    run cli release-evidence classify
+    assert_success
+    jq -e --arg b "$B" '.blocker.after==$b and .blocker.run_id==81 and .disposition==null' <<< "$output"
+}
+
+@test "an invalid failed push is recognized from its full original range" {
+    scenario invalid_ancestor
+    run cli release-evidence classify
+    assert_success
+    jq -e --arg b "$activation_before" --arg a "$A" '
+        .blocker==null and .predecessors==[{before:$b,after:$a,outcome:"invalid_messages"}]
+    ' <<< "$output"
+    preview_classified_push "$output"
+    assert_success
+    jq -e --arg bad "$A" '
+        .proposed_version=="v1.1.0" and .winning_declaration=="minor" and .invalid_ancestor_shas==[$bad]
+    ' <<< "$output"
+}
+
+@test "a historical retry keeps the first release covering its original push" {
+    scenario first_covering_release
+    run cli release-evidence classify
+    assert_success
+    jq -e --arg a "$A" --arg b "$B" --arg before "$activation_before" '
+        .blocker==null and .disposition=={kind:"included",tag:"v1.1.0",sha:$b,$before,after:$a}
+    ' <<< "$output"
+}
+
+@test "a completed original push replays its own release before later completions" {
+    scenario first_covering_release
+    fixture_fact "$A" complete completed verified '[]' v1.0.1
+    run cli release-evidence classify
+    assert_success
+    jq -e --arg a "$A" --arg before "$activation_before" '
+        .blocker==null and .predecessors==[] and
+        .disposition=={kind:"completed",tag:"v1.0.1",sha:$a,$before,after:$a}
+    ' <<< "$output"
+}
+
+@test "a contradictory completion cannot conceal a competing write claim" {
+    scenario first_covering_release
+    fixture_fact "$A" uncertain unresolved possible_write
+    run --separate-stderr cli release-evidence classify
+    assert_failure 2
+    assert_output ''
+    [[ $stderr == *"$A, run 72"* ]]
+}
+
+@test "only the matching original can continue with its partial proposal" {
+    scenario partial_successor
+    fixture_fact "$A" partial unresolved possible_write
+    fixture_run "$B" 81 8 1 queued
+    fixture_run "$tip" 92 9 1 queued
+    fixture_fact "$B" unknown blocked pending
+    fixture_fact "$tip" unknown blocked pending
+    cli release-evidence collect
+    run cli release-evidence classify
+    assert_success
+    jq -e '.blocker==null and .disposition==null and .predecessors==[]' <<< "$output"
+}
+
+@test "zero-write failure claims require matching Actions evidence" {
+    local fault
+    for fault in contradictory_zero missing_fact missing_validation conflicting_write_history; do (
+        scenario "$fault"
+        run cli release-evidence classify
+        assert_success
+        jq -e --arg a "$A" '.blocker.after==$a and .predecessors[0].outcome=="pending"' <<< "$output"
+    ); done
+}
+
+@test "a denied retry cannot erase an admitted terminal zero-write failure" {
+    scenario retained_ready_failed_writer
+    run cli release-evidence classify
+    assert_success
+    jq -e '.blocker==null and .predecessors[0].outcome=="failed_checks"' <<< "$output"
+}
+
+@test "a definitive no-send proof does not erase a verified admission block" {
+    scenario denied_retry_of_failed_writer
+    run cli release-evidence classify
+    assert_success
+    jq -e '.blocker.reason=="stale" and .predecessors[0].outcome=="awaiting_publication"' <<< "$output"
+}
+
+@test "a failed retry cannot erase a successful validation that was blocked" {
+    scenario failed_retry_after_block
+    run cli release-evidence classify
+    assert_success
+    jq -e --arg a "$A" '.blocker.after==$a and .predecessors[0].outcome=="awaiting_publication"' <<< "$output"
+}
+
+@test "offline validation errors abort classification without emitting a result" {
+    scenario invalid_ancestor
+    sed -i "s/^readonly boundary=.*/readonly boundary=1111111111111111111111111111111111111111/" \
+        "$CI_SCRIPTS/push-range.sh"
+    run --separate-stderr cli release-evidence classify
+    assert_failure 2
+    assert_output ''
+    [[ $stderr == *'cannot revalidate original predecessor range'* && $stderr == *"$A, run 72"* ]]
+}

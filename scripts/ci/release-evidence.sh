@@ -8,6 +8,8 @@ readonly workflow=image-build.yaml
 scripts=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=scripts/ci/release-history.sh
 source "$scripts/release-history.sh"
+# shellcheck source=scripts/ci/push-range.sh
+source "$scripts/push-range.sh"
 
 # jq variables are intentionally not expanded by Bash.
 # shellcheck disable=SC2016
@@ -338,9 +340,45 @@ collect() (
     mv -T -- "$dir/evidence.json" "$destination/evidence.json"
 )
 
+classify() (
+    local destination=$1 dir context=unknown context_run=unknown start tip outcome status
+    [[ -d $destination ]] || refuse 'expected private destination directory'
+    dir=$(mktemp -d -- "$destination/.classify.XXXXXX") || refuse 'cannot create scratch directory'
+    trap 'rm -rf -- "$dir"' EXIT
+    read -r context context_run < <(jq -er '
+        .event.after as $after | .pushes[] | select(.after==$after) |
+        [$after,(.run.id|tostring)] | @tsv
+    ' "$destination/evidence.json" 2>/dev/null) || refuse 'missing original push evidence'
+    jq -ecn --slurpfile evidence "$destination/evidence.json" --slurpfile facts "$destination/facts.json" \
+        -f "$scripts/release-outcomes.jq" > "$dir/classification" 2>/dev/null ||
+        refuse 'invalid collected evidence or publication facts'
+    jq -r '.predecessors[] | [.before,.after,.outcome] | @tsv' "$dir/classification" > "$dir/predecessors"
+    : > "$dir/validated"
+    while read -r start tip outcome; do
+        if [[ $outcome == fold ]]; then
+            status=0
+            validate_range "$start" "$tip" false "$dir" > /dev/null 2>&1 || status=$?
+            case $status in
+                0) outcome=failed_checks ;;
+                1) outcome=invalid_messages ;;
+                *) context=$tip
+                   context_run=$(jq -r --arg tip "$tip" '
+                       .pushes[] | select(.after==$tip) | .run.id | tostring
+                   ' "$destination/evidence.json")
+                   refuse 'cannot revalidate original predecessor range' ;;
+            esac
+        fi
+        jq -cn --arg before "$start" --arg after "$tip" --arg outcome "$outcome" \
+            '{$before,$after,$outcome}' >> "$dir/validated"
+    done < "$dir/predecessors"
+    jq -c --slurpfile predecessors "$dir/validated" '. + {$predecessors}' "$dir/classification"
+)
+
 if [[ ${1-} == collect && ( $# == 2 || $# == 3 ) ]]; then
     collect "${@:2}"
+elif [[ ${1-} == classify && $# == 2 ]]; then
+    classify "$2"
 else
-    echo 'usage: release-evidence.sh collect D [START_SHA]' >&2
+    echo 'usage: release-evidence.sh collect D [START_SHA] | classify D' >&2
     exit 2
 fi
