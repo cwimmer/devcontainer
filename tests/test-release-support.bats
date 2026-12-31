@@ -1552,26 +1552,33 @@ setup() {
     assert_output --partial 'historical workflow tree'
 }
 
-@test "an expired blocked run can be inspected and archived for owner review without writes" {
+@test "on day 31 a blocked run publishes its reviewed first local proposal after interruption" {
     recovery_history_A
     history_finish
     recovery_blocked_B
     recovery_source 101
+    recovery_fixture_clock 2027-01-30T16:05:00Z
     export ARCHIVE="$BATS_TEST_TMPDIR/owner" PIN="$BATS_TEST_TMPDIR/pin"
-    local before_writes
+    local before_writes before_tags
     before_writes=$(wc -l < "$REG/manifest.writes")
+    before_tags=$("$REAL_GIT" --git-dir="$REMOTE" for-each-ref refs/tags)
     GITHUB_ACTIONS=true run bash "$CI_SCRIPTS/recover-release.sh" inspect "$D" 101
     assert_failure
     assert_output --partial 'use the trusted local checkout'
     run cli recover-release inspect 101
     assert_success
-    jq -e '.action=="prepare" and .original_bundle==null' "$D/recovery.json"
+    jq -e --arg now "$RECOVERY_FIXTURE_NOW" '
+        .action=="prepare" and .original_bundle==null and .reruns_used==0 and
+        ($now|fromdateiso8601)-(.rerun_deadline|fromdateiso8601)>=86400
+    ' "$D/recovery.json"
     run cli recover-release prepare 101 "$ARCHIVE" B-first "$PIN"
     assert_success
     jq -e --arg b "$B" '.event.after==$b and .result.proposed_version=="v1.5.1"
         and .run_id==101 and .archive_id=="B-first" and .attempt==null' "$ARCHIVE/B-first/release.json"
     assert_equal "$(sha256sum < "$ARCHIVE/B-first/manifest.json" | cut -d ' ' -f1)" "$(<"$PIN")"
     assert_equal "$(wc -l < "$REG/manifest.writes")" "$before_writes"
+    assert_equal "$("$REAL_GIT" --git-dir="$REMOTE" for-each-ref refs/tags)" "$before_tags"
+    recovery_reviewed_identity "$ARCHIVE/B-first/release.json"
     authorize_fixture "$PIN" B-first
     export RELEASE_REGISTRY_WRITE_TOKEN=fixture-token
     local first
@@ -1592,15 +1599,10 @@ setup() {
     printf '[]\n' > "$FIXTURE_API/rulesets"
     run cli recover-release resume 101 "$ARCHIVE" B-first "$approved_sha" < "$APPROVAL"
     assert_success
-    assert_equal "$("$REAL_GIT" --git-dir="$REMOTE" rev-parse 'v1.5.1^{}')" "$B"
     assert_equal "$(wc -l < "$REG/manifest.writes")" "$((before_writes+14))"
-    local edition ref path
-    while IFS=$'\t' read -r edition ref; do
-        path=${ref##*/}
-        assert_equal "$(inventory_fixture_digest "$REG/repos/${path/:/\/}")" \
-            "$(jq -er --arg edition "$edition" '.digests[$edition]' "$ARCHIVE/B-first/review.json")"
-    done < <(jq -r '.targets.registry[:3][]|[.edition,.ref]|@tsv' "$ARCHIVE/B-first/release.json")
-    test ! -e "$ORACLE/historical-code-executed"
+    jq -e --arg now "$RECOVERY_FIXTURE_NOW" '.observed_at==$now' \
+        "$RELEASE_RECOVERY_REPORT_DIR/101-B-first/15-verified.json"
+    recovery_published_identity
 }
 
 @test "owner-approved Git-only recovery writes the original annotation after a denied push" {
@@ -1672,21 +1674,42 @@ setup() {
     assert_equal "$(<"$RECOVERY_CREDENTIAL_LOG")" $'Actions credential\nowner Git credential'
 }
 
-@test "fifty exhausted reruns retain the original validation for the blocked first proposal" {
+@test "fifty exhausted reruns publish the first local proposal using only original producers" {
     recovery_history_A
     history_finish
     recovery_blocked_B
     recovery_source 101
     exhaust_recovery_reruns 101
+    recovery_fixture_clock 2027-01-01T16:05:00Z
     export ARCHIVE="$BATS_TEST_TMPDIR/owner" PIN="$BATS_TEST_TMPDIR/pin"
+    local before_writes before_tags
+    before_writes=$(wc -l < "$REG/manifest.writes")
+    before_tags=$("$REAL_GIT" --git-dir="$REMOTE" for-each-ref refs/tags)
     run cli recover-release inspect 101
     assert_success
-    jq -e '.reruns_used==50 and .version=="v1.5.1" and .action=="prepare"' "$D/recovery.json"
+    jq -e --arg now "$RECOVERY_FIXTURE_NOW" '.reruns_used==50 and .version=="v1.5.1" and
+        .action=="prepare" and .original_bundle==null and $now<.rerun_deadline' "$D/recovery.json"
     run cli recover-release prepare 101 "$ARCHIVE" B-exhausted "$PIN"
     assert_success
-    jq -e '.archive_id=="B-exhausted" and .producers.amd64.attempt==1 and .producers.arm64.attempt==1' \
-        "$ARCHIVE/B-exhausted/release.json"
-    test ! -e "$ORACLE/historical-code-executed"
+    jq -e '
+        .event.after as $sha | .pushes[] | select(.after==$sha) | .run.attempts |
+        map(.run_attempt)==[range(1;52)] and
+        all(.[]; .status=="completed" and .conclusion=="failure") and
+        all(.[1:][]; (.jobs | map({name,conclusion}))==[
+            {name:"publication_ready",conclusion:"failure"}, {name:"release",conclusion:"skipped"}])
+    ' "$ARCHIVE/B-exhausted/evidence.json"
+    recovery_reviewed_identity "$ARCHIVE/B-exhausted/release.json"
+    assert_equal "$(wc -l < "$REG/manifest.writes")" "$before_writes"
+    assert_equal "$("$REAL_GIT" --git-dir="$REMOTE" for-each-ref refs/tags)" "$before_tags"
+    authorize_fixture "$PIN" B-exhausted
+    export RELEASE_REGISTRY_WRITE_TOKEN=fixture-token
+    fresh_runner
+    run cli recover-release resume 101 "$ARCHIVE" B-exhausted "$approved_sha" < "$APPROVAL"
+    assert_success
+    assert_equal "$(wc -l < "$REG/manifest.writes")" "$((before_writes+14))"
+    jq -e --arg now "$RECOVERY_FIXTURE_NOW" '.observed_at==$now' \
+        "$RELEASE_RECOVERY_REPORT_DIR/101-B-exhausted/15-verified.json"
+    recovery_published_identity
 }
 
 @test "reconcile proves zero before armed only from a complete terminal mutation list" {

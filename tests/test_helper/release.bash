@@ -1158,7 +1158,10 @@ recovery_blocked_B() {
     mkdir -p "$ORACLE" || return
     RECOVERY_HISTORICAL=true history_push 101 patch || return
     B=$after
-    history_begin 101 03 first && history_end blocked
+    history_begin 101 03 first && history_end blocked || return
+    fixture_job 101 1 10112 release skipped || return
+    artifact_edit jobs-101-1 '(.jobs[] | select(.name=="release")) |=
+        (.steps=[] | .started_at=null | .completed_at=null)'
 }
 
 recovery_deny_git() {
@@ -1178,17 +1181,91 @@ HOOK
 }
 
 exhaust_recovery_reruns() {
-    local run=$1 attempt
+    local run=$1 attempt minute
     for attempt in {2..51}; do
-        jq -c --argjson attempt "$attempt" '.run_attempt=$attempt' \
-            "$FIXTURE_API/run-$run" > "$FIXTURE_API/attempt-$run-$attempt" || return
-        jq -c --argjson attempt "$attempt" --argjson job "$((110000+attempt))" '
-            .jobs |= map(select(.name=="publication_ready")|.run_attempt=$attempt|.id=$job) |
-            .total_count=(.jobs|length)
+        printf -v minute '2026-12-31T16:%02d' "$((attempt-2))"
+        jq -c --argjson attempt "$attempt" --arg start "$minute:00Z" --arg end "$minute:10Z" \
+            '. + {run_attempt:$attempt,run_started_at:$start,updated_at:$end}' \
+            "$FIXTURE_API/attempt-$run-1" > "$FIXTURE_API/attempt-$run-$attempt" || return
+        jq -c --argjson attempt "$attempt" --argjson job "$((110000+2*attempt))" \
+            --arg start "$minute:00Z" --arg end "$minute:10Z" '
+            .jobs |= map(select(.name|IN("publication_ready","release")) | .run_attempt=$attempt |
+                if .name=="publication_ready" then
+                    . + {id:$job,started_at:$start,completed_at:$end,
+                        steps:[{name:"Resolve release readiness",number:1,status:"completed",
+                            conclusion:"failure",started_at:$start,completed_at:$end}]}
+                else .id=$job+1 end) | .total_count=(.jobs|length)
         ' "$FIXTURE_API/jobs-$run-1" > "$FIXTURE_API/jobs-$run-$attempt" || return
     done
     cp "$FIXTURE_API/attempt-$run-51" "$FIXTURE_API/run-$run" &&
         jq '{total_count:1,workflow_runs:[.]}' "$FIXTURE_API/run-$run" > "$FIXTURE_API/list-$GITHUB_SHA"
+}
+
+recovery_fixture_clock() {
+    export RECOVERY_FIXTURE_NOW=$1 REAL_RECOVERY_DATE
+    REAL_RECOVERY_DATE=$(type -P date) || return
+    mkdir -p "$ORACLE/bin" || return
+    cat > "$ORACLE/bin/date" <<'SH'
+#!/usr/bin/env bash
+if [[ $# == 2 && $1 == -u && $2 == +%FT%TZ ]]; then
+    printf '%s\n' "$RECOVERY_FIXTURE_NOW"
+else
+    exec "$REAL_RECOVERY_DATE" "$@"
+fi
+SH
+    cat > "$ORACLE/bin/docker" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "${0##*/}" >> "$ORACLE/build-attempts"
+exit 98
+SH
+    chmod +x "$ORACLE/bin/"{date,docker} || return
+    local tool
+    for tool in podman buildctl buildx buildah; do
+        ln -s docker "$ORACLE/bin/$tool" || return
+    done
+    export PATH="$ORACLE/bin:$PATH" RELEASE_TEST_PATH="$ORACLE/bin:$RELEASE_TEST_PATH"
+}
+
+recovery_reviewed_identity() {
+    local bundle=$1 arch id digest
+    jq -e --arg sha "$B" '
+        .event.after==$sha and .version=="v1.5.1" and .run_id==101 and
+        .attempt==null and .job_id==null and .admission==null
+    ' "$bundle" >/dev/null || return
+    for arch in amd64 arm64; do
+        id=10101
+        if [[ $arch == arm64 ]]; then id=10102; fi
+        digest=$(inventory_fixture_digest "$FIXTURE_API/zip-$id") || return
+        jq -e --arg arch "$arch" --argjson id "$id" --arg digest "$digest" '
+            .producers[$arch] | .attempt==1 and .job_id==$id and .id==$id and .digest==$digest
+        ' "$bundle" >/dev/null || return
+        jq -e --arg arch "$arch" --slurpfile original "$FIXTURE_API/source-$id" '
+            .records[$arch]==$original[0].records
+        ' "$bundle" >/dev/null || return
+    done
+    jq -ceS '{version,event,run_id,run_number,oid:.tag.oid,digests:.identity.digests}' \
+        "$bundle" > "$ORACLE/reviewed-identity"
+}
+
+recovery_published_identity() {
+    local version oid edition package file digest
+    read -r version oid < <(jq -r '[.version,.oid]|@tsv' "$ORACLE/reviewed-identity")
+    [[ $("$REAL_GIT" --git-dir="$REMOTE" rev-parse "refs/tags/$version") == "$oid" &&
+        $("$REAL_GIT" --git-dir="$REMOTE" rev-parse "refs/tags/$version^{}") == "$B" ]] || return 1
+    for edition in base opencode1 opencode2; do
+        package=devcontainer
+        if [[ $edition != base ]]; then package+=-$edition; fi
+        file="$REG/repos/$package/$version"
+        digest=$(inventory_fixture_digest "$file") || return
+        jq -e --arg edition "$edition" --arg digest "$digest" '.digests[$edition]==$digest' \
+            "$ORACLE/reviewed-identity" >/dev/null || return
+    done
+    "$REAL_GIT" --git-dir="$REMOTE" cat-file tag "$oid" | sed -n '6p' |
+        jq -e --slurpfile reviewed "$ORACLE/reviewed-identity" '
+            .==($reviewed[0] | {before:.event.before,after:.event.after,
+                run_id:(.run_id|tostring),run_number:(.run_number|tostring),digests})
+        ' >/dev/null || return
+    test ! -e "$ORACLE/historical-code-executed" && test ! -s "$ORACLE/build-attempts"
 }
 
 authorize_fixture() {
