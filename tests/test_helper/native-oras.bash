@@ -2,6 +2,10 @@
 set -euo pipefail
 
 registry_http() {
+    if [[ $# == 18 && ${14} == --request && ${15} == PUT ]]; then
+        registry_put "$@"
+        return
+    fi
     [[ $# == 16 && $1 == -q && $2 == --config && $3 == - && $4 == --proto &&
         $5 == =https && $6 == --silent && $7 == --show-error && $8 == --max-time &&
         $9 == 60 && ${10} == --dump-header && ${12} == --output &&
@@ -10,7 +14,7 @@ registry_http() {
     read -r auth
     read -r accept
     [[ $accept == 'header = "Accept: application/vnd.oci.image.index.v1+json, application/json"' ]] || exit 98
-    if [[ $target =~ ^https://ghcr\.io/token\?service=ghcr\.io\&scope=repository:cwimmer/(devcontainer|devcontainer-opencode1|devcontainer-opencode2):pull$ ]]; then
+    if [[ $target =~ ^https://ghcr\.io/token\?service=ghcr\.io\&scope=repository:cwimmer/(devcontainer|devcontainer-opencode1|devcontainer-opencode2):pull(,push)?$ ]]; then
         [[ $auth == 'header = "Authorization: Basic Zml4dHVyZTpmaXh0dXJlLXRva2Vu"' && $body == - ]] || exit 98
         printf 'HTTP/2 200\r\n\r\n' > "$headers"
         printf '{"token":"fixture-%s"}\n' "${BASH_REMATCH[1]}"
@@ -79,6 +83,36 @@ registry_http() {
             fi ;;
         *) exit 98 ;;
     esac
+}
+
+registry_put() {
+    [[ $1 == -q && $2 == --config && $3 == - && $4 == --proto && $5 == =https &&
+        $6 == --silent && $7 == --show-error && $8 == --max-time && $9 == 60 &&
+        ${10} == --output && ${12} == --write-out && ${13} == '%{http_code}' &&
+        ${16} == --data-binary && ${17} == @/* &&
+        ${18} =~ ^https://ghcr\.io/v2/cwimmer/(devcontainer|devcontainer-opencode1|devcontainer-opencode2)/manifests/([a-zA-Z0-9_][a-zA-Z0-9_.-]*)$ ]] || exit 98
+    local package=${BASH_REMATCH[1]} tag=${BASH_REMATCH[2]} body=${11} file=${17#@}
+    local auth content_type ref="ghcr.io/cwimmer/${BASH_REMATCH[1]}:${BASH_REMATCH[2]}"
+    read -r auth
+    read -r content_type
+    [[ $auth == "header = \"Authorization: Bearer fixture-$package\"" &&
+        $content_type == 'header = "Content-Type: application/vnd.oci.image.index.v1+json"' ]] || exit 98
+    printf '%s\n' "$ref" >> "$REG/manifest.writes"
+    case $ref in
+        "${REJECT_PUT-}")
+            printf '{"errors":[{"code":"MANIFEST_INVALID","message":"manifest invalid"}]}\n' > "$body"
+            printf 400
+            return ;;
+        "${DELAY_PUT-}")
+            cp -- "$file" "$REG/delayed-index"
+            printf '%s\n' "$ref" > "$REG/delayed-ref"
+            return 28 ;;
+    esac
+    cp -- "$file" "$REG/repos/$package/$tag"
+    printf '%s\n' "$ref" >> "$REG/tags"
+    if [[ $ref == "${LOSE_REPLY-}" ]]; then return 28; fi
+    : > "$body"
+    printf 201
 }
 
 if [[ ${0##*/} == curl ]]; then

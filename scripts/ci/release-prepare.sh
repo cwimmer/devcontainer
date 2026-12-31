@@ -13,6 +13,14 @@ readonly exact='^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$'
 readonly prepare_defs='
     def sha: type=="string" and test("^[0-9a-f]{40}\\z") and .!="0"*40;
     def posint: type=="number" and (tostring|test("^[1-9][0-9]*\\z"));
+    def hex: type=="string" and test("^[0-9a-f]{64}\\z");
+    def owner: type=="object" and keys==["digest","id"] and
+        (.id|posint) and (.digest|type=="string" and test("^sha256:[0-9a-f]{64}\\z"));
+    def admission:
+        keys==["action","identity_sha256","owner","readiness_attempt","readiness_job_id","run_id","schema"] and
+        .schema==1 and (.identity_sha256|hex) and
+        (.run_id|posint) and (.readiness_job_id|posint) and (.readiness_attempt|posint) and
+        (if .action=="prepare" then .owner==null elif .action=="resume" then (.owner|owner) else false end);
 '
 context=${GITHUB_SHA:-unknown}
 context_run=${GITHUB_RUN_ID:-unknown}
@@ -25,7 +33,7 @@ decision() {
 }
 
 fail() {
-    if [[ ${command-} == decide ]]; then decision blocked "$1"; fi
+    if [[ ${command-} == decide || ${command-} == ready ]]; then decision blocked "$1"; fi
     printf 'Release preparation: %s (push %s, run %s)\n' "$1" "$context" "$context_run" >&2
     exit 2
 }
@@ -131,13 +139,18 @@ decide() {
             (.blocker==null or (.blocker.reason|type=="string" and length>0)))
     ' "$destination/classification.json" > "$scratch/classification" || fail invalid_classification
     if jq -e '.blocker!=null' "$scratch/classification" >/dev/null; then
-        fail "$(jq -r '.blocker.reason' "$scratch/classification")"
+        fail "$(jq -r '.blocker | "\(.reason): blocking push \(.after), run \(.run_id)"' "$scratch/classification")"
     fi
     writes=$(jq -er --arg sha "$after" '.[$sha].writes' "$scratch/facts") || fail missing_original_fact
     disposition=$(jq -r '.disposition.kind // "new"' "$scratch/classification")
     case "$disposition/$writes" in
         new/zero|completed/complete|included/zero) ;;
-        new/partial|new/uncertain) fail resume_requires_reconciliation ;;
+        new/partial|new/uncertain)
+            local original_version
+            original_version=$(jq -er '.data.version' "$destination/owner.json") ||
+                fail resume_requires_reconciliation
+            decision resume possible_write "$original_version"
+            return ;;
         *) fail inconsistent_original_fact ;;
     esac
     jq -e '.unpaired==[]' "$scratch/inventory" >/dev/null || fail unpaired_release_inventory
@@ -208,6 +221,187 @@ hash_file() {
     local sum
     sum=$(sha256sum < "$1") || return
     printf '%s' "${sum%% *}"
+}
+
+restore_identity() {
+    jq -ceS --slurpfile e "$scratch/evidence" --slurpfile push "$scratch/push" \
+        --slurpfile classification "$destination/classification.json" '
+        $push[0] as $p | .data.identity |
+        select(.event==$e[0].event and .activation==$e[0].activation and
+            .activity==($p|{id:.activity_id,timestamp}) and
+            .run_id==$p.run.id and .run_number==$p.run.run_number and
+            .predecessors==$classification[0].predecessors)
+    ' "$destination/owner.json" > "$scratch/identity" || fail mismatched_original_identity
+    mv -T -- "$scratch/identity" "$destination/identity.json"
+}
+
+emit_readiness() {
+    local action=$1 identity_sha256 read_job owner=null
+    # `ready` runs in both jobs. Only a currently executing readiness
+    # gate may grant approval on behalf of that job.
+    read_job=$(jq -ce '
+        [.run.attempts[-1].jobs[] | select(.name=="publication_ready" and .status=="in_progress")] |
+        select(length==1) | .[0].id
+    ' "$scratch/push") || return 0
+    printf 'action=%s\n' "$action" >> "${GITHUB_OUTPUT:-/dev/null}"
+    [[ $action == prepare || $action == resume ]] || return 0
+    if [[ $action == resume ]]; then
+        owner=$(jq -ce '{id,digest}' "$destination/owner.json") || fail missing_resume_owner
+    fi
+    identity_sha256=$(hash_file "$destination/identity.json") || fail missing_current_identity
+    jq -cnS --arg action "$action" --arg identity_sha256 "$identity_sha256" \
+        --argjson run_id "$context_run" --argjson readiness_job_id "$read_job" \
+        --argjson readiness_attempt "$GITHUB_RUN_ATTEMPT" --argjson owner "$owner" '
+        {schema:1,$readiness_job_id,$readiness_attempt,$run_id,$action,$identity_sha256,$owner}
+    ' > "$scratch/gate"
+    {
+        printf 'admission_b64='
+        base64 -w0 "$scratch/gate"
+        printf '\nadmission_sha256=%s\n' "$(hash_file "$scratch/gate")"
+    } >> "${GITHUB_OUTPUT:-/dev/null}"
+}
+
+ready() {
+    local action version digest
+    rm -f -- "$destination"/{admitted,admission,baseline,classification,decision,facts,identity,owner,superseded}.json
+    # Retain the full post-activation Activity chain until reconciliation
+    # proves there is no older unresolved proposal outside a narrower bound.
+    bash "$scripts/release-inventory.sh" scan "$destination"
+    bash "$scripts/release-evidence.sh" collect "$destination"
+    bash "$scripts/release-artifacts.sh" select "$destination" evidence-only
+    bash "$scripts/release-publish.sh" reconcile "$destination"
+    bash "$scripts/release-evidence.sh" classify "$destination" > "$scratch/classification"
+    mv -T -- "$scratch/classification" "$destination/classification.json"
+    decide
+    action=$(jq -er .action "$destination/decision.json")
+    case $action in
+        prepare|resume) bash "$scripts/release-evidence.sh" authority "$destination" ;;
+    esac
+    case $action in
+        prepare)
+            if [[ ! -e $destination/baseline.json ]]; then
+                bash "$scripts/release-evidence.sh" migration "$destination" > "$scratch/baseline"
+                mv -T -- "$scratch/baseline" "$destination/baseline.json"
+            fi
+            bash "$scripts/release-artifacts.sh" select "$destination"
+            render
+            version=$(jq -er .version "$destination/decision.json")
+            digest=$(hash_file "$destination/identity.json")
+            jq -ce --arg hash "$digest" --arg sha "$after" '
+                [.bundles[]|select(.data.event.after==$sha and .data.identity_sha256==$hash)] |
+                if length>1 then error("ambiguous reusable proposal") else .[] end
+            ' "$destination/selection.json" > "$scratch/reusable" || {
+                [[ $? == 4 ]] || fail ambiguous_reusable_proposal
+            }
+            if [[ -s $scratch/reusable ]]; then
+                mv -T -- "$scratch/reusable" "$destination/owner.json"
+                decision resume identical_proposal "$version"
+                action=resume
+            else
+                jq -ce --arg sha "$after" --slurpfile facts "$destination/facts.json" '
+                    [.bundles[]|select(.data.event.after==$sha)] | last |
+                    select(.!=null and $facts[0][$sha].writes=="zero") |
+                    {id,digest,attempt,proof:$facts[0][$sha].proof}
+                ' "$destination/selection.json" > "$scratch/superseded" ||
+                    { [[ $? == 4 ]] || fail invalid_supersession; }
+                if [[ -s $scratch/superseded ]]; then
+                    mv -T -- "$scratch/superseded" "$destination/superseded.json"
+                fi
+            fi ;;
+        resume|replay)
+            if [[ -e $destination/owner.json ]]; then restore_identity; fi ;;
+    esac
+    emit_readiness "$action"
+}
+
+resume() {
+    local job hash
+    rm -f -- "$destination/resume.json"
+    load_context
+    hash=$(hash_file "$destination/admission.json") || fail missing_admission
+    job=$(jq -er --arg attempt "$GITHUB_RUN_ATTEMPT" '
+        .run.attempts[-1] | select((.run_attempt|tostring)==$attempt and .status=="in_progress") |
+        [.jobs[]|select(.name=="release" and .status=="in_progress")] |
+        select(length==1) | .[0].id
+    ' "$scratch/push") || fail missing_running_publisher
+    jq -ceS --arg hash "$hash" --argjson job_id "$job" --argjson attempt "$GITHUB_RUN_ATTEMPT" \
+        --slurpfile approval "$destination/admission.json" --slurpfile admitted "$destination/admitted.json" '
+        {id,digest} as $proposal | $approval[0] as $a |
+        select($admitted==[{operation:"resume",identity_sha256:.data.identity_sha256,
+            owner:$proposal,admission_sha256:$hash}]) |
+        select(.attempt<$attempt and
+            (if $a.action=="prepare" then .data.admission==$a
+             else $a.owner==$proposal and .data.identity_sha256==$a.identity_sha256 end)) |
+        .data | {event,run_id,run_number} + {schema:1,$attempt,$job_id,$proposal,admission:$a}
+    ' "$destination/owner.json" > "$scratch/resume" || fail inconsistent_resume_envelope
+    mv -T -- "$scratch/resume" "$destination/resume.json"
+}
+
+admit() {
+    local identity_sha256 admission_sha256 action operation owner=null
+    rm -f -- "$destination"/{admitted,admission}.json
+    load_context
+    [[ ${READY_ACTION-} =~ ^(prepare|resume)$ && ${ADMISSION_SHA256-} =~ ^[0-9a-f]{64}$ &&
+        -n ${ADMISSION_B64-} && ${#ADMISSION_B64} -le 4096 ]] || fail missing_writable_admission
+    base64 --decode <<< "$ADMISSION_B64" > "$scratch/decoded" 2>/dev/null ||
+        fail invalid_admission_encoding
+    [[ $(base64 -w0 "$scratch/decoded") == "$ADMISSION_B64" ]] || fail noncanonical_admission_encoding
+    admission_sha256=$(hash_file "$scratch/decoded") || fail unreadable_admission
+    [[ $admission_sha256 == "$ADMISSION_SHA256" ]] || fail admission_digest_mismatch
+    jq -cesS --arg run "$context_run" --arg action "$READY_ACTION" "$prepare_defs"'
+        select(length==1) | .[0] | select(admission and .action==$action and (.run_id|tostring)==$run)
+    ' "$scratch/decoded" > "$scratch/admission" || fail invalid_admission
+    cmp -s "$scratch/admission" "$scratch/decoded" || fail noncanonical_admission
+    jq -e --slurpfile approval "$scratch/admission" '
+        def jobs($name):
+            [.run.attempts[] | .run_attempt as $attempt |
+                [.jobs[]|select(.name==$name)] |
+                if length>1 then error("ambiguous job") else .[] | . + {$attempt} end];
+        def passed: .status=="completed" and .conclusion=="success";
+        $approval[0] as $a | (jobs("publication_ready")|last) as $ready |
+        ($ready|passed) and $ready.id==$a.readiness_job_id and $ready.attempt==$a.readiness_attempt and
+        (jobs("build")|last|passed) and
+        .run.run_attempt as $current |
+        (jobs("release")|last | .status=="in_progress" and .attempt==$current)
+    ' "$scratch/push" >/dev/null || fail invalid_effective_readiness_or_publisher
+    action=$(jq -er --arg run "$context_run" 'select((.run_id|tostring)==$run)|.action' \
+        "$destination/decision.json") || fail missing_current_decision
+    [[ $action =~ ^(prepare|resume|replay)$ ]] || fail admission_cannot_authorize_current_decision
+    identity_sha256=$(hash_file "$destination/identity.json") || fail missing_current_identity
+    jq -e --arg hash "$identity_sha256" '.identity_sha256==$hash' "$scratch/admission" >/dev/null ||
+        fail fresh_admission_required
+    case "$READY_ACTION/$action" in
+        prepare/prepare)
+            [[ ! -e $destination/owner.json ]] || fail competing_proposal
+            if [[ -e $destination/superseded.json ]]; then
+                jq -e --slurpfile a "$scratch/admission" '.attempt<$a[0].readiness_attempt' \
+                    "$destination/superseded.json" >/dev/null || fail fresh_admission_required
+            fi
+            operation=prepare ;;
+        prepare/resume|resume/resume|prepare/replay|resume/replay)
+            owner=$(jq -ce --arg hash "$identity_sha256" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+                --slurpfile a "$scratch/admission" "$prepare_defs"'
+                select(.data.identity_sha256==$hash and .attempt<($attempt|tonumber) and
+                    (if $a[0].action=="prepare" then .data.admission==$a[0]
+                     else $a[0].owner=={id,digest} end)) |
+                {id,digest} | select(owner)
+            ' "$destination/owner.json") || fail inconsistent_admission_owner
+            if [[ $action == replay ]]; then
+                jq -e --arg observed "$after" --argjson owner "$owner" '
+                    .[$observed] | .writes=="complete" and .owner==$owner and .git_attempted==true
+                ' "$destination/facts.json" >/dev/null || fail unexplained_git_completion
+                operation=complete
+            else
+                operation=resume
+            fi ;;
+        *) fail incompatible_admission_transition ;;
+    esac
+    jq -cnS --arg operation "$operation" --arg identity_sha256 "$identity_sha256" \
+        --argjson owner "$owner" --arg admission_sha256 "$admission_sha256" \
+        '{$operation,$identity_sha256,$owner,$admission_sha256}' > "$scratch/admitted"
+    mv -T -- "$scratch/admission" "$destination/admission.json"
+    mv -T -- "$scratch/admitted" "$destination/admitted.json"
+    printf 'operation=%s\n' "$operation" >> "${GITHUB_OUTPUT:-/dev/null}"
 }
 
 escape_summary() {
@@ -388,6 +582,11 @@ freeze() {
         select(length==1) | .[0] | select(.status=="in_progress" and (.id|posint)) | .id
     ' "$scratch/push") || fail missing_running_publisher
     base64 -w0 "$destination/prepared/tag" > "$scratch/tag-b64"
+    if [[ -f $destination/superseded.json ]]; then
+        cp -- "$destination/superseded.json" "$scratch/superseded"
+    else
+        printf 'null\n' > "$scratch/superseded"
+    fi
     for edition in "${editions[@]}"; do
         base64 -w0 "$destination/prepared/$edition" > "$scratch/index-b64"
         jq -cn --arg edition "$edition" --rawfile bytes "$scratch/index-b64" --slurpfile digests "$scratch/digests" \
@@ -400,10 +599,12 @@ freeze() {
         --slurpfile request "$destination/request.json" --slurpfile result "$destination/result.json" \
         --slurpfile amd64 "$scratch/amd64.json" --slurpfile arm64 "$scratch/arm64.json" \
         --slurpfile push "$scratch/push" --slurpfile indexes "$scratch/index-rows" \
+        --slurpfile superseded "$scratch/superseded" \
         --rawfile tag_bytes "$scratch/tag-b64" --rawfile summary "$destination/prepared/summary" '
         $identity[0] | {event,activity,activation,run_id,run_number,workflow_path,version,targets,producers,predecessors} +
         {schema:1,$attempt,$job_id,identity:$identity[0],$identity_sha256,admission:$admission[0],$admission_sha256,
-         baseline:$baseline[0],migration:(if .prior_release==null then $inventory[0].migration else null end),
+          baseline:$baseline[0],migration:(if .prior_release==null then $inventory[0].migration else null end),
+          superseded:$superseded[0],
          request:$request[0],result:$result[0],records:{amd64:$amd64[0],arm64:$arm64[0]},
          jobs:[$push[0].run.attempts[] | .run_attempt as $attempt |
              .jobs[] | select(.id as $id | (.name=="build" or .name=="publication_ready" or
@@ -414,8 +615,8 @@ freeze() {
     cat -- "$destination/prepared/summary" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
 
-[[ $# == 2 && -d $2 && $1 =~ ^(decide|render|freeze)$ ]] ||
-    fail 'usage: decide D | render D | freeze D'
+[[ $# == 2 && -d $2 && $1 =~ ^(decide|render|freeze|ready|admit|resume)$ ]] ||
+    fail 'usage: decide D | render D | freeze D | ready D | admit D | resume D'
 command=$1
 destination=$(cd -- "$2" && pwd -P)
 scratch=$(mktemp -d -- "$destination/.prepare.XXXXXX")

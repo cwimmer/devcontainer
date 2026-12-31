@@ -4,7 +4,9 @@ set -euo pipefail
 if [[ ${0##*/} == curl ]]; then
     [[ $# == 13 ]] || exit 98
     [[ $* == '-q --fail --silent --proto =https --max-time 60 --output '* &&
-        ( $9 == "$D"/.artifacts.*/* || $9 == "$D"/verified-artifacts.*/* ) ]] || exit 98
+        ( $9 == "$D"/.artifacts.*/* || $9 == "$D"/verified-artifacts.*/* ||
+          $9 == "$D"/.publish.*/recheck/.artifacts.*/* ||
+          $9 == "$D"/.publish.*/recheck/verified-artifacts.*/* ) ]] || exit 98
     output=$9
     shift 9
     # Authenticated request never follows a redirect; the second request

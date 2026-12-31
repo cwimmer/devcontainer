@@ -1,0 +1,230 @@
+# Inputs are authenticated observations, not declarations from the publisher.
+def passed: .status=="completed" and .conclusion=="success";
+def failed: .status=="completed" and (.conclusion|IN("failure","cancelled"));
+def skipped: .status=="completed" and .conclusion=="skipped";
+def queued: (.status|IN("queued","requested","pending","waiting")) and
+    all(.jobs[]; .status|IN("queued","requested","pending","waiting"));
+def gate($name):
+    [.jobs[]|select(.name==$name)] |
+    if length<=1 then first // null else error("ambiguous job: \($name)") end;
+def step($name): [.steps[]|select(.name==$name)] | if length==1 then .[0] else null end;
+def phase($n): if $n==15 then "git-final" else "registry-\(if $n<10 then "0" else "" end)\($n)" end;
+def writes:
+    [.steps[]? | select(.name|test("^(registry-(0[1-9]|1[0-4])|git-final)\\z"))] | sort_by(.number);
+def exact_steps:
+    map(.name)==[range(1;16)|phase(.)];
+def terminal_prefix:
+    exact_steps and all(.[]; .status=="completed") and
+    ([.[] | if passed then 0 elif skipped then 2 else 1 end] as $sequence |
+        $sequence==($sequence|sort) and ([$sequence[]|select(.==1)]|length)<=1);
+def ref: {id,digest};
+def stop($reason): {writes:"unknown",publication:"blocked",$reason,proof:[]};
+def unresolved($writes;$reason): {$writes,publication:"unresolved",$reason,proof:[]};
+def proof($basis;$job;$steps;$artifact;$reason):
+    {$basis,job_id:$job.id,steps:($steps|map(.number)),$artifact,$reason};
+def admitted:
+    (.build|passed) and (.ready|passed) and (.writer|step("Admit publication")|passed);
+def observations($inventory):
+    [$inventory.registry[] | {key:.ref,value:.digest}] +
+    [$inventory.git.tags[] | {key:.ref,value:.oid}] | from_entries;
+def executions($selection;$push):
+    [$push.run.attempts[]|select(queued|not)] |
+    [foreach .[] as $a ({}; {
+        attempt:$a.run_attempt, terminal:($a.status=="completed"),
+        build:(($a|gate("build")) // .build), ready:(($a|gate("publication_ready")) // .ready),
+        writer:($a|gate("release")), build_attempt:(if ($a|gate("build"))!=null then $a.run_attempt else .build_attempt end),
+        ready_attempt:(if ($a|gate("publication_ready"))!=null then $a.run_attempt else .ready_attempt end)
+    }; . + (
+        . as $x | ([$selection.bundles[],$selection.resumes[]]|map(select(.job_id==$x.writer.id))) as $archives |
+        ($archives[0] // null) as $archive |
+        {archive:$archive,owner:(if $archive==null then null
+            elif $archive.data.proposal==null then $archive|ref else $archive.data.proposal end),
+         receipt:([$selection.outcomes[]|select(.job_id==$x.writer.id)]|first // null),
+         mutations:($x.writer|writes)}
+    ))];
+def evaluated($checked):
+    . as $x | .receipt.data as $r | .mutations as $m |
+    if .receipt!=null and ($r.readiness_job_id!=.ready.id or $r.readiness_attempt!=.ready_attempt or
+        ($r.proposal!=.owner and ($r.proposal!=null or $r.phase!="preflight")) or
+        (.archive!=null and $r.admission_sha256!=$checked[.archive.id|tostring].admission_sha256)) then
+        {conflict:"contradictory_outcome_binding"}
+    elif .archive!=null and (.archive.data.admission | .readiness_job_id!=$x.ready.id or
+        .readiness_attempt!=$x.ready_attempt) then {conflict:"contradictory_archive_admission"}
+    elif (.terminal|not) or (.writer!=null and .writer.status!="completed") then
+        {conflict:"active_writer"}
+    elif (.writer==null or (.writer|skipped)) and (.build|failed) then
+        {proof:proof("unreachable";.build;[];null;"validation")}
+    elif (.writer==null or (.writer|skipped)) and .ready.status=="completed" and (.ready|passed|not) then
+        {blocked:true,proof:proof("unreachable";.ready;[];null;"readiness")}
+    elif (.writer|skipped) and .archive==null and .receipt==null and (.ready|passed) then
+        {blocked:true}
+    elif .writer==null or (.writer|skipped) then
+        {conflict:"missing_writer_evidence"}
+    elif ($m|terminal_prefix|not) then
+        {conflict:"incomplete_or_contradictory_mutation_steps"}
+    elif all($m[]; skipped) then
+        if $r!=null and ($r.request!=null or $r.verified!=[] or
+            ($r.phase|IN("armed","preflight")|not) or
+            ($r.reason|IN("definitive_rejection","possible_write","verified"))) then
+            {conflict:"contradictory_outcome_for_skipped_mutations"}
+        else
+            (if (admitted and (.writer|failed)) and
+                (($r.reason|IN("cancelled_before_send","failed_before_send")) or
+                    ($r==null and (.writer|step("armed")|skipped) and
+                        all(.writer.steps[];.conclusion!="failure"))) then
+                ($r.reason // (if .writer.conclusion=="cancelled" then "cancelled_before_send"
+                               else "failed_before_send" end))
+             else null end) as $reason |
+            {blocked:($reason==null),fold:($reason!=null),proof:
+                proof("all_skipped";.writer;$m;(.archive|if .==null then null else ref end);
+                    ($reason // $r.reason // "not_admitted"))}
+        end
+    elif (admitted|not) or (.writer|step("armed")|passed|not) or .owner==null or
+        (.writer|step("Admit publication")|.number)>=(.writer|step("armed")|.number) or
+        (.writer|step("armed")|.number)>=$m[0].number or .archive.step_number>=(.writer|step("armed")|.number) then
+        {conflict:"started_mutation_without_authenticated_owner"}
+    else
+        ([$m[]|select(skipped|not)]|length) as $started |
+        ([$m[]|select(passed)]|length) as $verified |
+        if $r!=null and
+            (any($r.verified[]; .ordinal>$started) or
+             ([$r.verified[].ordinal]!=[range(1;($r.verified|length)+1)]) or
+             (.writer|step("Collect outcome")|.number)<=$m[-1].number or
+             ($r.request!=null and ($r.request.ordinal!=$started or $r.phase!=phase($started) or
+                ($r.request|.sends!=1 or .redirects!=0 or .retries!=0)))) then
+            {conflict:"contradictory_outcome_for_started_mutation"}
+        elif $started==1 and $verified==0 and (.writer|failed) and ($r.reason=="definitive_rejection" and
+            $checked[.receipt.id|tostring].rejected) then
+            {fold:true,proof:proof("rejected";.writer;[$m[0]];(.receipt|ref);$r.reason)}
+        elif $started==1 and $verified==0 and (.writer|failed) and
+            ($r.reason|IN("failed_before_send","cancelled_before_send","authority","stale","collision","invalid_evidence")) and
+            $r.phase==phase(1) and $r.request==null and $r.verified==[] then
+            ($r.reason|IN("failed_before_send","cancelled_before_send")) as $fold |
+            {$fold,blocked:($fold|not),proof:proof("pre_send";.writer;[$m[0]];(.receipt|ref);$r.reason)}
+        else
+            {owner:.owner,$started,verified:([$verified,(($r.verified // [])|map(.ordinal)|max // 0)]|max),
+                readback_end:(if any($r.verified[]?; .ordinal==15) then
+                    (.writer|step("Collect outcome")|.completed_at) else null end),
+                uncertain_aliases:(if $started>3 and $started<15 and $started>$verified
+                    and all($r.verified[]?; .ordinal!=$started) then [$started] else [] end)}
+        end
+    end | . + {attempt:$x.attempt};
+def targets: .data.targets | .registry + [.git];
+def prefix($observed;$archive;$claims):
+    ($claims|map(.started)|max) as $started |
+    ($claims|map(.verified)|max) as $verified |
+    ($archive|targets) as $targets |
+    [$targets|to_entries[] | (.key+1) as $n | .value as $target |
+        $observed[$target.ref] as $actual |
+        .value + {$n,$actual,
+            valid:(if $n<=$verified then $actual==$target.desired
+                   elif $n<=$started then $actual==$target.desired or $actual==$target.prior
+                   else $actual==$target.prior end)}] as $rows |
+    if any($rows[]; .valid|not) then {conflict:"destination_drift"}
+    else {
+        matched: ([$rows[]|select(.n<=$started and .actual==.desired and .prior!=.desired)]|length),
+        git_attempted:($started==15),
+        uncertain_alias: any($claims[].uncertain_aliases[]; . as $n | $rows[$n-1].actual!=$rows[$n-1].desired)
+    } end;
+def original_context($push;$run;$claims):
+    [$run[] | . as $x | select(any($claims[];.attempt==$x.attempt and .started==15)) |
+        .writer | step("git-final") | .started_at] as $starts |
+    ($claims|map(.readback_end|select(.!=null))|min) as $end |
+    if $end!=null and ($starts|length)>0 and all($starts[];.!=null) and ($starts|min)<=$end then
+        {tag:$push.tag,sha:$push.sha,run_id:$push.run.id,start:($starts|min),$end}
+    else null end;
+def resolve($inventory;$selection;$observed;$checked;$original):
+    . as $push | executions($selection;.) as $executions |
+    [ $executions[] | select(
+        # The original job may be waiting on readiness, or inside its
+        # preflight. The pre-arm path separately verifies its exact upload.
+        ($push.after==$original and .attempt==$push.run.run_attempt and
+          (.terminal|not) and
+          (.writer==null or (.writer.status=="in_progress" and .archive==null and
+            all(.mutations[]; skipped or (.status!="completed" and .started_at==null)))))|not) |
+        evaluated($checked) ] as $outcomes |
+    [$outcomes[]|select(.owner!=null)] as $claims |
+    [$outcomes[]|.proof|select(.!=null)] as $proof |
+    ($inventory.completed[$push.after] // []) as $completed |
+    if any($outcomes[];.conflict!=null) then stop(first($outcomes[].conflict|select(.!=null)))
+    elif ($completed|length)>1 or (($claims|map(.owner)|unique)|length)>1 then stop("competing_proposals")
+    elif ($completed|length)==1 then
+        $completed[0] as $tag |
+        ([$selection.bundles[]|select((ref) == $claims[0].owner)]|first // null) as $archive |
+        if $tag.before!=$push.before or $tag.run!=($push.run|{id:(.id|tostring),number:(.run_number|tostring)}) or
+            $archive==null or ($archive.data.targets.git.desired!=$tag.oid) or
+            $archive.data.identity.digests!=$tag.digests or all($claims[];.started!=15) or
+            any($claims[]; .uncertain_aliases!=[]) then
+            stop("unexplained_git_completion")
+        else
+            {writes:"complete",publication:"completed",reason:"verified",$proof,
+                owner:($archive|ref),git_attempted:true,covering_release:($tag|{tag,sha})} +
+            (original_context($tag;$executions;$claims) |
+                if .==null then {} else {original_context:.} end)
+        end
+    elif ($claims|length)>0 then
+        ([$selection.bundles[]|select((ref)==$claims[0].owner)]|first // null) as $archive |
+        prefix($observed;$archive;$claims) as $progress |
+        if $progress.conflict!=null then stop($progress.conflict)
+        elif $progress.uncertain_alias then
+            unresolved("uncertain";"unsettled_alias") + {owner:$claims[0].owner}
+        else unresolved((if $progress.matched>0 then "partial" else "uncertain" end);"possible_write") +
+            {owner:$claims[0].owner,git_attempted:$progress.git_attempted}
+        end
+    else
+        ($outcomes[-1] // {}) as $last |
+        {writes:"zero",publication:(if $last.blocked then "blocked"
+            elif $last.fold then "failed_zero" else "not_admitted" end),
+            reason:($last.proof.reason // "preflight"),$proof}
+    end;
+
+def refmap($rows): [$rows[] | {key:.ref,value:.desired}] | from_entries;
+def crosscheck($i;$s;$e;$observed):
+    . as $facts |
+    [ $e.pushes[].after as $sha | $facts[$sha] |
+        select(.writes=="complete") | .owner as $owner |
+        $s.bundles[] | select((ref)==$owner) ] as $complete |
+    [ $facts|to_entries[].value | select(.writes|IN("partial","uncertain")) |
+        .owner as $owner | $s.bundles[]|select((ref)==$owner) ] as $pending |
+    [$s.bundles[] | select(.data.baseline.prior_release==null)] as $activation |
+    ($pending[0].data.migration // $complete[0].data.migration // $activation[0].data.migration // []) as $migration |
+    ([$migration[] | {key:.ref,value:.digest}] | from_entries) as $initial |
+    (reduce $complete[] as $done ({expected:$initial,prior:null,consistent:true};
+        . as $history |
+        .consistent = (.consistent and $done.data.baseline.prior_release==.prior and
+            all($done|targets[]; . as $target | $history.expected[$target.ref]==$target.prior)) |
+        .expected += (refmap($done.data.targets.registry) + refmap([$done.data.targets.git])) |
+        .prior={tag:$done.data.version,oid:$done.data.tag.oid,sha:$done.data.event.after}
+    )) as $history |
+    $history.expected as $expected |
+    (if ($pending|length)==1 then ($pending[0]|targets|map(.ref)) else [] end) as $moving |
+    ([($expected|keys[]), ($observed|keys[])]|unique) as $refs |
+    if any($facts[];.writes=="unknown") then .
+    elif ($pending|length)>1 then
+        map_values(if .writes|IN("partial","uncertain") then stop("competing_proposals") else . end)
+    elif any($i.completed[][].sha; $facts[.].writes!="complete") then
+        .[$e.event.after]=stop("unverified_release_history")
+    elif ($complete|length)>0 and ($complete[0].data.event|{before,after})!=$e.activation then
+        .[$e.event.after]=stop("missing_activation_completion")
+    elif $history.consistent==false then
+        .[$e.event.after]=stop("contradictory_completed_history")
+    elif any($refs[]; . as $ref | ($moving|index($ref))==null and
+        ($ref|test(":(v[0-9]+(\\.[0-9]+){0,2}|latest|opencode2?)\\z|^refs/tags/v[0-9]+(\\.[0-9]+){2}\\z")) and
+        (($initial=={} and $complete==[] and ($ref|test(":(latest|opencode|opencode2)$")))|not) and
+        $expected[$ref]!=$observed[$ref]) then
+        .[$e.event.after]=stop("unexplained_destination_drift")
+    elif ($pending|length)==1 and any($pending[0]|targets[];
+        . as $target | $expected[$target.ref]!=$target.prior) then
+        .[$pending[0].data.event.after]=stop("frozen_baseline_drift")
+    else . end;
+
+$evidence[0] as $e | $inventory[0] as $i | $selection[0] as $s | $checked[0] as $c |
+observations($i) as $observed |
+def direct: [.[] | select(.ref|test("^refs/tags/v(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*)){2}\\z")) |
+    {ref,oid}] | sort_by(.ref);
+if $e.head!=$i.git.head or ($i.git.tags|direct)!=($e.tags|direct) then
+    error("Git inventory disagrees with collected evidence")
+else
+    [$e.pushes[] | {key:.after,value:resolve($i;$s;$observed;$c;$e.event.after)}] |
+    from_entries | crosscheck($i;$s;$e;$observed)
+end

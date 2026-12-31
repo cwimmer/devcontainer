@@ -373,7 +373,8 @@ native_candidates() {
 
 writer_candidates() {
     local push=$1
-    jq -c --slurpfile artifacts "$dir/artifacts" --arg run "$context_run" "$artifact_defs"'
+    jq -c --slurpfile artifacts "$dir/artifacts" --arg run "$context_run" \
+        --argjson arming "${arming:-null}" "$artifact_defs"'
         def name($kind; $attempt): "\($kind)-\($run)-\($attempt)";
         def listed($kind; $attempt): name($kind;$attempt) as $name | any($artifacts[0][]; .name==$name);
         def reported($kind):
@@ -390,6 +391,7 @@ writer_candidates() {
         if index("release")!=null and index("resume")!=null
         then error("both proposal branches produced evidence") else . end |
         .[] as $kind |
+        select(($arming!=null and $arming.job_id==$job.id and $arming.name==name($kind;$attempt))|not) |
         if $job==null then error("unbound writer artifact") else {$kind,$attempt,$job,arch:""} end
     ' <<< "$push" 2>/dev/null
 }
@@ -405,7 +407,13 @@ verify_candidate() {
 
 select_artifacts() {
     local mode=$1 verified event run_number push original original_run candidate kind arch
+    local arming=null
     rm -f -- "$destination/selection.json" "$destination/records-amd64.json" "$destination/records-arm64.json"
+    if [[ $mode == arming ]]; then
+        local name id digest
+        IFS=$'\t' read -r name id digest < <(jq -er '[.name,(.id|tostring),.digest]|@tsv' "$destination/arming.json")
+        arming=$(verify_live_upload "$name" "$id" "$digest") || refuse 'invalid current upload during arming'
+    fi
     read_collected
     read -r original original_run < <(jq -r '
         .event.after as $after | .pushes[] | select(.after==$after) | [$after,(.run.id|tostring)] | @tsv
@@ -418,7 +426,7 @@ select_artifacts() {
     while IFS= read -r push; do
         use_push "$push"
         writer_candidates "$push" > "$dir/candidates" || refuse 'ambiguous writer binding candidates'
-        if [[ $mode != evidence-only && $context == "$original" ]]; then
+        if [[ $mode == all && $context == "$original" ]]; then
             native_candidates "$push" >> "$dir/candidates" || refuse 'no successful aggregate and matching native producers'
         fi
         while IFS= read -r candidate; do
@@ -437,7 +445,7 @@ select_artifacts() {
             all($outcomes[]; .data.proposal==null or one_owner(.;"outcome"))) |
         {producers:($native | map({key:.data.arch,value:.}) | from_entries),bundles:$releases,$resumes,$outcomes}
     ' > "$dir/selection.json" 2>/dev/null || refuse 'artifact ID reuse or proposal binding mismatch'
-    if [[ $mode != evidence-only ]]; then
+    if [[ $mode == all ]]; then
         for arch in amd64 arm64; do
             jq -e --arg arch "$arch" '.producers[$arch].data.records' "$dir/selection.json" > "$dir/records-$arch.json" ||
                 refuse "missing verified $arch records"
@@ -503,7 +511,7 @@ if [[ ${1-} == bind && $# == 2 ]]; then
 fi
 
 case ${1-}:$# in
-    native:4|select:2|select:3|verify:5|binding:5) ;;
+    native:4|select:2|select:3|select-arming:2|verify:5|binding:5) ;;
     *) refuse 'usage: release-artifacts.sh native D ARCH RECORDS | select D [evidence-only] | verify D NAME ID DIGEST | bind KIND | binding D KIND JOB_ID ATTEMPT' ;;
 esac
 destination=$2
@@ -512,7 +520,8 @@ case $1 in
     native) stage_native "$3" "$4" ;;
     select)
         [[ $# == 2 || $3 == evidence-only ]] || refuse 'expected evidence-only selection mode'
-        select_artifacts "${3-}" ;;
+         select_artifacts "${3-all}" ;;
+    select-arming) select_artifacts arming ;;
     verify) verify_live_upload "$3" "$4" "$5" ;;
     binding) verify_retained_binding "$3" "$4" "$5" ;;
 esac

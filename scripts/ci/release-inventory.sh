@@ -49,13 +49,15 @@ EOF
 }
 
 registry_token() {
-    local repo=$1 response
+    local repo=$1 scope=${2:-pull} response
     [[ -n ${GITHUB_ACTOR-} && -n ${GH_TOKEN-} ]] || return 1
-    if [[ ! -v tokens[$repo] ]]; then
-        response=$(http_get "https://ghcr.io/token?service=ghcr.io&scope=repository:${repo#ghcr.io/}:pull" \
+    [[ $scope == pull || $scope == pull,push ]] || return 1
+    local key="$repo/$scope"
+    if [[ ! -v tokens[$key] ]]; then
+        response=$(http_get "https://ghcr.io/token?service=ghcr.io&scope=repository:${repo#ghcr.io/}:$scope" \
             "Basic $(printf '%s:%s' "$GITHUB_ACTOR" "$GH_TOKEN" | base64 -w0)" -) || return
         [[ ${response: -3} == 200 ]] || return 1
-        tokens[$repo]=$(jq -ers 'select(length==1) | .[0] | (.token // .access_token) |
+        tokens[$key]=$(jq -ers 'select(length==1) | .[0] | (.token // .access_token) |
             select(type=="string" and test("^[a-zA-Z0-9._~+/-]+=*\\z"))' <<< "${response::-3}" 2>/dev/null) || return
     fi
 }
@@ -69,7 +71,7 @@ list_tags() {
     while :; do
         url="https://ghcr.io$path?n=100"
         if [[ -n $cursor ]]; then url+="&last=$cursor"; fi
-        status=$(http_get "$url" "Bearer ${tokens[$repo]}") || return
+        status=$(http_get "$url" "Bearer ${tokens[$repo/pull]}") || return
         [[ $status == 200 ]] || return 1
         jq -ers --arg package "$package" 'select(length==1) | .[0] |
             select(.name==$package and (.tags|type=="array" and length<=100 and
@@ -110,10 +112,11 @@ list_tags() {
 tag_read() {
     local ref=$1 repo=${1%:*} status
     registry_token "$repo" || return 2
-    status=$(http_get "https://ghcr.io/v2/${repo#ghcr.io/}/manifests/${ref##*:}" "Bearer ${tokens[$repo]}") ||
+    status=$(http_get "https://ghcr.io/v2/${repo#ghcr.io/}/manifests/${ref##*:}" "Bearer ${tokens[$repo/pull]}") ||
         return 2
     case $status in
         200) return 0 ;;
+        401|403) return 3 ;;
         404)
             jq -es 'length==1 and (.[0].errors |
                 type=="array" and length==1 and .[0].code=="MANIFEST_UNKNOWN")' "$tmp/body" >/dev/null 2>&1 ||
@@ -471,6 +474,7 @@ snapshot() {
     mv -T -- "$tmp/targets.json" "$destination/targets.json"
 }
 
+[[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
 [[ $# -ge 2 && -d $2 ]] || refuse 'usage: scan D | snapshot D VERSION'
 destination=$2
 tmp=$(mktemp -d -- "$destination/.inventory.XXXXXX")

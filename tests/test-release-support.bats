@@ -1,6 +1,7 @@
 #!/usr/bin/env bats
 # Fixture functions populate the shared case variables.
-# shellcheck disable=SC2154
+# Each BATS test runs in its own subshell.
+# shellcheck disable=SC2154,SC2030,SC2031
 
 load 'test_helper/common'
 load 'test_helper/native-ci'
@@ -1227,4 +1228,214 @@ setup() {
     assert_failure 2
     assert_output ''
     [[ $stderr == *'cannot revalidate original predecessor range'* && $stderr == *"$A, run 72"* ]]
+}
+
+@test "admit requires the effective successful readiness job and exact canonical output bytes" {
+    artifact_setup
+    scenario prepare_active
+    prepare_selection
+    fixture_prepare_admission
+    export GITHUB_OUTPUT="$D/writer-outputs" READY_ACTION=prepare
+    export ADMISSION_B64 ADMISSION_SHA256
+    ADMISSION_B64=$(base64 -w0 "$D/admission.json")
+    ADMISSION_SHA256=$(sha256sum < "$D/admission.json")
+    ADMISSION_SHA256=${ADMISSION_SHA256%% *}
+    rm "$D/admitted.json" "$D/admission.json"
+
+    run cli release-prepare admit
+    assert_success
+    assert_equal "$(cat "$GITHUB_OUTPUT")" operation=prepare
+    jq -e --arg hash "$ADMISSION_SHA256" \
+        '.operation=="prepare" and .owner==null and .admission_sha256==$hash' "$D/admitted.json"
+
+    artifact_edit "jobs-$GITHUB_RUN_ID-2" \
+        '.jobs += [(.jobs[0] | . + {name:"publication_ready",id:841,steps:[]})] |
+         .total_count=(.jobs|length)'
+    cli release-evidence collect
+    : > "$GITHUB_OUTPUT"
+    run cli release-prepare admit
+    assert_failure
+    assert_output --partial 'effective_readiness'
+    test ! -s "$GITHUB_OUTPUT"
+    test ! -e "$D/admitted.json"
+}
+
+@test "ready independently verifies migration and emits a writable admission for its running gate" {
+    artifact_setup
+    scenario activate_major
+    fixture_run "$activation_before" 71 6 1 completed
+    fixture_job 71 1 710 release success
+    local file
+    for file in "run-71" "attempt-71-1"; do
+        artifact_edit "$file" '.conclusion="success"'
+    done
+    jq '{total_count:1,workflow_runs:[.]}' "$FIXTURE_API/run-71" > "$FIXTURE_API/list-$activation_before"
+    printf '%s\n' '{"total_count":0,"artifacts":[]}' > "$FIXTURE_API/artifacts-71"
+    fixture_running_readiness
+    rm "$D"/{facts,classification,baseline}.json
+
+    run cli release-prepare ready
+    assert_success
+    jq -e '.action=="prepare" and .version=="v1.0.0"' "$D/decision.json"
+    sed -n 's/^admission_b64=//p' "$GITHUB_OUTPUT" | base64 --decode > "$D/gate.json"
+    jq -e '.action=="prepare" and .readiness_attempt==2 and .readiness_job_id==834 and
+           .owner==null' "$D/gate.json"
+    test ! -s "$REG/tags"
+}
+
+@test "reconcile proves zero before armed only from a complete terminal mutation list" {
+    artifact_setup
+    scenario activate_major
+    prepare_selection
+    fixture_prepare_admission
+    cli release-prepare freeze
+    verify_prepared_upload
+    fixture_cancel_frozen_writer
+
+    cli release-evidence collect
+    cli release-artifacts select evidence-only
+    run cli release-publish reconcile
+    assert_success
+    jq -e --arg sha "$GITHUB_SHA" '.[$sha] | .writes=="zero" and .publication=="failed_zero"
+        and any(.proof[]; .basis=="all_skipped" and (.steps|length)==15)' "$D/facts.json"
+
+    artifact_edit "jobs-$GITHUB_RUN_ID-2" \
+        '(.jobs[]|select(.name=="release")|.steps) |= map(select(.name!="git-final"))'
+    cli release-evidence collect
+    cli release-artifacts select evidence-only
+    run cli release-publish reconcile
+    assert_failure
+    assert_output --partial "$GITHUB_SHA"
+    jq -e --arg sha "$GITHUB_SHA" '.[$sha].writes=="unknown"' "$D/facts.json"
+}
+
+@test "armed publisher writes one verified version in order and creates Git last" {
+    artifact_setup
+    scenario activate_major
+    publication_activation
+    run cli release-publish arm
+    assert_success
+    run cli release-publish write 2
+    assert_failure
+    test ! -s "$REG/tags"
+    local n
+    for n in {1..14}; do
+        cli release-publish write "$n"
+        run ! "$REAL_GIT" --git-dir="$REMOTE" show-ref --verify refs/tags/v1.0.0
+    done
+    run cli release-publish git
+    assert_success
+    assert_equal "$(wc -l < "$REG/tags")" 14
+    assert_equal "$(sort -u "$REG/tags" | wc -l)" 14
+    assert_equal "$("$REAL_GIT" --git-dir="$REMOTE" rev-parse 'v1.0.0^{}')" "$after"
+    cmp "$REG/tags" "$REG/manifest.writes"
+    cli release-publish outcome
+    jq -e '.phase=="git-final" and .reason=="verified" and
+        .proposal.id==901 and (.verified|length)==15' "$D/outcome.json"
+}
+
+@test "lost acknowledgement at every destination resumes only outstanding writes" {
+    artifact_setup
+    local n
+    for n in {1..14} git; do (
+        scenario activate_major
+        publication_activation
+        run publish_until "$n" lost
+        assert_failure
+        assert_output --partial "$(if [[ $n == git ]]; then printf git_acknowledgement_lost; else printf 'registry write not verified'; fi)"
+        fresh_runner
+        run retry_run
+        assert_success
+        assert_equal "$(wc -l < "$REG/tags")" 14
+        assert_equal "$(sort -u "$REG/tags" | wc -l)" 14
+        assert_equal "$("$REAL_GIT" --git-dir="$REMOTE" rev-parse 'v1.0.0^{}')" "$after"
+    ); done
+}
+
+@test "a previously verified alias restored to its prior digest stops recovery" {
+    artifact_setup
+    scenario activate_major
+    publication_activation
+    run publish_until 13 lost
+    assert_failure
+    jq -er '.migration[]|select(.ref=="ghcr.io/cwimmer/devcontainer:latest")|.bytes' \
+        "$D/release.json" | base64 -d > "$REG/repos/devcontainer/latest"
+    cp "$REG/manifest.writes" "$REG/writes-before-retry"
+    fresh_runner
+    run retry_run
+    assert_failure
+    assert_output --partial 'drift'
+    cmp "$REG/writes-before-retry" "$REG/manifest.writes"
+}
+
+@test "retained admission treats a verified lost Git reply as complete and cannot arm" {
+    artifact_setup
+    scenario activate_major
+    publication_activation
+    run publish_until git lost
+    assert_failure
+    assert_output --partial git_acknowledgement_lost
+    cp "$REG/manifest.writes" "$REG/writes-before-retry"
+    fresh_runner
+    run retry_completed_publisher
+    assert_success
+    jq -e '.operation=="complete" and .owner.id==901' "$D/admitted.json"
+    jq -e --arg sha "$GITHUB_SHA" '.[$sha].original_context |
+        .run_id=="9007199254740993" and .start=="2026-12-30T16:00:00Z" and .end=="2026-12-30T16:01:00Z"' \
+        "$D/facts.json"
+    run cli release-publish arm
+    assert_failure
+    assert_output --partial no_writable_operation
+    cmp "$REG/writes-before-retry" "$REG/manifest.writes"
+}
+
+@test "first rejection receipt proves zero but a delayed first PUT stays uncertain after 404" {
+    artifact_setup
+    local fault
+    for fault in reject delay; do (
+        scenario activate_major
+        publication_activation
+        run publish_until 1 "$fault"
+        assert_failure
+        assert_output --partial 'registry write not verified'
+        fresh_runner
+        cli release-inventory scan
+        cli release-evidence collect
+        cli release-artifacts select evidence-only
+        run cli release-publish reconcile
+        assert_success
+        if [[ $fault == reject ]]; then
+            jq -e --arg sha "$GITHUB_SHA" '.[$sha] | .writes=="zero" and .publication=="failed_zero"
+                and any(.proof[]; .basis=="rejected")' "$D/facts.json"
+        else
+            jq -e --arg sha "$GITHUB_SHA" '.[$sha] | .writes=="uncertain"' "$D/facts.json"
+            test ! -s "$REG/tags"
+            local ref
+            ref=$(<"$REG/delayed-ref")
+            local package=${ref%:*}
+            cp "$REG/delayed-index" "$REG/repos/${package##*/}/${ref##*:}"
+            printf '%s\n' "$ref" >> "$REG/tags"
+            run retry_run
+            assert_success
+            assert_equal "$(wc -l < "$REG/tags")" 14
+        fi
+    ); done
+}
+
+@test "authority failure on the first destination read preserves validated entitlement" {
+    artifact_setup
+    scenario activate_major
+    publication_activation
+    run publish_until 1 denied_read
+    assert_failure
+    assert_output --partial 'cannot read destination'
+    test ! -s "$REG/manifest.writes"
+    fresh_runner
+    cli release-inventory scan
+    cli release-evidence collect
+    cli release-artifacts select evidence-only
+    run cli release-publish reconcile
+    assert_success
+    jq -e --arg sha "$GITHUB_SHA" '.[$sha] | .writes=="zero" and .publication=="blocked"
+        and any(.proof[]; .basis=="pre_send" and .reason=="authority")' "$D/facts.json"
 }

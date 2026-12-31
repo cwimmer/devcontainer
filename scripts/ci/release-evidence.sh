@@ -398,13 +398,32 @@ classify() (
     jq -c --slurpfile predecessors "$dir/validated" '. + {$predecessors}' "$dir/classification"
 )
 
+migration() (
+    local dir revision repo_id after='' context_run=unknown
+    revision=$(jq -er '.activation.before' "$1/evidence.json") || refuse 'missing activation before'
+    local context=$revision
+    commit "$revision"
+    dir=$(mktemp -d -- "$1/.migration.XXXXXX")
+    trap 'rm -rf -- "$dir"' EXIT
+    repo_id=$(read_repository_id) || refuse 'cannot authenticate migration repository'
+    collect_run "$revision"
+    jq -ce --arg revision "$revision" '
+        select(.status=="completed" and .conclusion=="success") |
+        [.attempts[].jobs[] | select(.name=="release")] as $jobs |
+        select(($jobs|last|.status)=="completed" and ($jobs|last|.conclusion)=="success") |
+        {prior_release:null,migration:{$revision,run:{id:(.id|tostring),number:(.run_number|tostring)}}}
+    ' "$dir/run-data" || refuse 'no successful migration publication at activation before'
+)
+
 if [[ ${BASH_SOURCE[0]} != "$0" ]]; then
     return
 elif [[ ${1-} == collect && ( $# == 2 || $# == 3 ) ]]; then
     collect "${@:2}"
 elif [[ ${1-} == classify && $# == 2 ]]; then
     classify "$2"
+elif [[ ${1-} == migration && $# == 2 ]]; then
+    migration "$2"
 else
-    echo 'usage: release-evidence.sh collect D [START_SHA] | classify D' >&2
+    echo 'usage: release-evidence.sh collect D [START_SHA] | classify D | migration D' >&2
     exit 2
 fi
