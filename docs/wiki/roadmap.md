@@ -1117,7 +1117,7 @@ Create no release tags in this phase.
 
 **Kind:** feature
 
-**Status:** in-progress
+**Status:** delivered
 
 **Intent:** Publish Base, OpenCode v1 and OpenCode v2 as three GHCR
 packages from this Git repository. Keep their shared base and support both Linux
@@ -1130,7 +1130,9 @@ implementation on 2026-12-30 using the
 [design](../superpowers/specs/2026-12-30-rm-023-image-repositories-design.md)
 and [plan](../superpowers/plans/2026-12-30-rm-023-image-repositories.md).
 
-**Progress:** Default `main` at `27afab0ab3fbe3934f4621b8f434e1b7c02e8715`
+**Delivery:** Default `main` at `27afab0ab3fbe3934f4621b8f434e1b7c02e8715`
+implemented the [three-package mapping](../../scripts/ci/editions.sh) and
+both legacy aliases. The [image workflow](../../.github/workflows/image-build.yaml)
 passed source, both native builds, aggregate and publication in
 [run 52785257983](https://github.com/cwimmer/devcontainer/actions/runs/52785257983).
 All three packages were public and linked. Independent checks verified both
@@ -1143,12 +1145,10 @@ and [earlier local results](testing.md#rm-023-local-verification--2026-12-30).
 **Sequence:** After [RM-022](#rm-022). Retain the existing U24 pull references
 during migration. Leave versioned publication to [RM-024](#rm-024).
 
-**Remaining evidence:**
-
-- TODO: Confirm owner inventory, package creation policy, grants and intended
-  visibility. Record historical authorization and pre-rollout pull evidence
-  or the owner's explicit disposition of missing facts before closing the
-  [rollout checklist](../../CONTRIBUTING.md#image-repository-rollout-checklist).
+**Owner decision (2026-12-31):** The owner reaffirmed that RM-023 is complete.
+The historical results above support delivery. Some pre-rollout approvals,
+policy checks and pulls lack separate records. RM-024 must check current
+access and writer permissions before its own rollout.
 
 ### RM-024
 
@@ -1170,7 +1170,7 @@ full image tags and moving aliases.
 push evidence, immutable artifacts and registry verification before Git
 completion. See [local verification](testing.md#rm-024-local-verification).
 
-**Sequence:** TODO: Close [RM-023](#rm-023) and obtain separate authorization
+**Sequence:** TODO: Verify current access and obtain separate authorization
 before [activation](../../CONTRIBUTING.md#release-activation-and-recovery).
 
 **Finish:** Verify the Git tag and all three multi-platform images against the
@@ -1427,9 +1427,8 @@ remain to be determined.
 
 - Solid: the owner selected the six release projects on 2026-12-28.
   RM-021 blocked a hosted push. RM-022 delivered advisory previews.
-  RM-023 and RM-024 are in progress; RM-025 and RM-026 remain planned.
-- Uncertain / to verify: [RM-023](#rm-023) owner records and
-  [RM-024](#rm-024) hosted activation and recovery.
+  RM-023 delivered three packages. RM-024 is in progress; RM-025 and RM-026 remain planned.
+- Uncertain / to verify: [RM-024](#rm-024) hosted activation and recovery.
 
 - The owner supplied the acceptance timings and single-gate decision on
   2026-12-27. The agent’s separate runs did not reproduce that median.

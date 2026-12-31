@@ -154,4 +154,4 @@ can miss the repository-wide annotations in `REUSE.toml`.
 - Solid: Local commands, workflow triggers, pre-commit and release conditions,
   and automatic development setup are verified in source.
 - Verified locally: REUSE 6.3.0 passed `reuse lint` in the base image on 2026-12-25.
-- Open: [RM-023 owner records](roadmap.md#rm-023) and RM-024 hosted verification.
+- Open: [RM-024 hosted verification](roadmap.md#rm-024).

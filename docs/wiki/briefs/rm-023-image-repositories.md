@@ -112,5 +112,5 @@ After verification, name [RM-024](../roadmap.md#rm-024) as next and stop.
 
 - Verified: three public packages, both native builds and graph checks,
   and anonymous ARM64 consumer execution. The owner accepted that scope.
-- Open: [historical owner checks](../roadmap.md#rm-023). AMD64 consumer
-  execution remains unverified.
+- [Delivery accepted](../roadmap.md#rm-023). AMD64 consumer execution
+  remains unverified under the owner-approved exception.
