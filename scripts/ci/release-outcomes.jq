@@ -20,6 +20,13 @@ def skipped_mutations($steps):
     map(.name) == ([range(1;15) | "registry-\(if .<10 then "0" else "" end)\(.)"] + ["git-final"]) and
     map(.number) == $steps and all(.[]; .status=="completed" and .conclusion=="skipped");
 
+# Reconciliation verifies receipt contents; the cited steps must exist in
+# this authenticated writer job, rather than just the job ID matching.
+def cited_steps($steps):
+    [.steps[] | select(.status=="completed") | .number] as $completed |
+    ($steps | type=="array" and length>0 and (unique|length)==length) and
+    all($steps[]; . as $number | any($completed[]; .==$number));
+
 # An omitted job is retained on a failed-job rerun. An executed replacement
 # governs that attempt, but cannot erase the original validation entitlement.
 def executions:
@@ -45,7 +52,9 @@ def zero_proved($fact):
             (.basis|IN("all_skipped","pre_send","rejected")) and
             $execution.writer.status=="completed" and .job_id==$execution.writer.id and
             (any($execution.writer.steps[]; mutation and passed)|not) and
-            (.steps as $steps | .basis!="all_skipped" or ($execution.writer|skipped_mutations($steps)))
+            (. as $proof | $execution.writer |
+                if $proof.basis=="all_skipped" then skipped_mutations($proof.steps)
+                else cited_steps($proof.steps) end)
          end));
 
 def admitted_failure:
@@ -113,14 +122,20 @@ def classify($facts):
         $current.fact.covering_release!=($disposition|{tag,sha})
     then error("covering release disagrees with first completion") else . end |
     (if $prior==null then 0 else ($pushes|map(.after)|index($prior.after))+1 end) as $start |
-    if $disposition.kind=="included" then
-        # RM-022 needs the covering identity, without reconstructing a winner.
+    if $disposition!=null then
         ($pushes|map(.after)|index($cover.after)) as $cover_index |
-        if any($pushes[$start:$cover_index][]; .fact.writes|IN("partial","uncertain")) then
-            error("unresolved write contradicts covering release")
-        else {predecessors:[], $disposition, blocker:null} end
+        if any($pushes[$start:$cover_index][]; .fact |
+            (.writes|IN("partial","uncertain")) or
+            (.covering_release!=null and .covering_release!=$cover.fact.covering_release))
+        then error("predecessor evidence contradicts covering release") else . end |
+        # Verified completion establishes which original Activity ranges were
+        # folded. For exact replay, revalidate those ranges offline; subsequent
+        # attempts and expired receipts cannot change their historical outcome.
+        {predecessors:(if $disposition.kind=="completed" then
+            [$pushes[$start:$current_index][] | {before,after,outcome:"fold"}]
+         else [] end), $disposition, blocker:null}
     else
-        (if $disposition==null then competing_blocker($pushes; $current_index) else null end) as $global |
+        competing_blocker($pushes; $current_index) as $global |
         [$pushes[$start:$current_index][] |
             . as $push | state(.fact) |
             if .outcome=="fold" and $global!=null then {outcome:"pending",reason:$global.reason} else . end |
@@ -130,8 +145,7 @@ def classify($facts):
         ] as $rows |
         {predecessors:[$rows[].predecessor],$disposition,
          blocker:($global // first($rows[].blocker | select(.!=null)) //
-            if $disposition!=null then null
-            elif $current.fact==null or $current.fact.writes=="unknown" then
+            if $current.fact==null or $current.fact.writes=="unknown" then
                 $current|blocker(.fact.reason // "missing_publication_evidence")
             else null end)}
     end;

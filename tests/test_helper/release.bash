@@ -112,7 +112,7 @@ scenario() {
     esac
     case $CASE_NAME in
         invalid_ancestor) push_batch minor missing || return ;;
-        admitted_cancel_before_arm) push_batch minor || return ;;
+        admitted_cancel_before_arm|first_covering_release) push_batch minor || return ;;
         *) push_batch patch || return ;;
     esac
     activation_before=$before activation_after=$after

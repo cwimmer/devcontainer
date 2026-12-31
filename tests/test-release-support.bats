@@ -287,6 +287,73 @@ setup() {
     ' <<< "$output"
 }
 
+@test "replay restores a folded predecessor after that predecessor validates on retry" {
+    scenario first_covering_release
+    # A's second attempt validated and reported inclusion without running a writer.
+    fixture_run "$A" 72 7 2 completed
+    fixture_job 72 1 701 build failure
+    fixture_job 72 2 702 build success
+    fixture_job 72 2 703 publication_ready success
+    local record
+    for record in run-72 attempt-72-2 "list-$A"; do
+        jq 'if has("workflow_runs") then .workflow_runs[0].conclusion="success"
+            else .conclusion="success" end' "$FIXTURE_API/$record" > "$D/record"
+        mv "$D/record" "$FIXTURE_API/$record"
+    done
+    jq --arg a "$A" --arg b "$B" '
+        .[$a]={writes:"zero",publication:"blocked",reason:"already_included",proof:[],
+            covering_release:{tag:"v1.1.0",sha:$b}}
+    ' "$D/facts.json" > "$D/facts-next"
+    mv "$D/facts-next" "$D/facts.json"
+
+    git tag -a v1.1.0 "$B" -m 'Fixture release B'
+    git tag -a v1.1.1 "$tip" -m 'Later fixture release'
+    git push origin refs/tags/v1.1.0
+    git push origin refs/tags/v1.1.1
+    git checkout -q --detach "$B"
+    export GITHUB_SHA=$B GITHUB_RUN_ID=81 GITHUB_RUN_NUMBER=8
+    fixture_run "$B" 81 8 2 in_progress
+    fixture_job 81 2 812 build success
+    jq --arg before "$A" --arg after "$B" '. + {$before,$after}' "$GITHUB_EVENT_PATH" > "$D/event-original"
+    mv "$D/event-original" "$GITHUB_EVENT_PATH"
+    cli release-evidence collect "$PRIOR_SHA"
+
+    run cli release-evidence classify
+    assert_success
+    jq -e --arg prior "$PRIOR_SHA" --arg a "$A" --arg b "$B" '
+        .blocker==null and .predecessors==[{before:$prior,after:$a,outcome:"failed_checks"}] and
+        .disposition=={kind:"completed",tag:"v1.1.0",sha:$b,before:$a,after:$b}
+    ' <<< "$output"
+    preview_classified_push "$output"
+    assert_success
+    jq -e --arg a "$A" '
+        .status=="replay" and .proposed_version=="v1.1.0" and .winning_sha==$a and
+        .winning_declaration=="minor"
+    ' <<< "$output"
+}
+
+@test "replay revalidates an invalid folded range without retained predecessor proofs" {
+    scenario invalid_ancestor
+    git tag -a v1.1.0 "$B" -m 'Fixture release B'
+    git push origin refs/tags/v1.1.0
+    fixture_fact "$B" complete completed verified '[]' v1.1.0
+    jq --arg a "$A" 'del(.[$a])' "$D/facts.json" > "$D/facts-next"
+    mv "$D/facts-next" "$D/facts.json"
+    cli release-evidence collect "$PRIOR_SHA"
+
+    run cli release-evidence classify
+    assert_success
+    jq -e --arg prior "$PRIOR_SHA" --arg a "$A" '
+        .blocker==null and .predecessors==[{before:$prior,after:$a,outcome:"invalid_messages"}]
+    ' <<< "$output"
+    preview_classified_push "$output"
+    assert_success
+    jq -e --arg bad "$A" '
+        .status=="replay" and .proposed_version=="v1.1.0" and .winning_declaration=="minor" and
+        .invalid_ancestor_shas==[$bad]
+    ' <<< "$output"
+}
+
 @test "a contradictory completion cannot conceal a competing write claim" {
     scenario first_covering_release
     fixture_fact "$A" uncertain unresolved possible_write
@@ -317,6 +384,33 @@ setup() {
         assert_success
         jq -e --arg a "$A" '.blocker.after==$a and .predecessors[0].outcome=="pending"' <<< "$output"
     ); done
+}
+
+@test "pre-send and rejection proofs must cite real steps of the authenticated writer" {
+    scenario admitted_cancel_before_arm
+    jq '(.jobs[]|select(.name=="release")|.steps[]|select(.name=="armed")|
+           .conclusion)="success" |
+        (.jobs[]|select(.name=="release")|.steps[]|select(.name=="registry-01")|
+           .conclusion)="failure"' "$FIXTURE_API/jobs-72-1" > "$D/jobs"
+    mv "$D/jobs" "$FIXTURE_API/jobs-72-1"
+    cli release-evidence collect "$PRIOR_SHA"
+
+    local basis steps proof
+    for basis in pre_send rejected; do
+        for steps in '[]' '[999]' '[3,999]' '[3,3]' '[3]'; do
+            proof=$(jq -cn --arg basis "$basis" --argjson steps "$steps" '
+                [{attempt:1,job_id:703,$steps,$basis}]
+            ')
+            fixture_fact "$A" zero failed_zero "$basis" "$proof"
+            run cli release-evidence classify
+            assert_success
+            if [[ $steps == '[3]' ]]; then
+                jq -e '.blocker==null and .predecessors[0].outcome=="failed_checks"' <<< "$output"
+            else
+                jq -e --arg a "$A" '.blocker.after==$a and .predecessors[0].outcome=="pending"' <<< "$output"
+            fi
+        done
+    done
 }
 
 @test "a denied retry cannot erase an admitted terminal zero-write failure" {
