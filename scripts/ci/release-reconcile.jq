@@ -197,7 +197,7 @@ def historical_completion($run;$tag):
     else {writes:"complete",publication:"completed",reason:"verified_history",proof:[],
           covering_release:($tag|{tag,sha})} end;
 
-def resolve($inventory;$selection;$observed;$checked;$original):
+def resolve($inventory;$selection;$observed;$checked;$original;$local):
     . as $push | executions($selection;.) as $executions |
     [ $executions[] | select(
         # The original job may be waiting on readiness, or inside its
@@ -219,6 +219,25 @@ def resolve($inventory;$selection;$observed;$checked;$original):
     elif any($outcomes[];.conflict!=null) then stop(first($outcomes[].conflict|select(.!=null)))
     elif (proposal_chain($executions;$proof)|not) then stop("invalid_supersession")
     elif ($completed|length)>1 or (($claims|map(.owner)|unique)|length)>1 then stop("competing_proposals")
+    elif $local!=null then
+        ($completed[0] // null) as $tag |
+        ([$selection.bundles[]|select((ref)==$claims[0].owner)]|first // null) as $archive |
+        original_context($tag;$executions;$claims) as $hosted |
+        if $completed!=[$local.tag] or $tag.before!=$push.before or
+            $tag.run!=($push.run|{id:(.id|tostring),number:(.run_number|tostring)}) or
+            $local.activity!=($push|{id:.activity_id,timestamp}) or
+            unsettled_aliases($claims)!=[] or
+            (($claims|length)>0 and ($archive.data.identity_sha256!=$local.identity_sha256 or
+                $archive.data.targets.git.desired!=$tag.oid)) or
+            ($hosted!=null and ($hosted.start>$local.original_context.end or
+                $hosted.end<$local.original_context.start))
+        then stop("inconsistent_local_completion")
+        else
+            {writes:"complete",publication:"completed",reason:"verified_local",$proof,$claims,
+                git_attempted:true,covering_release:($tag|{tag,sha}),original_context:$local.original_context} +
+            (if $archive==null then {} else
+                {owner:($archive|ref),claim_context:claim_context($executions;$claims)} end)
+        end
     elif ($completed|length)==1 then
         $completed[0] as $tag |
         ([$selection.bundles[]|select((ref) == $claims[0].owner)]|first // null) as $archive |
@@ -317,7 +336,8 @@ def direct: [.[] | select(.ref|test("^refs/tags/v(0|[1-9][0-9]*)(\\.(0|[1-9][0-9
 if $e.head!=$i.git.head or ($i.git.tags|direct)!=($e.tags|direct) then
     error("Git inventory disagrees with collected evidence")
 else
-    [$e.pushes[] | {key:.after,value:resolve($i;$s;$observed;$c;$e.event.after)}] |
+    [$e.pushes[] | {key:.after,value:resolve($i;$s;$observed;$c;$e.event.after;
+        if .after==$e.event.after then $local_completion[0] else null end)}] |
     from_entries | crosscheck($i;$s;$e;$observed) |
     reduce $e.pushes[] as $push (.; .[$push.after].run_id=($push.run.id|tostring))
 end

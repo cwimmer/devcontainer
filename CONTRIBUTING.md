@@ -288,6 +288,38 @@ Only the advisory preview tolerates failure and warns. PRs and manual
 dispatches skip previews. The [manual override](#push-preflight-and-recovery)
 can publish current image references but cannot supply a versioned push.
 
+### Replay a locally completed release
+
+If `recover-release.sh resume` verified a release and GitHub Actions has
+no successful Git finalization record, replay the original run from a
+trusted local checkout:
+
+```bash
+bash scripts/ci/recover-release.sh replay "$D" "$RUN_ID" "$ARCHIVE" "$ID" \
+  "$APPROVED_MANIFEST_SHA256" "$PINNED_COMPLETION_SHA256"
+```
+
+Use an owner-private scratch directory `D`, the same owner configuration
+(`RELEASE_RECOVERY_CONFIG`) and checkpoint root
+(`RELEASE_RECOVERY_REPORT_DIR`), and read access to Git, the Actions
+history and GHCR. The command needs no release write credential or pause
+confirmation. On success, `D/recovery.json` contains the historical
+decision, version result and predecessor classification.
+
+Obtain both SHA-256 values from the independent owner records. Use the
+manifest digest approved before mutation and the completion digest retained
+beside the owner configuration in
+`.recovery-pins-RUN_ID-ID/completion.json.sha256`. Do not derive either
+pin from the archive or the checkpoint report being verified. Replay
+verifies the complete archive manifest, the separately pinned Git send
+and readback checkpoints, and `completion.json`. It checks the exact
+annotated tag and image graphs against current Git and GHCR inventory
+and uses the verified completion window to classify the original push
+from current Activity and job history. Conflicting evidence, missing
+history, or overlapping predecessor attempts cause replay to fail.
+Verify the owner's clock against Actions when recording completion
+times. This path is unavailable in GitHub Actions.
+
 ## Source testing
 
 After startup, use `make test_source` for the source suite alone. To reproduce

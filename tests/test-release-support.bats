@@ -1662,6 +1662,14 @@ setup() {
     assert_equal "$("$REAL_GIT" --git-dir="$REMOTE" rev-parse refs/tags/v1.5.0)" "$tag_oid"
     assert_equal "$(wc -l < "$REG/manifest.writes")" 14
     assert_equal "$(<"$RECOVERY_CREDENTIAL_LOG")" $'Actions credential\nowner Git credential'
+    local completion_sha
+    completion_sha=$(<"$BATS_TEST_TMPDIR/.recovery-pins-100-git-only/completion.json.sha256")
+    unset RELEASE_GIT_TOKEN
+    run cli recover-release replay 100 "$ARCHIVE" git-only "$approved_sha" "$completion_sha"
+    assert_success
+    jq -e '.decision.action=="replay" and .decision.version=="v1.5.0"' "$D/recovery.json"
+    assert_equal "$(wc -l < "$REG/manifest.writes")" 14
+    assert_equal "$(<"$RECOVERY_CREDENTIAL_LOG")" $'Actions credential\nowner Git credential'
 }
 
 @test "fifty exhausted reruns retain the original validation for the blocked first proposal" {
@@ -2039,6 +2047,64 @@ setup() {
             assert_equal "$(wc -l < "$REG/tags")" 14
         fi
     ); done
+}
+
+@test "a pinned local completion replays the folded minor without a hosted Git acknowledgment" {
+    history_seed_142
+    history_push 99 minor
+    local failed=$after
+    history_begin 99 02 first
+    history_end blocked
+    artifact_edit jobs-99-1 '.jobs |= map(select(.name=="build")|.conclusion="failure") | .total_count=(.jobs|length)'
+    history_push 100 patch
+    history_begin 100 03 first
+    history_end blocked
+    recovery_source 100
+    export ARCHIVE="$BATS_TEST_TMPDIR/owner" PIN="$BATS_TEST_TMPDIR/pin"
+    run cli recover-release prepare 100 "$ARCHIVE" folded "$PIN"
+    assert_success
+    jq -e --arg failed "$failed" '.version=="v1.5.0" and .identity.predecessors[0].after==$failed' \
+        "$ARCHIVE/folded/release.json"
+    authorize_fixture "$PIN" folded
+    export RELEASE_REGISTRY_WRITE_TOKEN=fixture-token
+    run cli recover-release resume 100 "$ARCHIVE" folded "$approved_sha" < "$APPROVAL"
+    assert_success
+    local completion_sha report wrong_sha writes tags
+    completion_sha=$(<"$BATS_TEST_TMPDIR/.recovery-pins-100-folded/completion.json.sha256")
+    artifact_edit artifacts-100 '.artifacts |= map(.expired=true)'
+    fresh_runner
+    unset RELEASE_REGISTRY_WRITE_TOKEN RELEASE_GIT_TOKEN
+    report="$RELEASE_RECOVERY_REPORT_DIR/100-folded/completion.json"
+    wrong_sha=$(printf '%064d' 0)
+    writes=$(wc -l < "$REG/manifest.writes")
+    tags=$("$REAL_GIT" --git-dir="$REMOTE" for-each-ref refs/tags)
+    run cli release-prepare ready
+    assert_failure
+    assert_output --partial unexplained_git_completion
+    run cli recover-release replay 100 "$ARCHIVE" folded "$approved_sha" "$wrong_sha"
+    assert_failure
+    assert_output --partial 'independently pinned digest'
+    cp "$report" "$D/completion"
+    printf '\n' >> "$report"
+    run cli recover-release replay 100 "$ARCHIVE" folded "$approved_sha" "$completion_sha"
+    assert_failure
+    assert_output --partial 'missing or changed completion pin'
+    cp "$D/completion" "$report"
+    GITHUB_ACTIONS=true run bash "$CI_SCRIPTS/recover-release.sh" replay "$D" 100 \
+        "$ARCHIVE" folded "$approved_sha" "$completion_sha"
+    assert_failure
+    assert_output --partial 'use the trusted local checkout'
+    run cli recover-release replay 100 "$ARCHIVE" folded "$approved_sha" "$completion_sha"
+    assert_success
+    jq -e --arg failed "$failed" '
+        .decision.action=="replay" and .result.proposed_version=="v1.5.0" and
+        .result.winning_sha==$failed and
+        (.classification.predecessors[0] | .after==$failed and .outcome=="failed_checks")
+    ' "$D/recovery.json"
+    assert_equal "$(wc -l < "$REG/manifest.writes")" "$writes"
+    assert_equal "$("$REAL_GIT" --git-dir="$REMOTE" for-each-ref refs/tags)" "$tags"
+    run grep -E '^(push|-c)$' "$GIT_TRANSPORT_LOG"
+    assert_failure 1
 }
 
 @test "authority failure on the first destination read preserves validated entitlement" {

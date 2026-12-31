@@ -22,8 +22,8 @@ fail() {
 [[ ${GITHUB_ACTIONS-} != true ]] || fail 'use the trusted local checkout'
 [[ $run_id =~ ^[1-9][0-9]*$ && -d ${2-} ]] || fail 'expected private scratch and original run ID'
 case "$operation/$#" in
-    inspect/3|prepare/6|resume/6) ;;
-    *) fail 'usage: inspect D RUN_ID | prepare D RUN_ID ARCHIVE ID PIN | resume D RUN_ID ARCHIVE ID APPROVED_SHA256' ;;
+    inspect/3|prepare/6|resume/6|replay/7) ;;
+    *) fail 'usage: inspect D RUN_ID | prepare D RUN_ID ARCHIVE ID PIN | resume D RUN_ID ARCHIVE ID APPROVED_SHA256 | replay D RUN_ID ARCHIVE ID APPROVED_SHA256 COMPLETION_SHA256' ;;
 esac
 
 private_path() {
@@ -365,13 +365,9 @@ verify_completion_pin() {
         fail 'missing or changed completion pin'
 }
 
-seal_completion() {
-    if [[ -e $report/completion.json ]]; then
-        verify_completion_pin
-        return
-    fi
+render_completion() {
     jq -cnS --slurpfile attempted "$report/15-attempted.json" --slurpfile verified "$report/15-verified.json" \
-        --slurpfile review "$scratch_review" --arg manifest_sha256 "$approved" '
+        --slurpfile review "$1" --arg manifest_sha256 "$approved" '
         $review[0] as $r |
         {schema:1,$manifest_sha256,oid:$r.tag_oid,digests:$r.digests,
          original_context:{tag:$r.version,sha:$r.event.after,run_id:($r.run_id|tostring),
@@ -380,6 +376,14 @@ seal_completion() {
         select(.original_context.start<=.original_context.end)
     ' > "$scratch/completion"
     [[ -s $scratch/completion ]] || fail 'cannot bound tag creation time; keep the pause'
+}
+
+seal_completion() {
+    if [[ -e $report/completion.json ]]; then
+        verify_completion_pin
+        return
+    fi
+    render_completion "$scratch_review"
     (set -C; cat "$scratch/completion" > "$report/completion.json"
         hash_file "$report/completion.json" > "$pins/completion.json.sha256") ||
         fail 'cannot retain completion proof; keep the pause'
@@ -415,8 +419,19 @@ execute_recovery() (
     push_git "$git_credential"
 )
 
+checkpoint_paths() {
+    local report_root=${RELEASE_RECOVERY_REPORT_DIR-}
+    config_dir=$(dirname -- "$config")
+    owner_private "$config_dir" && owner_private "$report_root" && outside_scratch "$report_root" &&
+        [[ -d $report_root && $report_root != "$archive" && $report_root != "$archive/"* &&
+            $archive != "$report_root/"* && $report_root != "$config_dir" ]] ||
+        fail 'checkpoint reports require a separate private owner directory'
+    report=$report_root/$run_id-$id
+    pins=$config_dir/.recovery-pins-$run_id-$id
+}
+
 resume_archive() {
-    local approved=$6 save=$archive/$id approval config_dir report_root report pins scratch_review
+    local approved=$6 save=$archive/$id approval config_dir report pins scratch_review
     [[ $approved =~ ^[a-f0-9]{64}$ ]] || fail 'expected independently approved lowercase SHA-256 digest'
     verify_manifest "$save"
     export RELEASE_RETAINED_PROOF=$save
@@ -427,18 +442,11 @@ resume_archive() {
     [[ -n ${RELEASE_REGISTRY_READ_TOKEN-} && -n $git_credential &&
         $git_credential != "${GH_TOKEN-}" && $git_credential != "$RELEASE_REGISTRY_READ_TOKEN" ]] ||
         fail 'supply separate approved Git tag and registry read credentials'
-    report_root=${RELEASE_RECOVERY_REPORT_DIR-}
-    config_dir=$(dirname -- "$config")
-    owner_private "$config_dir" && owner_private "$report_root" && outside_scratch "$report_root" &&
-        [[ -d $report_root && $report_root != "$archive" && $report_root != "$archive/"* &&
-            $archive != "$report_root/"* && $report_root != "$config_dir" ]] ||
-        fail 'checkpoint reports require a separate private owner directory'
+    checkpoint_paths
     [[ ! -L $config_dir/.release-recovery.lock ]] || fail 'unsafe recovery lock'
     exec 9>>"$config_dir/.release-recovery.lock"
     flock -n 9 || fail 'another local recovery holds the owner lock'
     scratch_review=$scratch/review
-    report=$report_root/$run_id-$id
-    pins=$config_dir/.recovery-pins-$run_id-$id
     local restarting=false pending_checkpoint=''
     if [[ -e $report || -e $pins ]]; then
         restarting=true
@@ -478,7 +486,69 @@ resume_archive() {
     printf 'Verified recovery of %s. Checkpoints: %s\n' "$(jq -er .version "$scratch_review")" "$report"
 }
 
-if [[ $operation != resume ]] && jq -e '.retained!=null' "$config" >/dev/null; then
+replay_archive() {
+    local approved=$6 completion_sha=$7 save=$archive/$id config_dir report pins start ref oid
+    [[ $approved =~ ^[a-f0-9]{64}$ && $completion_sha =~ ^[a-f0-9]{64}$ ]] ||
+        fail 'expected independent manifest and completion SHA-256 digests'
+    verify_manifest "$save"
+    checkpoint_paths
+    owner_private "$report" && owner_private "$pins" && owner_private "$pins/manifest.sha256" &&
+        [[ $(<"$pins/manifest.sha256") == "$approved" ]] || fail 'checkpoint approval is missing or changed'
+    verify_completion_pin
+    [[ $(<"$pins/completion.json.sha256") == "$completion_sha" ]] ||
+        fail 'completion does not match the independently pinned digest'
+    read -r ref oid < <(jq -er '.targets.git | [.ref,.desired]|@tsv' "$save/release.json")
+    check_checkpoint 15-attempted.json attempted 15 "$ref" "$oid"
+    check_checkpoint 15-verified.json verified 15 "$ref" "$oid"
+    render_completion "$save/review.json"
+    [[ $(hash_file "$scratch/completion") == "$completion_sha" ]] ||
+        fail 'completion disagrees with the authenticated Git checkpoints'
+
+    # Recollect the same read-side evidence as the hosted reconciler.
+    export RELEASE_RETAINED_PROOF=$save
+    bash "$scripts/release-inventory.sh" scan "$work"
+    start=$(bash "$scripts/release-inventory.sh" boundary "$work")
+    (
+        # shellcheck source=scripts/ci/release-evidence.sh
+        source "$scripts/release-evidence.sh"
+        collect "$work" "$start" "$(jq -ce .event "$origin")"
+    )
+    bash "$scripts/release-artifacts.sh" select "$work" evidence-only
+    (
+        # shellcheck source=scripts/ci/release-publish.sh
+        source "$scripts/release-publish.sh"
+        local destination=$save proof_dir=$scratch
+        local scratch=$proof_dir/reconcile tmp=$proof_dir/reconcile
+        mkdir -- "$scratch"
+        jq -c '{data:.}' "$save/release.json" > "$scratch/bundle"
+        verify_bundle "$scratch/bundle" >/dev/null || fail invalid_recovery_bundle
+        jq -ce --slurpfile sealed "$proof_dir/completion" '
+            . as $b | $sealed[0] as $c | $c.original_context as $context |
+            select($context.tag==$b.version and $context.sha==$b.event.after and
+                $context.run_id==($b.run_id|tostring) and
+                $c.oid==$b.targets.git.desired and $c.digests==$b.identity.digests) |
+            {original_context:$context,identity_sha256:$b.identity_sha256,
+             tag:{tag:$b.version,ref:$b.targets.git.ref,oid:$c.oid,sha:$b.event.after,
+                 before:$b.event.before,run:{id:$context.run_id,number:($b.run_number|tostring)},digests:$c.digests},
+             activity:$b.activity}
+        ' "$save/release.json" > "$scratch/local-completion" || fail invalid_recovery_completion
+        destination=$work
+        reconcile "$scratch/local-completion"
+    )
+    bash "$scripts/release-evidence.sh" classify "$work" > "$work/classification.json"
+    bash "$scripts/release-prepare.sh" decide "$work"
+    jq -ceSn --slurpfile decision "$work/decision.json" --slurpfile result "$work/result.json" \
+        --slurpfile classification "$work/classification.json" --slurpfile release "$save/release.json" \
+        --arg completion_sha256 "$completion_sha" --arg manifest_sha256 "$approved" '
+        select($decision[0].action=="replay" and $decision[0].version==$release[0].version and
+            $classification[0].predecessors==$release[0].predecessors) |
+        {decision:$decision[0],result:$result[0],classification:$classification[0],
+         $completion_sha256,$manifest_sha256}
+    ' > "$scratch/replay" || fail 'historical replay disagrees with the approved release'
+    mv -T -- "$scratch/replay" "$destination/recovery.json"
+}
+
+if [[ $operation =~ ^(inspect|prepare)$ ]] && jq -e '.retained!=null' "$config" >/dev/null; then
     retained_dir=$(jq -er '.retained.directory|strings' "$config")
     retained_digest=$(jq -er '.retained.sha256|strings' "$config")
     RELEASE_RETAINED_PROOF=$(retained_source "$retained_dir" "$retained_digest")
@@ -500,7 +570,9 @@ else
             [[ $pin != "$archive" && $pin != "$archive/"* && ! -e $pin ]] ||
             fail 'PIN requires a new file in a separate private location'
         prepare_archive
-    else
+    elif [[ $operation == resume ]]; then
         resume_archive "$@"
+    else
+        replay_archive "$@"
     fi
 fi

@@ -208,7 +208,8 @@ block_fact() {
 }
 
 reconcile() {
-    local archive row blocking
+    local archive row blocking completion=${1:-/dev/null}
+    [[ $# == 0 || ${GITHUB_ACTIONS-} != true ]] || fail local_recovery_is_unavailable_in_actions
     rm -f -- "$destination"/{facts,owner}.json
     : > "$scratch/checks"
     jq -c '.bundles[], .resumes[], .outcomes[]' "$destination/selection.json" > "$scratch/entries"
@@ -236,6 +237,7 @@ reconcile() {
     context=${GITHUB_SHA:-unknown} context_run=${GITHUB_RUN_ID:-unknown}
     jq -en --slurpfile evidence "$destination/evidence.json" --slurpfile inventory "$destination/inventory.json" \
         --slurpfile selection "$destination/selection.json" --slurpfile checked "$scratch/checked" \
+        --slurpfile local_completion "$completion" \
         -f "$scripts/release-reconcile.jq" > "$scratch/facts" || {
         block_fact inconsistent_reconciliation_evidence
         fail inconsistent_reconciliation_evidence
