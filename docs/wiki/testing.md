@@ -399,11 +399,15 @@ RM-022's existing-package evidence applies to its predecessor run.
 
 ## RM-024 local verification
 
-The current release smoke test verifies a successful publication to 14
-registry names and the final Git tag in disposable fixtures. The earlier
-interruption and recovery cases are no longer in the release suite. Image builds,
-runtime checks, hosted authorization and live publication remain unverified
-for this change.
+At `c6cc3d6c02e249fd57368e92a1dafdd78775390a`, plain `make test_source`
+passed all 187 checks with no skips or parallelism overrides. This run
+covered version calculation, workflow permissions, queueing and publication
+guards. It excluded the separate integration suite, including the smoke
+test for 14 registry tags and the final Git tag in disposable fixtures.
+
+The earlier interruption and recovery cases are no longer in the release
+suite. Image builds, runtime checks, hosted authorization and live
+publication remain unverified for RM-024.
 
 ## Source map
 - [Run 52613582630](https://github.com/cwimmer/devcontainer/actions/runs/52613582630) — RM-021 push job and step outcomes
