@@ -37,6 +37,8 @@ registry_http() {
                 return
             fi
             local -a tags=()
+            local link_host=''
+            if [[ $CASE_NAME == inventory_absolute_link ]]; then link_host=https://ghcr.io; fi
             for tag in "$REG/repos/$package/"*; do
                 [[ -f $tag ]] || continue
                 tag=${tag##*/}
@@ -48,7 +50,8 @@ registry_http() {
                 tags=("${tags[@]:0:100}")
             elif ((${#tags[@]} > 2)); then
                 tags=("${tags[@]:0:2}")
-                printf 'Link: </v2/cwimmer/%s/tags/list?last=%s&n=100>; rel="next"\r\n' "$package" "${tags[-1]}" >> "$headers"
+                printf 'Link: <%s/v2/cwimmer/%s/tags/list?last=%s&n=100>; rel="next"\r\n' \
+                    "$link_host" "$package" "${tags[-1]}" >> "$headers"
             elif [[ $CASE_NAME == inventory_repeated_cursor && -n $cursor ]]; then
                 printf 'Link: </v2/cwimmer/%s/tags/list?last=%s&n=100>; rel="next"\r\n' "$package" "$cursor" >> "$headers"
             fi

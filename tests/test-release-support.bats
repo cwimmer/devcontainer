@@ -55,6 +55,43 @@ setup() {
     jq -e '.unpaired==["v19.0.0"]' "$D/inventory.json"
 }
 
+@test "scan follows a same-host absolute registry pagination link" {
+    scenario inventory_absolute_link
+    run cli release-inventory scan
+    assert_success
+    jq -e '.migration | length==5 and all(.[]; .present)' "$D/inventory.json"
+}
+
+@test "snapshot checks the previous minor alias even when it will not write it" {
+    local fault ref
+    for fault in wrong_minor_alias missing_minor_alias; do (
+        scenario "inventory_$fault"
+        ref=ghcr.io/cwimmer/devcontainer:v1.4
+        run cli release-inventory scan
+        assert_success
+        run cli release-inventory snapshot v1.5.0
+        assert_failure
+        assert_output --partial "$ref"
+        test ! -e "$D/targets.json"
+    ); done
+}
+
+@test "scan fails when a matching Git tag claims a missing before commit" {
+    scenario inventory_missing_before
+    run cli release-inventory scan
+    assert_failure
+    assert_output --partial 'cannot verify Git ancestry'
+    assert_output --partial "$(printf '%040d' 1)"
+    test ! -e "$D/inventory.json"
+}
+
+@test "scan reports readable but nonforward annotated history as unpaired" {
+    scenario inventory_nonforward_before
+    run cli release-inventory scan
+    assert_success
+    jq -e '.completed=={} and .unpaired==["v1.4.2"]' "$D/inventory.json"
+}
+
 @test "scan retains mixed activation observations pending ownership checks" {
     scenario activation_after_legacy1
     run cli release-inventory scan
@@ -85,7 +122,7 @@ setup() {
 }
 
 @test "fresh snapshot refuses missing or mismatched migration references and Git-only tags" {
-    for fault in missing_primary mixed_initial_run git_only wrong_minor_alias wrong_ancestry; do (
+    for fault in missing_primary mixed_initial_run git_only wrong_major_alias wrong_ancestry; do (
         scenario "inventory_$fault"
         run cli release-inventory scan
         assert_success

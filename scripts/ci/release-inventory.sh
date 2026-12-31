@@ -97,7 +97,9 @@ list_tags() {
         [[ $next != "$cursor" ]] || return 1
         link=${links[0]}
         # Accept the two query orderings, with a relative or same-host URL.
-        link=${link/#<https:\/\/ghcr.io\//</}
+        if [[ $link == '<https://ghcr.io/'* ]]; then
+            link="<${link#'<https://ghcr.io'}"
+        fi
         [[ $link == "<$path?last=$next&n=100>; rel=\"next\"" ||
            $link == "<$path?n=100&last=$next>; rel=\"next\"" ]] || return 1
         cursor=$next
@@ -281,6 +283,17 @@ family_ancestry() {
     done
 }
 
+git_ancestor() {
+    local before=$1 after=$2 status
+    if git merge-base --is-ancestor "$before" "$after" 2>/dev/null; then
+        return 0
+    else
+        status=$?
+    fi
+    [[ $status == 1 ]] || refuse "cannot verify Git ancestry from $before to $after"
+    return 1
+}
+
 scan() {
     local edition ref repo tag candidate before sha head current
     capture_git
@@ -333,8 +346,7 @@ scan() {
     while read -r candidate; do
         before=$(jq -er .tag.metadata.before <<< "$candidate")
         sha=$(jq -er .tag.sha <<< "$candidate")
-        if git merge-base --is-ancestor "$before" "$sha" 2>/dev/null &&
-           git merge-base --is-ancestor "$sha" "$head" 2>/dev/null; then
+        if git_ancestor "$before" "$sha" && git_ancestor "$sha" "$head"; then
             jq -c .images <<< "$candidate" > "$tmp/family"
             if family_ancestry "$tmp/family"; then
                 jq -c '.tag | {tag,ref,oid,sha,before:.metadata.before,
@@ -362,8 +374,21 @@ scan() {
     mv -T -- "$tmp/inventory.json" "$destination/inventory.json"
 }
 
+verify_prior_series() {
+    local inventory=$1 previous=$2 digests=$3 tag edition ref
+    for tag in "${previous%.*}" "${previous%%.*}"; do
+        for edition in "${editions[@]}"; do
+            ref="${primary_repo[$edition]}:$tag"
+            jq -e --arg ref "$ref" --arg edition "$edition" --argjson digests "$digests" '
+                [.registry[]|select(.ref==$ref)] |
+                length==1 and .[0].present and .[0].digest==$digests[$edition]
+            ' "$inventory" >/dev/null || refuse "unexpected prior digest for $ref"
+        done
+    done
+}
+
 snapshot() {
-    local version=$1 edition ref tag digest prior known proposed oid previous expected
+    local version=$1 edition ref tag digest prior known proposed oid previous prior_digests expected
     local prepared="$destination/prepared" inventory="$destination/inventory.json" baseline="$destination/baseline.json"
     release_refs "$version" > "$tmp/target-refs" || refuse "invalid release version $version"
     jq -ces "$json_defs"'
@@ -391,6 +416,10 @@ snapshot() {
             map({key:.[0].edition,value:.[0]}) | from_entries
         ' "$inventory" > "$tmp/family" || refuse 'migration indexes do not match the verified migration run'
         family_ancestry "$tmp/family" || refuse 'migration graph does not verify Base ancestry'
+    else
+        prior_digests=$(jq -ce --slurpfile baseline "$tmp/baseline" \
+            '.completed[$baseline[0].prior_release.sha][0].digests' "$inventory")
+        verify_prior_series "$inventory" "$previous" "$prior_digests"
     fi
 
     read_annotation "$prepared/tag" > "$tmp/prepared-metadata" || refuse 'invalid prepared Git annotation'
@@ -419,8 +448,7 @@ snapshot() {
         esac
         if [[ -n $previous && ( $tag == latest || $tag == opencode || $tag == opencode2 ||
             $tag == "${previous%.*}" || $tag == "${previous%%.*}" ) ]]; then
-            expected=$(jq -ce --arg edition "$edition" --arg previous "$previous" \
-                '.completed[][]|select(.tag==$previous)|.digests[$edition]' "$inventory")
+            expected=$(jq -ce --arg edition "$edition" '.[$edition]' <<< "$prior_digests")
         fi
         known=$(jq -ce --arg ref "$ref" '[.registry[]|select(.ref==$ref)] | select(length<=1)' "$inventory")
         prior=$(jq -c '.[0].digest' <<< "$known")

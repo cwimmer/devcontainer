@@ -248,6 +248,7 @@ inventory_scenario() {
     local arch edition package name version alias prior digest old_oid bad_parent=''
     export INVENTORY_VERSION=v1.0.0 GITHUB_ACTOR=fixture
     local migration_revision=$activation_before migration_run=71 migration_number=6
+    local tag_before=$activation_before
     local fixture="$D/previous" prep="$D/prepared"
     mkdir -p "$fixture" "$prep" || return
     # The common fixture denies curl. Enable only the fixed registry reads.
@@ -262,7 +263,8 @@ inventory_scenario() {
         cp "$OUT/records-$arch.json" "$REG/" || return
     done
     case $CASE_NAME in
-        minor_from_142|orphan_other_major|inventory_wrong_minor_alias)
+        minor_from_142|orphan_other_major|inventory_wrong_major_alias|inventory_wrong_minor_alias|\
+        inventory_missing_minor_alias|inventory_missing_before|inventory_nonforward_before)
             migration_revision=$activation_after migration_run=72 migration_number=7
             INVENTORY_VERSION=v1.5.0 ;;
     esac
@@ -284,7 +286,11 @@ opencode1 devcontainer-opencode1 latest
 opencode2 devcontainer-opencode2 latest
 TAGS
     if [[ $INVENTORY_VERSION == v1.5.0 ]]; then
-        inventory_fixture_tag v1.4.2 "$migration_revision" "$activation_before" "$migration_run" "$migration_number" "$fixture" || return
+        case $CASE_NAME in
+            inventory_missing_before) tag_before=$(printf '%040d' 1) ;;
+            inventory_nonforward_before) tag_before=$GITHUB_SHA ;;
+        esac
+        inventory_fixture_tag v1.4.2 "$migration_revision" "$tag_before" "$migration_run" "$migration_number" "$fixture" || return
         old_oid=$(git rev-parse refs/tags/v1.4.2) || return
         jq -cn --arg oid "$old_oid" --arg sha "$migration_revision" \
             '{prior_release:{tag:"v1.4.2",$oid,$sha},migration:null}' > "$D/baseline.json" || return
@@ -300,7 +306,9 @@ TAGS
             cp "$prep/opencode2" "$REG/repos/devcontainer-opencode2/v19.0.0" || return ;;
         inventory_missing_primary) rm "$REG/repos/devcontainer-opencode1/latest" || return ;;
         inventory_mixed_initial_run) cp "$prep/opencode1" "$REG/repos/devcontainer/opencode" || return ;;
-        inventory_wrong_minor_alias) cp "$prep/base" "$REG/repos/devcontainer/v1" || return ;;
+        inventory_wrong_major_alias) cp "$prep/base" "$REG/repos/devcontainer/v1" || return ;;
+        inventory_wrong_minor_alias) cp "$prep/base" "$REG/repos/devcontainer/v1.4" || return ;;
+        inventory_missing_minor_alias) rm "$REG/repos/devcontainer/v1.4" || return ;;
         activation_after_legacy1)
             cp "$prep/opencode1" "$REG/repos/devcontainer-opencode1/v1.0.0" || return
             cp "$prep/opencode1" "$REG/repos/devcontainer/opencode" || return ;;
