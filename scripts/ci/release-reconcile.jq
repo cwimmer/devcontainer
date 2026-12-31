@@ -144,7 +144,7 @@ def resolve($inventory;$selection;$observed;$checked;$original):
             all(.mutations[]; skipped or (.status!="completed" and .started_at==null)))))|not) |
         evaluated($checked) ] as $outcomes |
     [$outcomes[]|select(.owner!=null)] as $claims |
-    [$outcomes[]|.proof|select(.!=null)] as $proof |
+    [$outcomes[] | select(.proof!=null) | .proof + {attempt}] as $proof |
     ($inventory.completed[$push.after] // []) as $completed |
     if any($outcomes[];.conflict!=null) then stop(first($outcomes[].conflict|select(.!=null)))
     elif ($completed|length)>1 or (($claims|map(.owner)|unique)|length)>1 then stop("competing_proposals")

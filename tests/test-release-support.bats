@@ -1297,7 +1297,7 @@ setup() {
     run cli release-publish reconcile
     assert_success
     jq -e --arg sha "$GITHUB_SHA" '.[$sha] | .writes=="zero" and .publication=="failed_zero"
-        and any(.proof[]; .basis=="all_skipped" and (.steps|length)==15)' "$D/facts.json"
+        and any(.proof[]; .basis=="all_skipped" and .attempt==2 and (.steps|length)==15)' "$D/facts.json"
 
     artifact_edit "jobs-$GITHUB_RUN_ID-2" \
         '(.jobs[]|select(.name=="release")|.steps) |= map(select(.name!="git-final"))'
