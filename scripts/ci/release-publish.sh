@@ -27,12 +27,12 @@ hash_file() {
 verify_bundle() {
     local bundle=$1 edition version prior digest oid
     jq -ceS '.data.identity' "$bundle" > "$scratch/identity" || return
-    jq -ceS '.data.admission' "$bundle" > "$scratch/admission" || return
+    jq -cS '.data.admission' "$bundle" > "$scratch/admission" || return
     jq -e --arg identity "$(hash_file "$scratch/identity")" \
         --arg admission "$(hash_file "$scratch/admission")" --slurpfile e "$destination/evidence.json" '
         .data as $b |
         ([$e[0].pushes[] | select(.after==$b.event.after and .before==$b.event.before)]|first) as $p |
-        ([$p.run.attempts[] | select(.run_attempt<=$b.attempt) |
+        ([$p.run.attempts[] | select($b.archive_id!=null or .run_attempt<=$b.attempt) |
             .run_attempt as $attempt | .jobs[] | . + {$attempt}]) as $jobs |
         def job($name): [$jobs[]|select(.name==$name)]|last;
         def passed: .status=="completed" and .conclusion=="success";
@@ -43,8 +43,11 @@ verify_bundle() {
                 job(if .key=="amd64" then "trusted (amd64, ubuntu-24.04)"
                     else "trusted (arm64, ubuntu-24.04-arm)" end) |
                 passed and .id==$producer.job_id and .attempt==$producer.attempt and .attempt<=$build.attempt)) |
-        .data | .identity_sha256==$identity and .admission_sha256==$admission and
-        .admission.identity_sha256==$identity and
+        .data | .identity_sha256==$identity and
+        (if $b.archive_id==null then
+            .admission_sha256==$admission and .admission.identity_sha256==$identity
+         else .attempt==null and .job_id==null and .admission==null and .admission_sha256==null and
+            .run_id==$p.run.id and .run_number==$p.run.run_number end) and
         ({event,activity,activation,run_id,run_number,workflow_path,version,targets,producers,predecessors} ==
           (.identity|{event,activity,activation,run_id,run_number,workflow_path,version,targets,producers,predecessors})) and
         .baseline.prior_release==.identity.prior_release and
@@ -96,6 +99,37 @@ verify_bundle() {
         done < "$scratch/migration-rows"
     fi
     jq -c '{key:(.id|tostring),value:(.data|{admission_sha256})}' "$bundle"
+}
+
+recovery_targets() {
+    [[ ${GITHUB_ACTIONS-} != true ]] || fail local_recovery_is_unavailable_in_actions
+    local ref prior desired actual observed oid git_status=null ordinal=0
+    bundle=$destination/recovery-owner.json
+    verify_bundle "$bundle" >/dev/null || fail invalid_recovery_bundle
+    verify_graphs
+    : > "$scratch/recovery-targets"
+    while IFS=$'\t' read -r ref prior desired; do
+        ordinal=$((ordinal+1))
+        actual=$(registry_digest "$ref") || fail "cannot read $ref for recovery"
+        [[ $actual == "$desired" || $actual == "$prior" ]] || fail "conflicting recovery destination $ref"
+        jq -cn --arg ref "$ref" --arg observed "$actual" --arg desired "$desired" --argjson ordinal "$ordinal" '
+            {$ordinal,$ref,observed:(if $observed=="null" then null else $observed end),$desired}
+        ' >> "$scratch/recovery-targets"
+    done < <(jq -r '.data.targets.registry[] | [.ref,(.prior // "null"),.desired]|@tsv' "$bundle")
+    read -r ref oid < <(jq -er '.data.targets.git|[.ref,.desired]|@tsv' "$bundle")
+    observed=$(git_state "$ref") || fail cannot_verify_git_destination
+    if [[ -n $observed ]]; then
+        if [[ $# != 1 || $1 != restart || $observed != "$oid"$'\t'"$ref"$'\n'"$context"$'\t'"$ref^{}" ]] ||
+            ! git cat-file tag "$oid" > "$scratch/readback-tag" ||
+            ! cmp -s "$scratch/tag" "$scratch/readback-tag"; then
+            fail git_destination_changed_before_recovery
+        fi
+        git_status=$oid
+    fi
+    jq -s --arg git "$git_status" '
+        {observations:.,git:(if $git=="null" then null else $git end),
+         remaining:([.[]|select(.observed!=.desired)|.ref]+(if $git=="null" then ["git"] else [] end))}
+    ' "$scratch/recovery-targets"
 }
 
 verify_migration_graphs() {
@@ -547,6 +581,7 @@ mark_send() {
         .request={$ordinal,$ref,$desired,sends:1,redirects:0,retries:0,transport_exit:1,http_status:null,
             registry_code:null,response_sha256:null,rejection_body_base64:null}
     '
+    if declare -F recovery_before_send >/dev/null; then recovery_before_send "$ordinal"; fi
 }
 
 put_index() {
@@ -576,6 +611,7 @@ EOF
     record_observation "$ordinal" "$actual"
     if [[ $actual == "$desired" ]]; then
         record_verified "$ordinal" "$ref" "$actual"
+        if declare -F recovery_readback >/dev/null; then recovery_readback "$ordinal"; fi
     fi
     if [[ $transport == 0 && $status == 201 && $actual == "$desired" ]]; then
         record_progress '.reason="verified"'
@@ -595,9 +631,14 @@ EOF
 }
 
 write_index() {
-    local ordinal=$1 edition ref prior desired initial actual status
+    local ordinal=$1
     [[ $ordinal =~ ^([1-9]|1[0-4])$ ]] || fail invalid_registry_ordinal
     load_armed
+    write_verified_index "$ordinal"
+}
+
+write_verified_index() {
+    local ordinal=$1 edition ref prior desired initial actual status
     begin_mutation "$ordinal"
     if [[ $ordinal == 4 ]]; then verify_prefix 3; fi
     read -r edition ref prior desired < <(jq -r --argjson n "$ordinal" '
@@ -644,29 +685,33 @@ read_git_progress() {
 }
 
 finalize_git() {
-    local ref oid observed status=0
     load_armed
     begin_mutation 15
     verify_prefix 14
     verify_graphs
     bash "$scripts/release-evidence.sh" authority "$destination"
+    push_git "${GH_TOKEN-}"
+}
+
+push_git() {
+    local credential=$1 ref oid observed status=0
     read -r ref oid < <(jq -r '.data.targets.git|[.ref,.desired]|@tsv' "$bundle")
     read_git_progress "$ref" || fail cannot_verify_git_destination
     [[ -z $observed ]] || fail git_destination_changed_after_arming
     [[ $(git mktag < "$scratch/tag") == "$oid" ]] || fail git_object_verification_failed
-    [[ -n ${GH_TOKEN-} ]] || fail git_credential_unavailable
+    [[ -n $credential ]] || fail git_credential_unavailable
     cat > "$scratch/askpass" <<'ASKPASS'
 #!/usr/bin/env bash
 case $1 in
     "Username for 'https://github.com': "*) printf '%s\n' x-access-token ;;
-    "Password for 'https://x-access-token@github.com': "*) printf '%s\n' "$GH_TOKEN" ;;
+    "Password for 'https://x-access-token@github.com': "*) printf '%s\n' "$GIT_TAG_TOKEN" ;;
     *) exit 1 ;;
 esac
 ASKPASS
     chmod 700 "$scratch/askpass"
     mark_send 15 "$ref" "$oid"
     GIT_TRACE=0 GIT_TRACE_PACKET=0 GIT_TRACE_CURL=0 GIT_TRACE2=0 GIT_TRACE2_EVENT=0 GIT_TRACE2_PERF=0 \
-        GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="$scratch/askpass" \
+        GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="$scratch/askpass" GIT_TAG_TOKEN="$credential" \
         git -c credential.helper= -c http.followRedirects=false push "$remote_git" "$oid:$ref" \
         >/dev/null 2>&1 || status=$?
     record_progress --argjson status "$status" '.request.transport_exit=$status'
@@ -676,6 +721,7 @@ ASKPASS
         fail git_annotation_mismatch
     fi
     record_verified 15 "$ref" "$oid"
+    if declare -F recovery_readback >/dev/null; then recovery_readback 15; fi
     [[ $status == 0 ]] || fail git_acknowledgement_lost
     record_progress '.reason="verified"'
 }
@@ -783,13 +829,15 @@ report_inventory() {
     ' "$destination/inventory.json"
 }
 
+if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return; fi
 [[ -d ${2-} ]] || fail 'expected private publication directory'
 destination=$(cd -- "$2" && pwd -P)
 scratch=$(mktemp -d -- "$destination/.publish.XXXXXX")
 tmp=$scratch
 trap 'rm -rf -- "$scratch"' EXIT
 case $1/$# in
-    reconcile/2|outcome/2) "$1" ;;
+    reconcile/2|outcome/2|recovery_targets/2) "$1" ;;
+    recovery_targets/3) recovery_targets "$3" ;;
     arm/2|write/3|git/2)
         exec 9>"$destination/.publication.lock"
         flock -n 9 || fail another_publication_step_is_running

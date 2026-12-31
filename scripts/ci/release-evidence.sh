@@ -110,14 +110,14 @@ read_pages() {
     while :; do
         api_read "$endpoint" || refuse "cannot read $member page $page"
         jq -ec --arg member "$member" '
-            (if $member=="activity" then . else .[$member] end) |
+            (if $member|IN("activity","rulesets") then . else .[$member] end) |
             if type=="array" and length<=100 then . else error("invalid page") end
         ' "$dir/page" > "$dir/items" 2>/dev/null || refuse "invalid $member page $page"
         size=$(jq -r length "$dir/items")
         if (( page > 1 && size == 0 )); then refuse "missing pagination page $page for $member"; fi
         jq -c '.[]' "$dir/items" >> "$output"
         seen=$((seen + size))
-        if [[ $member != activity ]]; then
+        if [[ $member != activity && $member != rulesets ]]; then
             count=$(jq -er "$json_defs"'.total_count | select(.==0 or posint)' "$dir/page" 2>/dev/null) ||
                 refuse "invalid $member total_count"
             [[ -z $total || $count == "$total" ]] || refuse "$member total_count changed"
@@ -309,7 +309,11 @@ collect() (
     jq -en '(9007199254740993|tostring)=="9007199254740993"' >/dev/null ||
         refuse 'jq must preserve decimal API IDs'
 
-    read_original_event > "$dir/event" || refuse 'invalid original push payload'
+    if [[ $# == 3 && ${GITHUB_ACTIONS-} != true ]]; then
+        printf '%s\n' "$3" > "$dir/event"
+    else
+        read_original_event > "$dir/event" || refuse 'invalid original push payload'
+    fi
     read -r before after < <(jq -r '[.before,.after] | @tsv' "$dir/event")
     context=$after
     jq -ces "$json_defs"'
@@ -368,6 +372,44 @@ collect() (
     mv -T -- "$dir/evidence.json" "$destination/evidence.json"
 )
 
+# Bootstrap only the expected projection. Recovery must authenticate it
+# against the bound producer or release envelopes before using the decision.
+recovery_run() (
+    local destination=$1 context_run=$2 context=unknown dir repo_id after
+    [[ ${GITHUB_ACTIONS-} != true && $context_run =~ ^[1-9][0-9]*$ ]] || refuse 'invalid local recovery run'
+    dir=$(mktemp -d -- "$destination/.bootstrap.XXXXXX")
+    trap 'rm -rf -- "$dir"' EXIT
+    repo_id=$(read_repository_id) || refuse 'invalid API repository identity'
+    api_read "$api/actions/runs/$context_run" || refuse 'cannot read original run'
+    jq -ec --arg run "$context_run" "$json_defs"'
+        select((.head_sha|sha) and identity(.head_sha) and (.id|tostring)==$run and .status=="completed") |
+        {id,run_number,run_attempt,head_sha,created_at}
+    ' "$dir/page" > "$dir/origin" || refuse 'invalid or active original run'
+    after=$(jq -er .head_sha "$dir/origin")
+    context=$after
+    read_pages activity 'direction=desc&per_page=100&ref=refs%2Fheads%2Fmain' activity "$dir/activity"
+    jq -ces --arg after "$after" --slurpfile origin "$dir/origin" "$json_defs"'
+        map(select(.after==$after)) | select(length==1) | .[0] |
+        select((.id|posint) and (.before|sha) and .before!=.after and
+            .ref=="refs/heads/main" and (.activity_type|IN("push","pr_merge","merge_queue_merge"))) |
+        {run:$origin[0],activity:{id,timestamp},
+         event:{event:"push",repository:"cwimmer/devcontainer",ref,before,after,
+                created:false,deleted:false,forced:false}}
+    ' "$dir/activity" || refuse 'original Activity missing or ambiguous'
+)
+
+recovery_idle() (
+    local destination=$1 context=$2 context_run=$3 dir repo_id state
+    [[ ${GITHUB_ACTIONS-} != true ]] || refuse 'local recovery cannot run in Actions'
+    dir=$(mktemp -d -- "$destination/.idle.XXXXXX")
+    trap 'rm -rf -- "$dir"' EXIT
+    repo_id=$(read_repository_id) || refuse 'cannot authenticate writer queue'
+    for state in queued in_progress requested pending waiting; do
+        read_pages "actions/workflows/$workflow/runs" "status=$state&per_page=100" workflow_runs "$dir/active"
+        [[ ! -s $dir/active ]] || refuse "competing workflow run ($state); keep the pause and drain the writer"
+    done
+)
+
 classify() (
     local destination=$1 dir context=unknown context_run=unknown start tip outcome status
     [[ -d $destination ]] || refuse 'expected private destination directory'
@@ -419,6 +461,74 @@ migration() (
     ' "$dir/run-data" || refuse 'no successful migration publication at activation before'
 )
 
+authority() (
+    local destination=$1 dir context=unknown context_run=unknown repo_id head target_tree main_tree id source policy
+    read -r context context_run < <(jq -er "$json_defs"'
+        .event as $event |
+        select($event.repository=="cwimmer/devcontainer" and $event.ref=="refs/heads/main" and
+            $event.event=="push" and ($event.after|sha) and ($event.before|sha) and
+            $event.created==false and $event.deleted==false and $event.forced==false) |
+        [.pushes[] | select(.after==$event.after and .before==$event.before and
+            .run.head_sha==$event.after and (.run.id|posint))] |
+        select(length==1) | .[0] | [.after,(.run.id|tostring)] | @tsv
+    ' "$destination/evidence.json" 2>/dev/null) || refuse 'missing original authority context'
+    [[ $(git rev-parse --verify HEAD) == "$context" ]] || refuse 'authority target is not the original checkout'
+    head=$(advertise) || refuse 'cannot verify main for tag creation'
+    if ! git fetch --no-tags --no-recurse-submodules --refmap= "$remote" "$main_ref" >/dev/null 2>&1 ||
+        [[ $(git rev-parse --verify FETCH_HEAD) != "$head" ]] ||
+        ! git merge-base --is-ancestor "$context" "$head"; then
+        refuse 'cannot confirm target on freshly fetched main'
+    fi
+    target_tree=$(git ls-tree "$context" -- .github/workflows) || refuse 'cannot read original workflow tree'
+    main_tree=$(git ls-tree "$head" -- .github/workflows) || refuse 'cannot read main workflow tree'
+    [[ -z $target_tree || $target_tree == "040000 tree "* ]] &&
+        [[ -z $main_tree || $main_tree == "040000 tree "* ]] || refuse 'invalid workflow tree'
+
+    # The owner establishes effective grant evidence separately at rollout.
+    # An empty public listing alone is not proof of a grant. Only the exact
+    # visible rules reviewed alongside that grant are accepted here.
+    [[ ${RELEASE_TAG_POLICY_SHA256-} =~ ^[0-9a-f]{64}$ ]] || refuse 'missing reviewed tag policy'
+    dir=$(mktemp -d -- "$destination/.authority.XXXXXX") || refuse 'cannot create authority scratch'
+    trap 'rm -rf -- "$dir"' EXIT
+    repo_id=$(read_repository_id) || refuse 'cannot authenticate authority repository'
+    read_pages rulesets 'includes_parents=true&per_page=100' rulesets "$dir/rulesets"
+    jq -ers "$json_defs"'
+        select(all(.[]; (.id|posint) and (.source_type|IN("Repository","Organization","Enterprise")) and
+            (.source|type=="string" and test("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)?\\z"))) and
+            (unique_by(.id)|length)==length) |
+        sort_by(.id)[] | [.id,.source_type,.source] | @tsv
+    ' "$dir/rulesets" > "$dir/rules" || [[ ! -s $dir/rulesets ]] || refuse 'invalid visible rulesets'
+    : > "$dir/details"
+    while IFS=$'\t' read -r id kind source; do
+        local endpoint
+        case "$kind" in
+            Repository) [[ $source == "$repo" ]] || refuse 'ruleset belongs to another repository'
+                        endpoint="$api/rulesets/$id" ;;
+            Organization) [[ $source =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]] || refuse 'invalid ruleset organization'
+                          endpoint="orgs/$source/rulesets/$id" ;;
+            *) refuse 'inherited ruleset details cannot be verified' ;;
+        esac
+        if ! api_read "$endpoint" ||
+            ! jq -ce --arg id "$id" --arg kind "$kind" --arg source "$source" '
+                select((.id|tostring)==$id and .source_type==$kind and .source==$source and
+                    (.rules|type=="array") and (.conditions|type=="object") and
+                    (.enforcement|IN("active","evaluate","disabled"))) |
+                del(._links,.current_user_can_bypass)
+            ' "$dir/page" >> "$dir/details"; then
+            refuse "cannot verify ruleset $id"
+        fi
+    done < "$dir/rules"
+    jq -csS . "$dir/details" > "$dir/policy"
+    policy=$(sha256sum < "$dir/policy") || refuse 'cannot hash tag policy'
+    [[ ${policy%% *} == "$RELEASE_TAG_POLICY_SHA256" ]] || refuse 'visible rules differ from reviewed tag policy'
+    [[ $(advertise) == "$head" ]] || refuse 'main changed during authority check'
+    if [[ $target_tree != "$main_tree" ]]; then
+        printf 'Git tag authority: historical workflow tree differs from main (push %s, run %s)\n' \
+            "$context" "$context_run" >&2
+        exit 3
+    fi
+)
+
 if [[ ${BASH_SOURCE[0]} != "$0" ]]; then
     return
 elif [[ ${1-} == collect && ( $# == 2 || $# == 3 ) ]]; then
@@ -427,7 +537,9 @@ elif [[ ${1-} == classify && $# == 2 ]]; then
     classify "$2"
 elif [[ ${1-} == migration && $# == 2 ]]; then
     migration "$2"
+elif [[ ${1-} == authority && $# == 2 ]]; then
+    authority "$2"
 else
-    echo 'usage: release-evidence.sh collect D [START_SHA] | classify D | migration D' >&2
+    echo 'usage: release-evidence.sh collect D [START_SHA] | classify D | migration D | authority D' >&2
     exit 2
 fi

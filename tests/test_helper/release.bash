@@ -30,7 +30,8 @@ case "$1" in
         if [[ $3 == --tags ]]; then index=4; else index=3; fi
         ;;
     fetch)
-        [[ $# == 6 && $2 == --no-tags && $3 == --no-recurse-submodules &&
+        [[ ( $# == 6 || ( $# == 7 && $7 == 'refs/tags/*:refs/tags/*' ) ) &&
+            $2 == --no-tags && $3 == --no-recurse-submodules &&
             $4 == --refmap= && $6 == refs/heads/main ]] || exit 98
         index=5
         ;;
@@ -39,7 +40,8 @@ case "$1" in
         index=2
         ;;
     -C)
-        [[ $# == 4 && $2 == / && $3 == interpret-trailers && $4 == --parse ]] || exit 98
+        [[ ( $# == 4 && $2 == / && $3 == interpret-trailers && $4 == --parse ) ||
+            ( $# == 5 && $2 == "$BATS_TEST_TMPDIR/repo" && $3 == rev-parse && $4 == --verify && $5 == HEAD ) ]] || exit 98
         exec "${0%/*}/real-git" "$@"
         ;;
     -c)
@@ -54,7 +56,7 @@ case "$1" in
         esac
         ;;
     cat-file|rev-list|merge-base|rev-parse|for-each-ref|show-ref|tag|init|config|commit|checkout|\
-    switch|add|status|reset|remote|update-ref|hash-object|mktag|merge|log|diff|diff-tree|worktree)
+    switch|add|status|reset|remote|update-ref|hash-object|mktag|merge|log|diff|diff-tree|worktree|ls-tree)
         exec "${0%/*}/real-git" "$@" ;;
     *) exit 98 ;;
 esac
@@ -69,6 +71,13 @@ fi
 args=("$@")
 args[index-1]=$REMOTE
 printf '%s\n' "$1" >> "$GIT_TRANSPORT_LOG"
+if [[ $1 == -c && -n ${RECOVERY_CREDENTIAL_LOG-} ]]; then
+    case $("$GIT_ASKPASS" "Password for 'https://x-access-token@github.com': ") in
+        fixture-git-write) printf 'owner Git credential\n' >> "$RECOVERY_CREDENTIAL_LOG" ;;
+        fixture-token) printf 'Actions credential\n' >> "$RECOVERY_CREDENTIAL_LOG" ;;
+        *) exit 98 ;;
+    esac
+fi
 if [[ $1 == -c && ${GIT_LOSE_REPLY-} == true ]]; then
     env GIT_ALLOW_PROTOCOL=file "$REAL_GIT" "${args[@]}"
     exit 1
@@ -90,6 +99,7 @@ scenario() {
     unset SCENARIO DISCOVERY VALIDATION_OUTCOME NEXT_SHA OVERRIDE_COMMAND OVERRIDE_UNTIL_WRITE
     unset LOOKUP_STDOUT LOOKUP_STATUS LOOKUP_REPLY HEAD_SHA PARENT V1 V2 layout OUT
     unset RELEASE_ACTIVATION START_SHA GITHUB_RUN_ID GITHUB_RUN_NUMBER GITHUB_RUN_ATTEMPT
+    unset RELEASE_TAG_POLICY_SHA256
     unset A B PRIOR_SHA
     if [[ -n ${ZIP_HELPER-} && ! -x $ZIP_HELPER ]]; then
         runner_server_go "$REAL_GO" build -o "$ZIP_HELPER" "$REPO_ROOT/tests/test_helper/release-zip.go" || return
@@ -576,7 +586,7 @@ fixture_run() {
         --argjson run_attempt "$attempts" --arg status "$latest" '
         {$head_sha,$id,$run_number,$run_attempt,$status,
          conclusion:(if $status=="completed" then "failure" else null end),
-         path:".github/workflows/image-build.yaml",event:"push",head_branch:"main",
+         created_at:"2026-12-30T16:00:00Z",path:".github/workflows/image-build.yaml",event:"push",head_branch:"main",
          repository:{id:895132679,full_name:"cwimmer/devcontainer"},
          head_repository:{id:895132679,full_name:"cwimmer/devcontainer"}}' \
         > "$FIXTURE_API/run-$id" || return
@@ -678,7 +688,14 @@ cli() {
     printf '%q ' bash "$CI_SCRIPTS/$name.sh" "$command" "$D" "$@" >> "$CLI_LOG"
     printf '\n' >> "$CLI_LOG"
     tail -n 1 "$CLI_LOG" >&3
-    bash "$CI_SCRIPTS/$name.sh" "$command" "$D" "$@"
+    if [[ $name == recover-release ]]; then
+        # This fixture models a local owner even when the test suite runs
+        # in the source job on GitHub Actions.
+        chmod 700 "$D" || return
+        env -u GITHUB_ACTIONS bash "$CI_SCRIPTS/$name.sh" "$command" "$D" "$@"
+    else
+        bash "$CI_SCRIPTS/$name.sh" "$command" "$D" "$@"
+    fi
 }
 
 artifact_setup() {
@@ -1111,13 +1128,82 @@ fixture_running_readiness() {
 }
 
 fixture_authority() {
-    # Task 7 owns the authority policy. Replace only that future entry
-    # point in the isolated checkout, keeping actual collection and reads.
-    # shellcheck disable=SC2016
-    sed -i '/^elif \[\[ \${1-} == migration/i\
-elif [[ ${1-} == authority \&\& $# == 2 ]]; then\
-    exit 0
-' "$CI_SCRIPTS/release-evidence.sh"
+    printf '[]\n' > "$FIXTURE_API/rulesets" || return
+    local sum
+    sum=$(sha256sum < "$FIXTURE_API/rulesets") || return
+    export RELEASE_TAG_POLICY_SHA256="${sum%% *}"
+}
+
+recovery_source() {
+    local run=$1 attempt=${2:-1}
+    artifact_edit "jobs-$run-$attempt" '
+        (.jobs[]|select(.name|IN("source","check")))|= . + {name:"source",status:"completed",conclusion:"success",
+        steps:[{name:"Validate pushed commit messages",number:7,status:"completed",conclusion:"success"}]}' || return
+    export RELEASE_RECOVERY_CONFIG="$BATS_TEST_TMPDIR/recovery-config.json"
+    mkdir -m 700 -- "$BATS_TEST_TMPDIR/recovery-reports" || return
+    (umask 077; jq -cn --argjson activation "$RELEASE_ACTIVATION" --arg tag_policy_sha256 "$RELEASE_TAG_POLICY_SHA256" '
+        {repository:"cwimmer/devcontainer",$activation,$tag_policy_sha256}' > "$RELEASE_RECOVERY_CONFIG") || return
+    export RELEASE_RECOVERY_REPORT_DIR="$BATS_TEST_TMPDIR/recovery-reports"
+}
+
+recovery_history_A() {
+    history_seed_142 || return
+    history_push 100 minor || return
+    A=$after
+    history_start 100 02 first && history_writer && history_upload
+}
+
+recovery_blocked_B() {
+    export ORACLE="$BATS_TEST_TMPDIR/oracle"
+    mkdir -p "$ORACLE" || return
+    RECOVERY_HISTORICAL=true history_push 101 patch || return
+    B=$after
+    history_begin 101 03 first && history_end blocked
+}
+
+recovery_deny_git() {
+    local ordinal
+    cli release-publish arm || return
+    for ordinal in {1..14}; do cli release-publish write "$ordinal" || return; done
+    mkdir -p -- "$REMOTE/hooks" || return
+    cat > "$REMOTE/hooks/pre-receive" <<'HOOK'
+#!/usr/bin/env bash
+read -r _ _ ref
+[[ $ref != refs/tags/v1.5.0 ]]
+HOOK
+    chmod +x "$REMOTE/hooks/pre-receive" || return
+    if cli release-publish git; then return 1; fi
+    rm -- "$REMOTE/hooks/pre-receive" || return
+    history_end git_denied
+}
+
+exhaust_recovery_reruns() {
+    local run=$1 attempt
+    for attempt in {2..51}; do
+        jq -c --argjson attempt "$attempt" '.run_attempt=$attempt' \
+            "$FIXTURE_API/run-$run" > "$FIXTURE_API/attempt-$run-$attempt" || return
+        jq -c --argjson attempt "$attempt" --argjson job "$((110000+attempt))" '
+            .jobs |= map(select(.name=="publication_ready")|.run_attempt=$attempt|.id=$job) |
+            .total_count=(.jobs|length)
+        ' "$FIXTURE_API/jobs-$run-1" > "$FIXTURE_API/jobs-$run-$attempt" || return
+    done
+    cp "$FIXTURE_API/attempt-$run-51" "$FIXTURE_API/run-$run" &&
+        jq '{total_count:1,workflow_runs:[.]}' "$FIXTURE_API/run-$run" > "$FIXTURE_API/list-$GITHUB_SHA"
+}
+
+authorize_fixture() {
+    local pin=$1 id=$2 file="$ARCHIVE/$2/manifest.json" path sha sum
+    approved_sha=$(<"$pin")
+    sum=$(sha256sum < "$file") || return
+    [[ $approved_sha == "${sum%% *}" ]] || return 1
+    while IFS=$'\t' read -r path sha; do
+        sum=$(sha256sum < "$ARCHIVE/$id/$path") || return
+        [[ $sha == "${sum%% *}" ]] || return 1
+    done < <(jq -r '.files[] | [.path,.sha256] | @tsv' "$file")
+    export APPROVAL="$BATS_TEST_TMPDIR/owner-approval"
+    export RELEASE_GIT_TOKEN=fixture-git-write RELEASE_REGISTRY_READ_TOKEN=fixture-token
+    printf 'resume %s %s %s; main pushes and retries paused\n' \
+        "$(jq -er .run_id "$file")" "$id" "$approved_sha" > "$APPROVAL"
 }
 
 fixture_cancel_frozen_writer() {
@@ -1328,11 +1414,21 @@ retry_completed_publisher() {
 # Historical pushes use 91 (seed), 92 (minor A), 93 (patch B). IDs for
 # jobs and archives are unique across runs, including publisher-only retries.
 history_push() {
-    local run=$1 bump=$2 arch number=$(($1-82))
+    local run=$1 bump=$2 arch number=$(($1-82)) timestamp
     git config user.name Fixture && git config user.email fixture@example.invalid || return
     push_batch "$bump" || return
+    if [[ ${RECOVERY_HISTORICAL-} == true ]]; then
+        mkdir -p scripts/ci .github/workflows || return
+        # shellcheck disable=SC2016
+        printf '%s\n' 'touch "$ORACLE/historical-code-executed"; exit 93' > scripts/ci/version-preview.sh
+        printf '%s\n' 'name: Historical workflow' > .github/workflows/image-build.yaml
+        "$REAL_GIT" add scripts/ci/version-preview.sh .github/workflows/image-build.yaml || return
+        "$REAL_GIT" commit --amend --no-edit -q || return
+        after=$("$REAL_GIT" rev-parse HEAD) || return
+    fi
     GIT_ALLOW_PROTOCOL='file' "$REAL_GIT" push -q "$REMOTE" "$after:refs/heads/main" || return
-    fixture_activity "$((1000+run))" "$before" "$after" "2026-12-30T15:53:0${run:1}Z" |
+    printf -v timestamp '2026-12-30T15:%02d:%02dZ' "$((53 + (run>=100)))" "$((run%10))"
+    fixture_activity "$((1000+run))" "$before" "$after" "$timestamp" |
         jq -cs --slurpfile old "$FIXTURE_API/activity-first" '.+$old[0]' > "$D/activity" || return
     mv "$D/activity" "$FIXTURE_API/activity-first" || return
     fixture_run "$after" "$run" "$number" 1 in_progress || return
@@ -1467,7 +1563,8 @@ history_end() {
             chain("release";"Freeze release";8) + chain("resume";"Prepare resume";14) +
             [("armed"|step(20;if $stage|IN("cancel","cancel_resume","denied") then "skipped" else "success" end))] +
             [range(1;16) as $i | (if $i==15 then "git-final" else "registry-\(if $i<10 then "0" else "" end)\($i)" end) |
-                step(30+$i;if $stage|startswith("complete") then "success"
+                step(30+$i;if ($stage|startswith("complete")) or ($stage=="git_denied" and $i<15) then "success"
+                    elif $stage=="git_denied" and $i==15 then "failure"
                     elif $stage=="partial" and $i==1 then "success"
                     elif $stage=="started" and $i==1 then "failure" else "skipped" end)] +
             [("Collect outcome"|step(60;"skipped")),("Upload outcome"|step(62;"skipped")),("Bind outcome"|step(65;"skipped"))]

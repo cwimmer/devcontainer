@@ -1523,6 +1523,164 @@ setup() {
     test ! -s "$REG/tags"
 }
 
+@test "tag authority requires reviewed visible policy and unchanged workflow trees on advanced main" {
+    scenario ordinary
+    run cli release-evidence collect
+    assert_success
+    run cli release-evidence authority
+    assert_failure
+    assert_output --partial 'reviewed tag policy'
+    fixture_authority
+    run cli release-evidence authority
+    assert_success
+    "$REAL_GIT" commit --allow-empty -qm 'advance main without changing workflow files'
+    GIT_ALLOW_PROTOCOL='file' "$REAL_GIT" push -q "$REMOTE" HEAD:refs/heads/main
+    local advanced
+    advanced=$("$REAL_GIT" rev-parse HEAD)
+    "$REAL_GIT" checkout -q --detach "$GITHUB_SHA"
+    run cli release-evidence authority
+    assert_success
+    "$REAL_GIT" checkout -q --detach "$advanced"
+    mkdir -p .github/workflows
+    printf 'name: Changed\n' > .github/workflows/new.yml
+    "$REAL_GIT" add .github
+    "$REAL_GIT" commit -qm change
+    GIT_ALLOW_PROTOCOL='file' "$REAL_GIT" push -q "$REMOTE" HEAD:refs/heads/main
+    "$REAL_GIT" checkout -q --detach "$GITHUB_SHA"
+    run cli release-evidence authority
+    assert_failure
+    assert_output --partial 'historical workflow tree'
+}
+
+@test "an expired blocked run can be inspected and archived for owner review without writes" {
+    recovery_history_A
+    history_finish
+    recovery_blocked_B
+    recovery_source 101
+    export ARCHIVE="$BATS_TEST_TMPDIR/owner" PIN="$BATS_TEST_TMPDIR/pin"
+    local before_writes
+    before_writes=$(wc -l < "$REG/manifest.writes")
+    GITHUB_ACTIONS=true run bash "$CI_SCRIPTS/recover-release.sh" inspect "$D" 101
+    assert_failure
+    assert_output --partial 'use the trusted local checkout'
+    run cli recover-release inspect 101
+    assert_success
+    jq -e '.action=="prepare" and .original_bundle==null' "$D/recovery.json"
+    run cli recover-release prepare 101 "$ARCHIVE" B-first "$PIN"
+    assert_success
+    jq -e --arg b "$B" '.event.after==$b and .result.proposed_version=="v1.5.1"
+        and .run_id==101 and .archive_id=="B-first" and .attempt==null' "$ARCHIVE/B-first/release.json"
+    assert_equal "$(sha256sum < "$ARCHIVE/B-first/manifest.json" | cut -d ' ' -f1)" "$(<"$PIN")"
+    assert_equal "$(wc -l < "$REG/manifest.writes")" "$before_writes"
+    authorize_fixture "$PIN" B-first
+    export RELEASE_REGISTRY_WRITE_TOKEN=fixture-token
+    local first
+    first=$(jq -er '.targets.registry[0].ref' "$ARCHIVE/B-first/release.json")
+    LOSE_REPLY="$first" run cli recover-release resume 101 "$ARCHIVE" B-first "$approved_sha" < "$APPROVAL"
+    assert_failure
+    assert_output --partial 'registry write not verified'
+    fresh_runner
+    local interrupted
+    interrupted=$(wc -l < "$REG/manifest.writes")
+    artifact_edit rulesets '. + [{id:17,source_type:"Repository",source:"cwimmer/devcontainer"}]'
+    printf '%s\n' '{"id":17,"source_type":"Repository","source":"cwimmer/devcontainer", "enforcement":"active", "rules":[], "conditions":{}}' \
+        > "$FIXTURE_API/ruleset-17"
+    run cli recover-release resume 101 "$ARCHIVE" B-first "$approved_sha" < "$APPROVAL"
+    assert_failure
+    assert_output --partial 'tag authority changed during interrupted recovery'
+    assert_equal "$(wc -l < "$REG/manifest.writes")" "$interrupted"
+    printf '[]\n' > "$FIXTURE_API/rulesets"
+    run cli recover-release resume 101 "$ARCHIVE" B-first "$approved_sha" < "$APPROVAL"
+    assert_success
+    assert_equal "$("$REAL_GIT" --git-dir="$REMOTE" rev-parse 'v1.5.1^{}')" "$B"
+    assert_equal "$(wc -l < "$REG/manifest.writes")" "$((before_writes+14))"
+    local edition ref path
+    while IFS=$'\t' read -r edition ref; do
+        path=${ref##*/}
+        assert_equal "$(inventory_fixture_digest "$REG/repos/${path/:/\/}")" \
+            "$(jq -er --arg edition "$edition" '.digests[$edition]' "$ARCHIVE/B-first/review.json")"
+    done < <(jq -r '.targets.registry[:3][]|[.edition,.ref]|@tsv' "$ARCHIVE/B-first/release.json")
+    test ! -e "$ORACLE/historical-code-executed"
+}
+
+@test "owner-approved Git-only recovery writes the original annotation after a denied push" {
+    recovery_history_A
+    export RECOVERY_CREDENTIAL_LOG="$BATS_TEST_TMPDIR/credential-trace"
+    local tag_oid
+    tag_oid=$(jq -er .tag.oid "$D/release.json")
+    recovery_deny_git
+    recovery_blocked_B
+    fresh_runner 100
+    recovery_source 100
+    export ARCHIVE="$BATS_TEST_TMPDIR/owner" PIN="$BATS_TEST_TMPDIR/pin"
+    run cli release-prepare ready
+    assert_failure
+    assert_output --partial 'historical workflow tree'
+    run cli recover-release inspect 100
+    assert_success
+    jq -e '.remaining==["git"] and .required_authority.historical_workflow_gap' "$D/recovery.json"
+    run cli recover-release prepare 100 "$ARCHIVE" git-only "$PIN"
+    assert_success
+    authorize_fixture "$PIN" git-only
+    artifact_edit artifacts-100 '.artifacts |= map(.expired=true)'
+    fresh_runner
+    run cli recover-release inspect 100
+    assert_failure
+    run cli recover-release resume 100 "$ARCHIVE" git-only "$approved_sha" < /dev/null
+    assert_failure
+    assert_output --partial 'exact owner confirmation'
+    run cli recover-release resume 100 "$ARCHIVE" git-only "$(printf '%064d' 0)" < "$APPROVAL"
+    assert_failure
+    assert_output --partial 'separately approved digest'
+    mv "$ARCHIVE/git-only" "$ARCHIVE/wrong-ID"
+    run cli recover-release resume 100 "$ARCHIVE" wrong-ID "$approved_sha" < "$APPROVAL"
+    assert_failure
+    assert_output --partial 'do not match the manifest'
+    mv "$ARCHIVE/wrong-ID" "$ARCHIVE/git-only"
+    printf '%s\n' tampered > "$ARCHIVE/git-only/substitution"
+    run cli recover-release resume 100 "$ARCHIVE" git-only "$approved_sha" < "$APPROVAL"
+    assert_failure
+    assert_output --partial 'do not match the manifest'
+    rm "$ARCHIVE/git-only/substitution"
+    printf '%s\n' '{"id":400,"status":"queued"}' > "$FIXTURE_API/run-400"
+    run cli recover-release resume 100 "$ARCHIVE" git-only "$approved_sha" < "$APPROVAL"
+    assert_failure
+    assert_output --partial 'competing workflow run'
+    rm "$FIXTURE_API/run-400"
+    cp "$REG/repos/devcontainer/latest" "$ORACLE/approved-alias"
+    cp "$REG/repos/devcontainer/v1.4.2" "$REG/repos/devcontainer/latest"
+    run cli recover-release resume 100 "$ARCHIVE" git-only "$approved_sha" < "$APPROVAL"
+    assert_failure
+    cp "$ORACLE/approved-alias" "$REG/repos/devcontainer/latest"
+    assert_equal "$(<"$RECOVERY_CREDENTIAL_LOG")" 'Actions credential'
+    GIT_LOSE_REPLY=true run cli recover-release resume 100 "$ARCHIVE" git-only "$approved_sha" < "$APPROVAL"
+    assert_failure
+    assert_output --partial git_acknowledgement_lost
+    fresh_runner
+    run cli recover-release resume 100 "$ARCHIVE" git-only "$approved_sha" < "$APPROVAL"
+    assert_success
+    assert_equal "$("$REAL_GIT" --git-dir="$REMOTE" rev-parse refs/tags/v1.5.0)" "$tag_oid"
+    assert_equal "$(wc -l < "$REG/manifest.writes")" 14
+    assert_equal "$(<"$RECOVERY_CREDENTIAL_LOG")" $'Actions credential\nowner Git credential'
+}
+
+@test "fifty exhausted reruns retain the original validation for the blocked first proposal" {
+    recovery_history_A
+    history_finish
+    recovery_blocked_B
+    recovery_source 101
+    exhaust_recovery_reruns 101
+    export ARCHIVE="$BATS_TEST_TMPDIR/owner" PIN="$BATS_TEST_TMPDIR/pin"
+    run cli recover-release inspect 101
+    assert_success
+    jq -e '.reruns_used==50 and .version=="v1.5.1" and .action=="prepare"' "$D/recovery.json"
+    run cli recover-release prepare 101 "$ARCHIVE" B-exhausted "$PIN"
+    assert_success
+    jq -e '.archive_id=="B-exhausted" and .producers.amd64.attempt==1 and .producers.arm64.attempt==1' \
+        "$ARCHIVE/B-exhausted/release.json"
+    test ! -e "$ORACLE/historical-code-executed"
+}
+
 @test "reconcile proves zero before armed only from a complete terminal mutation list" {
     artifact_setup
     scenario activate_major

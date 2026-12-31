@@ -49,13 +49,18 @@ EOF
 }
 
 registry_token() {
-    local repo=$1 scope=${2:-pull} response
-    [[ -n ${GITHUB_ACTOR-} && -n ${GH_TOKEN-} ]] || return 1
+    local repo=$1 scope=${2:-pull} response credential
     [[ $scope == pull || $scope == pull,push ]] || return 1
+    if [[ $scope == pull ]]; then
+        credential=${RELEASE_REGISTRY_READ_TOKEN-${GH_TOKEN-}}
+    else
+        credential=${registry_write_token-${GH_TOKEN-}}
+    fi
+    [[ -n ${GITHUB_ACTOR-} && -n $credential ]] || return 1
     local key="$repo/$scope"
     if [[ ! -v tokens[$key] ]]; then
         response=$(http_get "https://ghcr.io/token?service=ghcr.io&scope=repository:${repo#ghcr.io/}:$scope" \
-            "Basic $(printf '%s:%s' "$GITHUB_ACTOR" "$GH_TOKEN" | base64 -w0)" -) || return
+            "Basic $(printf '%s:%s' "$GITHUB_ACTOR" "$credential" | base64 -w0)" -) || return
         [[ ${response: -3} == 200 ]] || return 1
         tokens[$key]=$(jq -ers 'select(length==1) | .[0] | (.token // .access_token) |
             select(type=="string" and test("^[a-zA-Z0-9._~+/-]+=*\\z"))' <<< "${response::-3}" 2>/dev/null) || return

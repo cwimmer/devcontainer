@@ -6,6 +6,8 @@ if [[ ${0##*/} == curl ]]; then
     [[ $* == '-q --fail --silent --proto =https --max-time 60 --output '* &&
         ( $9 == "$D"/.artifacts.*/* || $9 == "$D"/verified-artifacts.*/* ||
           $9 == "$D"/.publish.*/recheck/.artifacts.*/* ||
+          $9 == "$D"/.recovery.*/state/.artifacts.*/* ||
+          $9 == "$D"/.recovery.*/state/verified-artifacts.*/* ||
           $9 == "$D"/.publish.*/recheck/verified-artifacts.*/* ) ]] || exit 98
     output=$9
     shift 9
@@ -67,6 +69,16 @@ emit() {
 printf '%s\n' "$endpoint" >> "$GH_LOG"
 case $endpoint in
     "$api") emit repository ;;
+    "$api/rulesets?includes_parents=true&per_page=100") emit rulesets ;;
+    "$api/rulesets/17") emit ruleset-17 ;;
+    "$api/actions/workflows/image-build.yaml/runs?status="*"&per_page=100")
+        state=${endpoint#*status=}
+        state=${state%&per_page=100}
+        [[ $state =~ ^(queued|in_progress|requested|pending|waiting)$ ]] || exit 98
+        printf 'HTTP/2.0 200 OK\r\nContent-Type: application/json\r\n\r\n'
+        jq -sc --arg status "$state" 'map(select(.status==$status)) |
+            {workflow_runs:.,total_count:length}' "$FIXTURE_API"/run-[0-9]*
+        ;;
     "$api/$activity")
         link="https://api.github.com/$canonical/$activity&after=fixture%3D"
         case $CASE_NAME in

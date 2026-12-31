@@ -44,7 +44,8 @@ read_push_context() (
     # shellcheck source=scripts/ci/release-evidence.sh
     source "$scripts/release-evidence.sh"
     local operation=$1
-    "$operation"
+    shift
+    "$operation" "$@"
 )
 
 load_context() {
@@ -262,11 +263,15 @@ emit_readiness() {
 }
 
 ready() {
-    local action version digest start
+    local action version digest start status=0
     rm -f -- "$destination"/{admitted,admission,baseline,classification,decision,facts,identity,owner,superseded}.json
     bash "$scripts/release-inventory.sh" scan "$destination"
     start=$(bash "$scripts/release-inventory.sh" boundary "$destination") || fail invalid_discovery_boundary
-    bash "$scripts/release-evidence.sh" collect "$destination" "$start"
+    if [[ $command == recovery ]]; then
+        read_push_context collect "$destination" "$start" "$(jq -ce .event "$destination/origin.json")"
+    else
+        bash "$scripts/release-evidence.sh" collect "$destination" "$start"
+    fi
     bash "$scripts/release-artifacts.sh" select "$destination" evidence-only
     bash "$scripts/release-publish.sh" reconcile "$destination"
     bash "$scripts/release-evidence.sh" classify "$destination" > "$scratch/classification"
@@ -274,7 +279,11 @@ ready() {
     decide
     action=$(jq -er .action "$destination/decision.json")
     case $action in
-        prepare|resume) bash "$scripts/release-evidence.sh" authority "$destination" ;;
+        prepare|resume)
+            bash "$scripts/release-evidence.sh" authority "$destination" || status=$?
+            if (( status != 0 )); then
+                [[ $command == recovery && $status == 3 ]] || fail authority_denied
+            fi ;;
     esac
     case $action in
         prepare)
@@ -310,7 +319,44 @@ ready() {
         resume|replay)
             if [[ -e $destination/owner.json ]]; then restore_identity; fi ;;
     esac
-    emit_readiness "$action"
+    if [[ $command == recovery ]]; then
+        recovery_validation "$action" "$status"
+    else
+        emit_readiness "$action"
+    fi
+}
+
+recovery_validation() {
+    local action=$1 authority_status=$2
+    [[ $action == prepare || $action == resume ]] || fail 'original run does not require publication'
+    jq -e --arg action "$action" --slurpfile origin "$destination/origin.json" \
+        --slurpfile facts "$destination/facts.json" --slurpfile selection "$destination/selection.json" '
+        def passed: .status=="completed" and .conclusion=="success";
+        $origin[0] as $o |
+        select(.event==$o.event) | .pushes[] | select(.after==$o.event.after) |
+        select({id:.activity_id,timestamp}==$o.activity and
+            (.run|{id,run_number,run_attempt,head_sha})==($o.run|del(.created_at))) |
+        ([.run.attempts[].jobs[]|select(.name=="source")]|last) as $source |
+        ([.run.attempts[].jobs[]|select(.name=="build")]|last) as $build |
+        ($source|passed and
+            ([.steps[]|select(.name=="Validate pushed commit messages")]|length==1 and all(.[];passed))) and
+        ($build|passed) and
+        all(.run.attempts[]; .status=="completed") and
+        (if $action=="prepare" then
+            $selection[0].bundles==[] and
+            all(.run.attempts[].jobs[]|select(.name=="release"); .status=="completed" and .conclusion=="skipped") and
+            $facts[0][$o.event.after].writes=="zero" and
+            all(["amd64","arm64"][]; $selection[0].producers[.].data.event==$o.event)
+         else true end)
+    ' "$destination/evidence.json" >/dev/null || fail 'missing original validation or unreachable writer proof'
+    jq -n --argjson status "$authority_status" '
+        {historical_workflow_gap:($status==3),
+         git:"maintainer with permission to create the exact annotated tag"}' > "$destination/rights.json"
+}
+
+recovery() {
+    [[ ${GITHUB_ACTIONS-} != true ]] || fail 'local recovery is unavailable in Actions'
+    ready
 }
 
 resume() {
@@ -537,6 +583,7 @@ render() {
     oid=$(git hash-object -t tag "$scratch/prepared/tag") || fail invalid_git_tag
     [[ $(git mktag < "$scratch/prepared/tag") == "$oid" ]] || fail invalid_git_tag
 
+    cp -- "$scratch"/{amd64.json,arm64.json,digests} "$scratch/prepared/"
     rm -rf -- "$destination/prepared"
     mv -T -- "$scratch/prepared" "$destination/prepared"
     bash "$scripts/release-inventory.sh" snapshot "$destination" "$version"
@@ -558,12 +605,13 @@ render() {
 }
 
 freeze() {
-    local identity_sha256 admission_sha256 edition publish_attempt
+    local identity_sha256 admission_sha256=null edition publish_attempt=null attempt=null archive_id=''
     rm -f -- "$destination/release.json"
-    render
+    if [[ $command == freeze ]]; then render; else archive_id=$3; fi
     identity_sha256=$(hash_file "$destination/identity.json") || fail unreadable_identity
-    admission_sha256=$(hash_file "$destination/admission.json") || fail missing_admission
-    jq -cesS --arg identity_sha256 "$identity_sha256" --arg admission_sha256 "$admission_sha256" \
+    if [[ $command == freeze ]]; then
+        admission_sha256=$(hash_file "$destination/admission.json") || fail missing_admission
+        jq -cesS --arg identity_sha256 "$identity_sha256" --arg admission_sha256 "$admission_sha256" \
         --arg run "$context_run" --arg attempt "$GITHUB_RUN_ATTEMPT" \
         --slurpfile admitted "$destination/admitted.json" "$prepare_defs"'
         select(length==1) | .[0] |
@@ -573,13 +621,22 @@ freeze() {
             (.readiness_attempt|posint and .<=($attempt|tonumber)) and
             $admitted==[{operation:"prepare",owner:null,$identity_sha256,$admission_sha256}])
     ' "$destination/admission.json" > "$scratch/admission" || fail admission_does_not_match_preparation
-    cmp -s "$destination/admission.json" "$scratch/admission" || fail noncanonical_admission
-    publish_attempt=$(jq -ce --arg attempt "$GITHUB_RUN_ATTEMPT" "$prepare_defs"'
+        cmp -s "$destination/admission.json" "$scratch/admission" || fail noncanonical_admission
+        publish_attempt=$(jq -ce --arg attempt "$GITHUB_RUN_ATTEMPT" "$prepare_defs"'
         [.run.attempts[] | select((.run_attempt|tostring)==$attempt and .status=="in_progress")] |
         select(length==1) | .[0] |
         [.jobs[] | select(.name=="release")] |
         select(length==1) | .[0] | select(.status=="in_progress" and (.id|posint)) | .id
-    ' "$scratch/push") || fail missing_running_publisher
+        ' "$scratch/push") || fail missing_running_publisher
+        attempt=$GITHUB_RUN_ATTEMPT
+    else
+        [[ ${GITHUB_ACTIONS-} != true && $archive_id =~ ^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$ ]] ||
+            fail invalid_owner_archive_id
+        load_context
+        load_inventory
+        cp -- "$destination/prepared"/{amd64.json,arm64.json,digests} "$scratch/"
+        printf 'null\n' > "$scratch/admission"
+    fi
     base64 -w0 "$destination/prepared/tag" > "$scratch/tag-b64"
     if [[ -f $destination/superseded.json ]]; then
         cp -- "$destination/superseded.json" "$scratch/superseded"
@@ -592,7 +649,7 @@ freeze() {
             '{key:$edition,value:{$bytes,digest:$digests[0][$edition]}}'
     done > "$scratch/index-rows"
     jq -cnS --arg admission_sha256 "$admission_sha256" --arg identity_sha256 "$identity_sha256" \
-        --argjson attempt "$GITHUB_RUN_ATTEMPT" --argjson job_id "$publish_attempt" \
+        --argjson attempt "$attempt" --argjson job_id "$publish_attempt" --arg archive_id "$archive_id" \
         --slurpfile identity "$destination/identity.json" --slurpfile admission "$scratch/admission" \
         --slurpfile baseline "$destination/baseline.json" --slurpfile inventory "$scratch/inventory" \
         --slurpfile request "$destination/request.json" --slurpfile result "$destination/result.json" \
@@ -608,16 +665,22 @@ freeze() {
          jobs:[$push[0].run.attempts[] | .run_attempt as $attempt |
              .jobs[] | select(.id as $id | (.name=="build" or .name=="publication_ready" or
                 $id==$job_id or any($identity[0].producers[]; .job_id==$id))) | . + {$attempt}],
-         indexes:($indexes|from_entries),tag:{bytes:$tag_bytes,oid:.targets.git.desired},$summary}
+         indexes:($indexes|from_entries),tag:{bytes:$tag_bytes,oid:.targets.git.desired},$summary} +
+         (if $archive_id=="" then {} else {$archive_id,admission_sha256:null} end)
     ' > "$scratch/release"
     mv -T -- "$scratch/release" "$destination/release.json"
     cat -- "$destination/prepared/summary" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
 
-[[ $# == 2 && -d $2 && $1 =~ ^(decide|render|freeze|ready|admit|resume)$ ]] ||
+freeze_recovery() {
+    freeze "$@"
+}
+
+[[ -d ${2-} && ( ($# == 2 && $1 =~ ^(decide|render|freeze|ready|admit|resume|recovery)$) ||
+    ($# == 3 && $1 == freeze_recovery) ) ]] ||
     fail 'usage: decide D | render D | freeze D | ready D | admit D | resume D'
 command=$1
 destination=$(cd -- "$2" && pwd -P)
 scratch=$(mktemp -d -- "$destination/.prepare.XXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
-"$command"
+"$command" "$@"

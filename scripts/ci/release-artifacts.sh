@@ -235,18 +235,27 @@ validate_envelope() {
 }
 
 verify_download() {
-    local kind=$1 arch=$2 binding=$3 event=$4 number=$5 output=$6
+    local kind=$1 arch=$2 binding=$3 event=$4 number=$5 output=$6 retained_proof=${7-}
     local name id digest actual member="$kind.json"
     read -r name id digest < <(jq -r '[.name,(.id|tostring),.digest] | @tsv' <<< "$binding")
     mkdir -- "$output"
+    local metadata=$dir/artifacts
+    if [[ -n $retained_proof ]]; then
+        jq -ce '[.]' "$retained_proof/metadata.json" > "$dir/retained-metadata"
+        metadata=$dir/retained-metadata
+    fi
     jq -ec --argjson binding "$binding" --arg id "$context_run" --arg repo_id "$repo_id" --arg sha "$context" "$artifact_defs"'
         map(select(.name==$binding.name or .id==$binding.id)) |
         select(length==1) | .[0] |
         select(.name==$binding.name and .id==$binding.id and .digest==$binding.digest and .expired==false and
             (.workflow_run | (.id|posint and tostring==$id) and (.repository_id|posint and tostring==$repo_id) and
              (.head_repository_id|posint and tostring==$repo_id) and .head_branch=="main" and .head_sha==$sha))
-    ' "$dir/artifacts" > "$output/metadata.json" 2>/dev/null || refuse "invalid, expired or missing metadata for $name binding"
-    download "$api/actions/artifacts/$id/zip" "$output/archive.zip" || refuse "cannot download $name binding archive"
+    ' "$metadata" > "$output/metadata.json" 2>/dev/null || refuse "invalid, expired or missing metadata for $name binding"
+    if [[ -n $retained_proof ]]; then
+        cp -- "$retained_proof/archive.zip" "$output/archive.zip"
+    else
+        download "$api/actions/artifacts/$id/zip" "$output/archive.zip" || refuse "cannot download $name binding archive"
+    fi
     actual=$(sha256sum < "$output/archive.zip") || refuse "cannot hash $name archive"
     [[ "sha256:${actual%% *}" == "$digest" ]] || refuse "archive digest mismatch for $name"
     # The listing must be exactly the expected filename and LF. Check the
@@ -311,10 +320,30 @@ read_binding() {
 
 authenticate_binding() {
     local kind=$1 arch=$2 job=$3 attempt=$4 event=$5 run_number=$6 binding output
-    binding=$(read_binding "$kind" "$arch" "$job" "$attempt") || return
+    local path='' name step job_id
+    name=$(artifact_name "$kind" "$attempt" "$arch")
+    if [[ ${GITHUB_ACTIONS-} != true && -n ${RELEASE_RETAINED_PROOF-} &&
+        -d $RELEASE_RETAINED_PROOF/artifacts/$name ]] &&
+        jq -e --arg name "$name" 'all(.[] | select(.name==$name); .expired==true)' "$dir/artifacts" >/dev/null; then
+        path=$RELEASE_RETAINED_PROOF/artifacts/$name
+        step=$(binding_step "$kind" "$job") || refuse "invalid retained producer steps for $name"
+        job_id=$(jq -er .id <<< "$job")
+        binding=$(jq -ces --arg job "$job_id" --arg name "$name" --arg attempt "$attempt" --arg step "$step" \
+            "$artifact_defs"'
+            select(length==1) | .[0] | select(keys==["attempt","digest","id","job_id","name","step_number"] and
+                .name==$name and (.digest|digest) and (.id|posint) and
+                (.job_id|tostring)==$job and (.attempt|tostring)==$attempt and (.step_number|tostring)==$step)
+        ' "$path/binding.json") || refuse "invalid retained binding for $name"
+        jq -e --argjson binding "$binding" '
+            all(.[] | select(.name==$binding.name or .id==$binding.id);
+                .name==$binding.name and .id==$binding.id and .digest==$binding.digest and .expired==true)
+        ' "$dir/artifacts" >/dev/null || refuse "live metadata conflicts with retained $name"
+    else
+        binding=$(read_binding "$kind" "$arch" "$job" "$attempt") || return
+    fi
     output="$verified/$(jq -er .name <<< "$binding")"
-    verify_download "$kind" "$arch" "$binding" "$event" "$run_number" "$output"
-    mv -T -- "$dir/binding-log" "$output/binding.log"
+    verify_download "$kind" "$arch" "$binding" "$event" "$run_number" "$output" "$path"
+    if [[ -z $path ]]; then mv -T -- "$dir/binding-log" "$output/binding.log"; fi
     printf '%s\n' "$job" > "$output/job.json"
     printf '%s\n' "$binding" > "$output/binding.json"
     jq -c --arg archive "$output/archive.zip" --arg proof "$output" --argjson binding "$binding" \
@@ -431,6 +460,11 @@ verify_candidate() {
 completed_without_archives() {
     local push=$1
     [[ -s $destination/inventory.json ]] || return 1
+    # A local restart must reauthenticate its approved original bundle even
+    # after the Git send completed and the live ZIPs expired.
+    if [[ ${GITHUB_ACTIONS-} != true && -n ${RELEASE_RETAINED_PROOF-} && $context == "$original" ]]; then
+        return 1
+    fi
     jq -e --arg sha "$context" --arg run "$context_run" --arg original "$original" \
         --argjson push "$push" --slurpfile artifacts "$dir/artifacts" --slurpfile candidates "$dir/candidates" '
         .completed[$sha] as $tags |
