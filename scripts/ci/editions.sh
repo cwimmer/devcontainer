@@ -65,3 +65,16 @@ promotion_refs() {
         printf '%s\t%s:%s\n' "$edition" "${legacy_repo[$edition]}" "${legacy_tag[$edition]}" || return
     done
 }
+
+# Exact indexes first, then each moving group, then the legacy child names.
+release_refs() {
+    local version=$1 tag edition
+    [[ $version =~ ^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$ ]] || return 1
+    validate_editions || return 1
+    for tag in "$version" "${version%.*}" "${version%%.*}"; do
+        for edition in opencode1 opencode2 base; do
+            printf '%s\t%s:%s\n' "$edition" "${primary_repo[$edition]}" "$tag" || return
+        done
+    done
+    promotion_refs
+}

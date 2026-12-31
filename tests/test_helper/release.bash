@@ -22,8 +22,9 @@ set -euo pipefail
 target=https://github.com/cwimmer/devcontainer.git
 case "$1" in
     ls-remote)
-        case "$#" in
-            4) [[ $2 == --refs && ( $3 == --tags || $4 == refs/heads/main ) ]] || exit 98 ;;
+        case "$#/$2" in
+            4/--refs) [[ $3 == --tags || $4 == refs/heads/main ]] || exit 98 ;;
+            3/--tags) ;;
             *) exit 98 ;;
         esac
         if [[ $3 == --tags ]]; then index=4; else index=3; fi
@@ -185,6 +186,11 @@ scenario() {
         ln -s "$REPO_ROOT/tests/test_helper/deny-external.sh" "$HOME/bin/$tool" || return
     done
     release_api_fixture || return
+    case $CASE_NAME in
+        minor_from_142|orphan_other_major|activation_after_legacy1|inventory_*)
+            inventory_scenario
+            return ;;
+    esac
     if [[ -n ${ZIP_HELPER-} ]]; then
         artifact_scenario
         return
@@ -197,6 +203,131 @@ scenario() {
         failed_retry_after_block|conflicting_write_history)
             classification_fixture ;;
     esac
+}
+
+inventory_index() {
+    jq -csS --arg edition "$1" --arg revision "$2" --arg run "$3" --arg number "$4" '
+        (add | map(select(.image==$edition))) as $records |
+        {schemaVersion:2,mediaType:"application/vnd.oci.image.index.v1+json",
+         manifests:(($records | map(.manifest)) + [$records[].attestations[]]),
+         annotations:{"org.opencontainers.image.revision":$revision,
+                      "io.cwimmer.run-id":$run,"io.cwimmer.run-number":$number}}
+    ' "$REG"/records-{amd64,arm64}.json
+}
+
+inventory_fixture_digest() {
+    local sum
+    sum=$(sha256sum < "$1") || return
+    printf 'sha256:%s' "${sum%% *}"
+}
+
+inventory_fixture_tag() {
+    local version=$1 target=$2 previous=$3 run=$4 number=$5 indexes=$6 edition digests oid
+    digests='{}'
+    for edition in base opencode1 opencode2; do
+        digests=$(jq -c --arg edition "$edition" --arg digest "$(inventory_fixture_digest "$indexes/$edition")" \
+            '.[$edition]=$digest' <<< "$digests") || return
+    done
+    {
+        printf 'object %s\ntype commit\ntag %s\n' "$target" "$version"
+        printf 'tagger Fixture <fixture@example.invalid> 1798645949 +0000\n\n'
+        jq -cnS --arg before "$previous" --arg after "$target" --arg run_id "$run" --arg run_number "$number" \
+            --argjson digests "$digests" '{$before,$after,$run_id,$run_number,$digests}'
+        printf '\nFixture release for all editions.\n'
+    } > "$D/tag-input" || return
+    oid=$(git mktag < "$D/tag-input") || return
+    if [[ $indexes == "$D/prepared" ]]; then
+        cp "$D/tag-input" "$indexes/tag"
+    else
+        git update-ref "refs/tags/$version" "$oid" &&
+            git push https://github.com/cwimmer/devcontainer.git "refs/tags/$version"
+    fi
+}
+
+inventory_scenario() {
+    local arch edition package name version alias prior digest old_oid bad_parent=''
+    export INVENTORY_VERSION=v1.0.0 GITHUB_ACTOR=fixture
+    local migration_revision=$activation_before migration_run=71 migration_number=6
+    local fixture="$D/previous" prep="$D/prepared"
+    mkdir -p "$fixture" "$prep" || return
+    # The common fixture denies curl. Enable only the fixed registry reads.
+    ln -s "$REG/bin/oras" "$REG/bin/curl" || return
+    export PATH="$REG/bin:$PATH"
+    if [[ $CASE_NAME == inventory_wrong_ancestry ]]; then
+        bad_parent=$(printf 'sha256:%064d' 0)
+    fi
+    for arch in amd64 arm64; do
+        family_fixture "$arch" "$bad_parent" || return
+        stage > "$D/stage-$arch" 2>&1 || { cat "$D/stage-$arch" >&2; return 1; }
+        cp "$OUT/records-$arch.json" "$REG/" || return
+    done
+    case $CASE_NAME in
+        minor_from_142|orphan_other_major|inventory_wrong_minor_alias)
+            migration_revision=$activation_after migration_run=72 migration_number=7
+            INVENTORY_VERSION=v1.5.0 ;;
+    esac
+    for edition in base opencode1 opencode2; do
+        inventory_index "$edition" "$migration_revision" "$migration_run" "$migration_number" > "$fixture/$edition" || return
+        inventory_index "$edition" "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_NUMBER" > "$prep/$edition" || return
+    done
+    mkdir -p "$REG/repos/"{devcontainer,devcontainer-opencode1,devcontainer-opencode2} || return
+    while read -r edition package name; do
+        cp "$fixture/$edition" "$REG/repos/$package/$name" || return
+        if [[ $INVENTORY_VERSION == v1.5.0 && $name == latest ]]; then
+            for version in v1.4.2 v1.4 v1; do cp "$fixture/$edition" "$REG/repos/$package/$version" || return; done
+        fi
+    done <<'TAGS'
+base devcontainer latest
+opencode1 devcontainer opencode
+opencode2 devcontainer opencode2
+opencode1 devcontainer-opencode1 latest
+opencode2 devcontainer-opencode2 latest
+TAGS
+    if [[ $INVENTORY_VERSION == v1.5.0 ]]; then
+        inventory_fixture_tag v1.4.2 "$migration_revision" "$activation_before" "$migration_run" "$migration_number" "$fixture" || return
+        old_oid=$(git rev-parse refs/tags/v1.4.2) || return
+        jq -cn --arg oid "$old_oid" --arg sha "$migration_revision" \
+            '{prior_release:{tag:"v1.4.2",$oid,$sha},migration:null}' > "$D/baseline.json" || return
+    else
+        jq -cn --arg revision "$migration_revision" --arg id "$migration_run" --arg number "$migration_number" \
+            '{prior_release:null,migration:{$revision,run:{$id,$number}}}' > "$D/baseline.json" || return
+    fi
+    inventory_fixture_tag "$INVENTORY_VERSION" "$GITHUB_SHA" "$before" "$GITHUB_RUN_ID" "$GITHUB_RUN_NUMBER" "$prep" || return
+    case $CASE_NAME in
+        orphan_other_major) cp "$prep/opencode2" "$REG/repos/devcontainer-opencode2/v19.0.0" || return ;;
+        inventory_full_page)
+            for version in {001..100}; do touch "$REG/repos/devcontainer-opencode2/filler-$version" || return; done
+            cp "$prep/opencode2" "$REG/repos/devcontainer-opencode2/v19.0.0" || return ;;
+        inventory_missing_primary) rm "$REG/repos/devcontainer-opencode1/latest" || return ;;
+        inventory_mixed_initial_run) cp "$prep/opencode1" "$REG/repos/devcontainer/opencode" || return ;;
+        inventory_wrong_minor_alias) cp "$prep/base" "$REG/repos/devcontainer/v1" || return ;;
+        activation_after_legacy1)
+            cp "$prep/opencode1" "$REG/repos/devcontainer-opencode1/v1.0.0" || return
+            cp "$prep/opencode1" "$REG/repos/devcontainer/opencode" || return ;;
+        inventory_denied) export DENY=ghcr.io/cwimmer/devcontainer:opencode ;;
+        inventory_git_only|inventory_git_oid)
+            inventory_fixture_tag v1.0.0 "$GITHUB_SHA" "$before" "$GITHUB_RUN_ID" "$GITHUB_RUN_NUMBER" "$fixture" || return
+            if [[ $CASE_NAME == inventory_git_oid ]]; then
+                git tag -fa v1.0.0 -m 'Different local annotation' || return
+            fi ;;
+        inventory_unlisted) export TAG_LIST_OMIT=opencode ;;
+        inventory_malformed) edit_registry_index devcontainer/latest '.manifests[0].size=-1' || return ;;
+    esac
+    : > "$D/expected-rows"
+    for alias in "$INVENTORY_VERSION" "${INVENTORY_VERSION%.*}" "${INVENTORY_VERSION%%.*}" latest legacy; do
+        while read -r edition package name; do
+            prior=null
+            if [[ -f $REG/repos/$package/$name ]]; then
+                prior=$(jq -cn --arg d "$(inventory_fixture_digest "$fixture/$edition")" '$d') || return
+            fi
+            digest=$(inventory_fixture_digest "$prep/$edition") || return
+            jq -cn --arg edition "$edition" --arg ref "ghcr.io/cwimmer/$package:$name" \
+                --argjson prior "$prior" --arg desired "$digest" '{$edition,$ref,$prior,$desired}' >> "$D/expected-rows" || return
+        done < <(if [[ $alias == legacy ]]; then printf '%s\n' 'opencode1 devcontainer opencode' 'opencode2 devcontainer opencode2'
+                 else printf '%s\n' "opencode1 devcontainer-opencode1 $alias" "opencode2 devcontainer-opencode2 $alias" "base devcontainer $alias"
+                 fi)
+    done
+    jq -s '.' "$D/expected-rows" > "$D/expected-targets.json"
 }
 
 fixture_job() {

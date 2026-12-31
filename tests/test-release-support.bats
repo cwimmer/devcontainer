@@ -14,6 +14,110 @@ setup() {
     release_setup
 }
 
+@test "a minor release advances 14 names and leaves v1.4 untouched" {
+    scenario minor_from_142
+    cp "$REG/manifest.writes" "$D/writes-before"
+    run cli release-inventory scan
+    assert_success
+    local oid
+    oid=$(git rev-parse refs/tags/v1.4.2)
+    jq -e --arg endpoint "$activation_after" --arg oid "$oid" '
+      .completed[$endpoint][0] |
+      .tag=="v1.4.2" and .oid==$oid and .sha==$endpoint and .run=={id:"72",number:"7"}
+    ' "$D/inventory.json"
+    run cli release-inventory snapshot v1.5.0
+    assert_success
+    oid=$(git hash-object -t tag "$D/prepared/tag")
+    jq -e --arg oid "$oid" --slurpfile expected "$D/expected-targets.json" '
+      .registry == $expected[0] and (.registry|length)==14 and
+      ([.registry[:3][].edition]==["opencode1","opencode2","base"]) and
+      all(.registry[]; .ref|endswith(":v1.4")|not) and
+      .git=={ref:"refs/tags/v1.5.0",prior:null,desired:$oid}' "$D/targets.json"
+    cmp "$D/writes-before" "$REG/manifest.writes"
+    test ! -s "$REG/tags"
+    test -z "$(git tag -l v1.5.0)"
+}
+
+@test "scan reports unpaired versions even outside the proposed series" {
+    scenario orphan_other_major
+    run cli release-inventory scan
+    assert_success
+    jq -e '.unpaired==["v19.0.0"] and (.completed|length)==1' "$D/inventory.json"
+    run cli release-inventory snapshot v1.5.0
+    assert_failure
+    test ! -e "$D/targets.json"
+}
+
+@test "a full registry page without a Link cannot hide a later exact tag" {
+    scenario inventory_full_page
+    run cli release-inventory scan
+    assert_success
+    jq -e '.unpaired==["v19.0.0"]' "$D/inventory.json"
+}
+
+@test "scan retains mixed activation observations pending ownership checks" {
+    scenario activation_after_legacy1
+    run cli release-inventory scan
+    assert_success
+    jq -e '(.completed|length)==0 and (.unpaired|length)==1 and
+      (.migration|length)==5 and ([.migration[].run]|unique|length)==2' "$D/inventory.json"
+    run cli release-inventory snapshot v1.0.0
+    assert_failure
+}
+
+@test "a fresh activation snapshots five independent registry reads and new empty names" {
+    scenario inventory_activation
+    run cli release-inventory scan
+    assert_success
+    run cli release-inventory snapshot v1.0.0
+    assert_success
+    jq -e --slurpfile expected "$D/expected-targets.json" '.registry==$expected[0]' "$D/targets.json"
+    local bytes
+    bytes=$(jq -er '.migration[]|select(.ref=="ghcr.io/cwimmer/devcontainer:opencode").bytes' "$D/inventory.json")
+    base64 -d <<< "$bytes" > "$D/decoded"
+    cmp "$D/decoded" "$REG/repos/devcontainer/opencode"
+    cat "$D/baseline.json" "$D/baseline.json" > "$D/ambiguous-baseline"
+    mv "$D/ambiguous-baseline" "$D/baseline.json"
+    run cli release-inventory snapshot v1.0.0
+    assert_failure
+    assert_output --partial 'missing verified baseline or migration run'
+    test ! -e "$D/targets.json"
+}
+
+@test "fresh snapshot refuses missing or mismatched migration references and Git-only tags" {
+    for fault in missing_primary mixed_initial_run git_only wrong_minor_alias wrong_ancestry; do (
+        scenario "inventory_$fault"
+        run cli release-inventory scan
+        assert_success
+        case $fault in
+            missing_primary)
+                jq -e 'any(.migration[]; .ref=="ghcr.io/cwimmer/devcontainer-opencode1:latest" and .present==false)' "$D/inventory.json" ;;
+            mixed_initial_run) jq -e '([.migration[].run]|unique|length)==2' "$D/inventory.json" ;;
+            git_only)
+                jq -e '.unpaired==["v1.0.0"] and .git.tags[0].object!=null' "$D/inventory.json" ;;
+        esac
+        run cli release-inventory snapshot "$INVENTORY_VERSION"
+        assert_failure
+        test ! -e "$D/targets.json"
+    ); done
+}
+
+@test "inventory discovery fails closed on incomplete or unreadable evidence" {
+    for fault in denied git_oid truncated repeated_cursor empty_page unlisted malformed; do (
+        scenario "inventory_$fault"
+        run cli release-inventory scan
+        assert_failure
+        case $fault in
+            denied) assert_output --partial 'cannot read registry reference' ;;
+            git_oid) assert_output --partial 'Git tag inventory disagrees' ;;
+            truncated|repeated_cursor|empty_page) assert_output --partial 'cannot list registry tags' ;;
+            unlisted) assert_output --partial 'registry listing disagrees' ;;
+            malformed) assert_output --partial 'malformed OCI index' ;;
+        esac
+        test ! -e "$D/inventory.json"
+    ); done
+}
+
 @test "real native archive and attempt fixtures remain isolated across valid corrupt valid reads" {
     artifact_setup
     for fixture in rerun_failed_arm64 bad_digest rerun_failed_arm64; do (

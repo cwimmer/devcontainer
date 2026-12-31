@@ -44,11 +44,13 @@ registry_fixture() {
 }
 
 family_fixture() {
-    local edition parent=
+    local edition parent='' input_parent
     export OUT="$REG/$1" ARCH=$1
     for edition in base opencode1 opencode2; do
         mkdir -p "$OUT/$edition"
-        oci_fixture "$ARCH" ok "$edition" "$parent"
+        input_parent=$parent
+        if [[ $edition == opencode1 && -n ${2-} ]]; then input_parent=$2; fi
+        oci_fixture "$ARCH" ok "$edition" "$input_parent"
         record "$ARCH" "$edition" > "$OUT/$edition/record.json"
         mv "$layout" "$OUT/$edition/oci"
         parent=$(jq -r .manifest.digest "$OUT/base/record.json")

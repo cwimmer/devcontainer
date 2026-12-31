@@ -1,5 +1,88 @@
 #!/usr/bin/env bash
 set -euo pipefail
+
+registry_http() {
+    [[ $# == 16 && $1 == -q && $2 == --config && $3 == - && $4 == --proto &&
+        $5 == =https && $6 == --silent && $7 == --show-error && $8 == --max-time &&
+        $9 == 60 && ${10} == --dump-header && ${12} == --output &&
+        ${14} == --write-out && ${15} == '%{http_code}' ]] || exit 98
+    local headers=${11} body=${13} target=${16} auth accept package tag cursor=''
+    read -r auth
+    read -r accept
+    [[ $accept == 'header = "Accept: application/vnd.oci.image.index.v1+json, application/json"' ]] || exit 98
+    if [[ $target =~ ^https://ghcr\.io/token\?service=ghcr\.io\&scope=repository:cwimmer/(devcontainer|devcontainer-opencode1|devcontainer-opencode2):pull$ ]]; then
+        [[ $auth == 'header = "Authorization: Basic Zml4dHVyZTpmaXh0dXJlLXRva2Vu"' && $body == - ]] || exit 98
+        printf 'HTTP/2 200\r\n\r\n' > "$headers"
+        printf '{"token":"fixture-%s"}\n' "${BASH_REMATCH[1]}"
+        printf 200
+        return
+    fi
+    [[ $target =~ ^https://ghcr\.io/v2/cwimmer/(devcontainer|devcontainer-opencode1|devcontainer-opencode2)/(.*)$ ]] || exit 98
+    package=${BASH_REMATCH[1]} target=${BASH_REMATCH[2]}
+    [[ $auth == "header = \"Authorization: Bearer fixture-$package\"" ]] || exit 98
+    case $target in
+        "tags/list?n=100"|"tags/list?n=100&last="*)
+            cursor=${target#*"&last="}
+            [[ $cursor != "$target" ]] || cursor=
+            if [[ $CASE_NAME == inventory_truncated && -n $cursor ]]; then
+                printf 'HTTP/2 200\r\n\r\n' > "$headers"
+                printf '{"name":' > "$body"
+                printf 200
+                return
+            fi
+            if [[ $CASE_NAME == inventory_empty_page && -n $cursor ]]; then
+                printf 'HTTP/2 200\r\n\r\n' > "$headers"
+                jq -n --arg name "cwimmer/$package" '{name:$name,tags:[]}' > "$body"
+                printf 200
+                return
+            fi
+            local -a tags=()
+            for tag in "$REG/repos/$package/"*; do
+                [[ -f $tag ]] || continue
+                tag=${tag##*/}
+                [[ $tag != sha256:* && $tag != "${TAG_LIST_OMIT-}" ]] || continue
+                if [[ -z $cursor || $tag > $cursor ]]; then tags+=("$tag"); fi
+            done
+            printf 'HTTP/2 200\r\n' > "$headers"
+            if [[ $CASE_NAME == inventory_full_page && $package == devcontainer-opencode2 && -z $cursor ]]; then
+                tags=("${tags[@]:0:100}")
+            elif ((${#tags[@]} > 2)); then
+                tags=("${tags[@]:0:2}")
+                printf 'Link: </v2/cwimmer/%s/tags/list?last=%s&n=100>; rel="next"\r\n' "$package" "${tags[-1]}" >> "$headers"
+            elif [[ $CASE_NAME == inventory_repeated_cursor && -n $cursor ]]; then
+                printf 'Link: </v2/cwimmer/%s/tags/list?last=%s&n=100>; rel="next"\r\n' "$package" "$cursor" >> "$headers"
+            fi
+            printf '\r\n' >> "$headers"
+            printf '%s\n' "${tags[@]}" | jq -Rn --arg name "cwimmer/$package" \
+                '{name:$name,tags:[inputs | select(length>0)]}' > "$body"
+            printf 200 ;;
+        manifests/*)
+            tag=${target#manifests/}
+            [[ $tag =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]] || exit 98
+            if [[ ghcr.io/cwimmer/$package:$tag == "${DENY-}" ]]; then
+                printf 'HTTP/2 403\r\n\r\n' > "$headers"
+                printf '{"errors":[{"code":"DENIED","message":"not found"}]}\n' > "$body"
+                printf 403
+            elif [[ -f $REG/repos/$package/$tag ]]; then
+                local hash
+                hash=$(sha256sum < "$REG/repos/$package/$tag")
+                printf 'HTTP/2 200\r\nDocker-Content-Digest: sha256:%s\r\n\r\n' "${hash%% *}" > "$headers"
+                cat "$REG/repos/$package/$tag" > "$body"
+                printf 200
+            else
+                printf 'HTTP/2 404\r\n\r\n' > "$headers"
+                printf '{"errors":[{"code":"MANIFEST_UNKNOWN","message":"manifest unknown"}]}\n' > "$body"
+                printf 404
+            fi ;;
+        *) exit 98 ;;
+    esac
+}
+
+if [[ ${0##*/} == curl ]]; then
+    registry_http "$@"
+    exit
+fi
+
 kind=$1 op=$2
 shift 2
 case $kind/$op in
