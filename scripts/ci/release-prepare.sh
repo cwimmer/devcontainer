@@ -1,0 +1,423 @@
+#!/usr/bin/env bash
+set +x
+set -euo pipefail
+export LC_ALL=C GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1
+umask 077
+# shellcheck source=scripts/ci/registry.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/registry.sh"
+
+scripts=$(cd -- "$here" && pwd)
+readonly workflow_path=.github/workflows/image-build.yaml
+readonly exact='^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$'
+# shellcheck disable=SC2016
+readonly prepare_defs='
+    def sha: type=="string" and test("^[0-9a-f]{40}\\z") and .!="0"*40;
+    def posint: type=="number" and (tostring|test("^[1-9][0-9]*\\z"));
+'
+context=${GITHUB_SHA:-unknown}
+context_run=${GITHUB_RUN_ID:-unknown}
+
+decision() {
+    jq -cnS --arg action "$1" --arg reason "$2" --arg run "$context_run" --arg version "${3-}" '
+        {$action,$reason,run_id:($run|try tonumber catch null),
+         version:(if $version=="" then null else $version end)}
+    ' > "$scratch/decision" && mv -T -- "$scratch/decision" "$destination/decision.json"
+}
+
+fail() {
+    if [[ ${command-} == decide ]]; then decision blocked "$1"; fi
+    printf 'Release preparation: %s (push %s, run %s)\n' "$1" "$context" "$context_run" >&2
+    exit 2
+}
+
+read_push_context() (
+    # Evidence and the OCI walker use different meanings for repo/remote.
+    # Keep the evidence collector's readonly globals out of the walker.
+    # shellcheck source=scripts/ci/release-evidence.sh
+    source "$scripts/release-evidence.sh"
+    local operation=$1
+    "$operation"
+)
+
+load_context() {
+    local live advertised
+    [[ ${GITHUB_WORKFLOW_REF-} == "cwimmer/devcontainer/$workflow_path@refs/heads/main" ]] || fail wrong_workflow
+    live=$(read_push_context read_original_event) || fail invalid_original_event
+    jq -ces "$prepare_defs"'
+        select(length==1) | .[0] |
+        select(.=={before,after} and (.before|sha) and (.after|sha) and .before!=.after)
+    ' <<< "${RELEASE_ACTIVATION-}" > "$scratch/activation" || fail invalid_activation_pair
+    jq -ces --argjson live "$live" --slurpfile activation "$scratch/activation" "$prepare_defs"'
+        select(length==1) | .[0] |
+        select(.event==$live and .activation==$activation[0] and (.head|sha) and
+            (.tags|type=="array") and (.pushes|type=="array"))
+    ' "$destination/evidence.json" > "$scratch/evidence" || fail 'invalid original Activity or activation evidence'
+    jq -ce --arg run "$context_run" --arg number "${GITHUB_RUN_NUMBER-}" \
+        --arg attempt "${GITHUB_RUN_ATTEMPT-}" "$prepare_defs"'
+        .event as $event |
+        [.pushes[] | select(.before==$event.before and .after==$event.after and
+            ((has("ref")|not) or .ref==$event.ref))] |
+        select(length==1) | .[0] |
+        select((.activity_id|posint) and .run.head_sha==$event.after and
+            (.run.id|posint and tostring==$run) and
+            (.run.run_number|posint and tostring==$number) and
+            (.run.run_attempt|posint and tostring==$attempt))
+    ' "$scratch/evidence" > "$scratch/push" || fail 'missing or inconsistent original Activity or run'
+    read -r before after head < <(jq -r '[.event.before,.event.after,.head]|@tsv' "$scratch/evidence")
+    advertised=$(read_push_context advertise) || fail cannot_verify_main
+    if [[ $advertised != "$head" || $(git rev-parse --verify HEAD) != "$after" ||
+        $(git rev-parse --is-shallow-repository) != false ]] ||
+        ! git merge-base --is-ancestor "$before" "$after" ||
+        ! git merge-base --is-ancestor "$after" "$head"; then
+        fail invalid_main_ancestry
+    fi
+    printf '%s\n' "$live" > "$scratch/event"
+}
+
+load_inventory() {
+    jq -ces --arg exact "$exact" --slurpfile e "$scratch/evidence" '
+        select(length==1) | .[0] |
+        def canonical: [.[]|select(.ref|test("^refs/tags/"+($exact|ltrimstr("^"))))|{ref,oid}]|sort_by(.ref);
+        select(.git.head==$e[0].head and
+            (.git.tags|canonical)==($e[0].tags|canonical) and
+            (.unpaired|type=="array") and (.completed|type=="object") and
+            (.aliases|type=="array") and (.registry|type=="array") and (.migration|type=="array"))
+    ' "$destination/inventory.json" > "$scratch/inventory" || fail inconsistent_inventory
+}
+
+release_history() {
+    local sha row status
+    jq -cr --slurpfile facts "$scratch/facts" --slurpfile evidence "$scratch/evidence" '
+        .completed | to_entries as $entries |
+        if all($entries[]; .key as $sha | .value |
+            length==1 and .[0].sha==$sha and
+            (if any($evidence[0].pushes[]; .after==$sha) then
+                $facts[0][$sha].writes=="complete" and
+                $facts[0][$sha].covering_release==(.[0]|{tag,sha})
+             else true end)) then
+            if all($facts[0]|to_entries[]|select(.value.writes=="complete");
+                .key as $sha | any($entries[]; .key==$sha))
+            then $entries[].value[0] else error("missing completion") end
+        else error("inconsistent completion") end
+    ' "$scratch/inventory" > "$scratch/completions" || fail inconsistent_release_history
+
+    # Restore the baseline at this push, even when main has since moved on.
+    # RM-022 checks the resulting ordered set against the direct Git inventory.
+    : > "$scratch/prior"
+    while IFS= read -r row; do
+        sha=$(jq -er .sha <<< "$row")
+        status=0
+        git merge-base --is-ancestor "$sha" "$before" || status=$?
+        case $status in
+            0) printf '%s\n' "$row" >> "$scratch/prior" ;;
+            1) ;;
+            *) fail unreadable_release_history ;;
+        esac
+    done < "$scratch/completions"
+    jq -cs 'sort_by(.tag|ltrimstr("v")|split(".")|map([length,.]))' \
+        "$scratch/prior" > "$scratch/history"
+}
+
+decide() {
+    local mode=active writes disposition status=0 version
+    rm -f -- "$destination"/{request,result,decision}.json
+    load_context
+    load_inventory
+    jq -ces 'select(length==1 and (.[0]|type=="object")) | .[0]' \
+        "$destination/facts.json" > "$scratch/facts" || fail missing_publication_facts
+    jq -ces 'select(length==1) | .[0] |
+        select(keys==["blocker","disposition","predecessors"] and (.predecessors|type=="array") and
+            (.disposition==null or (.disposition.kind|IN("completed","included"))) and
+            (.blocker==null or (.blocker.reason|type=="string" and length>0)))
+    ' "$destination/classification.json" > "$scratch/classification" || fail invalid_classification
+    if jq -e '.blocker!=null' "$scratch/classification" >/dev/null; then
+        fail "$(jq -r '.blocker.reason' "$scratch/classification")"
+    fi
+    writes=$(jq -er --arg sha "$after" '.[$sha].writes' "$scratch/facts") || fail missing_original_fact
+    disposition=$(jq -r '.disposition.kind // "new"' "$scratch/classification")
+    case "$disposition/$writes" in
+        new/zero|completed/complete|included/zero) ;;
+        new/partial|new/uncertain) fail resume_requires_reconciliation ;;
+        *) fail inconsistent_original_fact ;;
+    esac
+    jq -e '.unpaired==[]' "$scratch/inventory" >/dev/null || fail unpaired_release_inventory
+    release_history
+    if jq -e '.activation==(.event|{before,after})' "$scratch/evidence" >/dev/null; then
+        mode=activate
+        git cat-file blob "$after:Dockerfile" > "$scratch/Dockerfile" || fail missing_base_recipe
+        grep -Exq 'FROM ubuntu\.azurecr\.io/ubuntu:24\.04_stable' "$scratch/Dockerfile" || fail activation_requires_u24
+        if [[ $disposition == new ]]; then
+            jq -e --arg exact "$exact" '.completed=={} and
+                all(.aliases[]; .present==false or (.ref|endswith(":latest"))) and
+                all(.registry[]; .present==false or (.ref|split(":")|last|test($exact)|not)) and
+                all(.git.tags[]; .tag|test($exact)|not)
+            ' "$scratch/inventory" >/dev/null || fail activation_requires_empty_version_inventory
+        fi
+    fi
+
+    jq -cnS --arg mode "$mode" --slurpfile evidence "$scratch/evidence" \
+        --slurpfile classification "$scratch/classification" --slurpfile history "$scratch/history" '
+        $evidence[0] | .event + {$mode,activation,tags,
+            main_releases:[$history[0][] | {tag,sha}],
+            prior_release:($history[0][-1] | if .==null then null else {tag,sha} end)} +
+            ($classification[0]|{predecessors,disposition})
+    ' > "$scratch/request"
+    mv -T -- "$scratch/request" "$destination/request.json"
+    bash "$scripts/version-preview.sh" < "$destination/request.json" > "$scratch/calculator" || status=$?
+    jq -cesS 'select(length==1 and (.[0]|type=="object")) | .[0]' \
+        "$scratch/calculator" > "$scratch/result" || fail invalid_calculator_result
+    mv -T -- "$scratch/result" "$destination/result.json"
+    version=$(jq -r '.proposed_version // .covering_release.tag // ""' "$destination/result.json")
+    case "$status/$(jq -r .status "$destination/result.json")/$disposition" in
+        0/preview/new)
+            [[ $version =~ $exact ]] || fail invalid_proposed_version
+            # The migration identity is supplied independently by the
+            # reconciler. For subsequent releases derive the baseline here.
+            if [[ $mode == active ]]; then
+                jq -cS '{prior_release:(.[-1]|{tag,oid,sha}),migration:null}' "$scratch/history" \
+                    > "$scratch/baseline"
+                mv -T -- "$scratch/baseline" "$destination/baseline.json"
+            fi
+            decision prepare eligible "$version" ;;
+        0/replay/completed)
+            [[ $version =~ $exact ]] || fail invalid_completed_version
+            decision replay completed "$version" ;;
+        1/refused/included)
+            if ! jq -e '.refusal_reason=="already_included"' "$destination/result.json" >/dev/null ||
+                [[ ! $version =~ $exact ]]; then
+                fail invalid_covering_release
+            fi
+            decision included already_included "$version" ;;
+        0/pending/new|1/refused/*|2/refused/*)
+            fail "$(jq -r '.refusal_reason // "unresolved_predecessor"' "$destination/result.json")" ;;
+        *) fail inconsistent_calculator_result ;;
+    esac
+}
+
+activity_clock() {
+    local timestamp
+    timestamp=$(jq -er '.timestamp | strings | select(test(
+        "^[0-9]{4}-(0[1-9]|1[0-2])-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])\\z"))' \
+        "$scratch/push") || fail 'invalid original Activity timestamp'
+    epoch=$(LC_ALL=C TZ=UTC0 date -u --date="$timestamp" +%s 2>/dev/null) ||
+        fail 'invalid original Activity calendar time'
+    jq -c '{id:.activity_id,timestamp}' "$scratch/push" > "$scratch/activity"
+}
+
+hash_file() {
+    local sum
+    sum=$(sha256sum < "$1") || return
+    printf '%s' "${sum%% *}"
+}
+
+escape_summary() {
+    # Everything between the fixed pre tags is literal text. Strip control
+    # bytes and encode the characters that could terminate the HTML block.
+    LC_ALL=C tr -d '\000-\010\013-\037\177' |
+        sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
+}
+
+tool_pins() {
+    local revision=$1 file=$2 kind
+    kind=$(git cat-file --batch-check='%(objecttype)' <<< "$revision:$file") || return
+    if [[ $kind == "$revision:$file missing" ]]; then return 0; fi
+    [[ $kind == blob ]] || return 1
+    git cat-file blob "$revision:$file" |
+        sed -nE 's/^ARG ([A-Z0-9_]+_VERSION|NODE_MAJOR)=([^[:space:]]+).*$/\1=\2/p' |
+        sort
+}
+
+render_summary() {
+    local start=$1 sha subject labels path edition changed=false
+    local -A touched
+    printf '## %s: Base, OpenCode 1 and OpenCode 2\n\n' "$version"
+    printf 'Range: %s to %s\n\n### Changes\n\n<pre>\n' "$start" "$after"
+    git log --no-show-signature --encoding=UTF-8 --topo-order --reverse \
+        --format='%H%x00%s' -z "$start..$after" > "$scratch/subjects"
+    while IFS= read -r -d '' sha && IFS= read -r -d '' subject; do
+        git diff --no-ext-diff --name-only -z --no-renames \
+            "$sha^1" "$sha" > "$scratch/paths"
+        touched=()
+        while IFS= read -r -d '' path; do
+            case $path in
+                Dockerfile) touched[base]=1 ;;
+                Dockerfile.OpenCode) touched[opencode1]=1 ;;
+                Dockerfile.OpenCode2) touched[opencode2]=1 ;;
+                *) touched[shared]=1 ;;
+            esac
+        done < "$scratch/paths"
+        labels=''
+        for edition in "${editions[@]}" shared; do
+            if [[ -v touched[$edition] ]]; then labels+="${labels:+, }$edition"; fi
+        done
+        printf '%s [%s] ' "$sha" "${labels:-shared}"
+        printf '%s\n' "$subject" | escape_summary
+    done < "$scratch/subjects"
+    printf '</pre>\n\n### Published tool pin changes\n\n<pre>\n'
+    for edition in "${editions[@]}"; do
+        tool_pins "$start" "${recipe[$edition]}" > "$scratch/old-pins"
+        tool_pins "$after" "${recipe[$edition]}" > "$scratch/new-pins"
+        if ! cmp -s "$scratch/old-pins" "$scratch/new-pins"; then
+            changed=true
+            printf '%s\n' "$edition"
+            comm -23 "$scratch/old-pins" "$scratch/new-pins" | sed 's/^/  old: /' | escape_summary
+            comm -13 "$scratch/old-pins" "$scratch/new-pins" | sed 's/^/  new: /' | escape_summary
+        fi
+    done
+    if [[ $changed == false ]]; then printf 'None.\n'; fi
+    printf '</pre>\n\n### Invalid ancestor declarations\n\n<pre>\n'
+    jq -er '.invalid_ancestor_shas | if .==[] then "None." else .[] end' "$destination/result.json"
+    printf '</pre>\n'
+}
+
+prepare_records() {
+    local arch edition tmp=$scratch
+    for arch in amd64 arm64; do
+        jq -ces --arg arch "$arch" --slurpfile selection "$destination/selection.json" \
+            --slurpfile event "$scratch/event" --slurpfile push "$scratch/push" "$prepare_defs"'
+            $selection[0].producers[$arch] as $p | $push[0].run as $run |
+            select(length==1 and ($selection|length)==1 and .[0]==$p.data.records and
+                $p.data.event==$event[0] and $p.data.run_id==$run.id and $p.data.run_number==$run.run_number and
+                $p.data.arch==$arch and $p.data.job_id==$p.job_id and $p.data.attempt==$p.attempt and
+                ($p.id|posint) and ($p.job_id|posint) and ($p.attempt|posint) and
+                ($p.digest|test("^sha256:[0-9a-f]{64}\\z")) and
+                any($run.attempts[]|select(.run_attempt==$p.attempt)|.jobs[];
+                    .id==$p.job_id and .status=="completed" and .conclusion=="success")) | .[0]
+        ' "$destination/records-$arch.json" > "$scratch/$arch.json" ||
+            fail "inconsistent verified $arch records"
+    done
+    jq -ne --slurpfile amd64 "$scratch/amd64.json" --slurpfile arm64 "$scratch/arm64.json" \
+        -f "$scripts/release.jq" > "$scratch/indexes" || fail invalid_release_records
+    for edition in "${editions[@]}"; do
+        jq -ceS --arg edition "$edition" '.[$edition]' "$scratch/indexes" > "$scratch/prepared/$edition"
+        for arch in amd64 arm64; do
+            jq -ec --arg edition "$edition" '.[]|select(.image==$edition)' \
+                "$scratch/$arch.json" > "$scratch/$edition-$arch"
+        done
+    done
+    # A plain function call preserves the walker's errexit checks. Inherit
+    # the diagnostic trap into its nested calls for the affected reference.
+    set -E
+    trap 'fail "family verification failed for ${active_ref:-unknown}: ${failed_digest:-record or ancestry}"' ERR
+    phase=release_preflight active_ref='' downloaded=0 unique=0 reused=0
+    verify_family "$scratch" "$scratch/ledger"
+    trap - ERR
+    set +E
+}
+
+render() {
+    local start version epoch edition oid digest
+    rm -f -- "$destination"/{identity,targets}.json
+    load_context
+    load_inventory
+    activity_clock
+    version=$(jq -er --arg run "$context_run" '
+        select(.action=="prepare" and (.run_id|tostring)==$run) | .version
+    ' "$destination/decision.json") || fail not_a_fresh_preparation
+    jq -e --arg version "$version" --slurpfile e "$scratch/evidence" '
+        .status=="preview" and .proposed_version==$version and
+        {before,after,repository,ref}==($e[0].event|{before,after,repository,ref})
+    ' "$destination/result.json" >/dev/null || fail stale_calculator_result
+    jq -e --slurpfile result "$destination/result.json" '
+        (if .prior_release==null then null else .prior_release|{tag,sha} end)==$result[0].prior_release
+    ' "$destination/baseline.json" >/dev/null || fail inconsistent_baseline
+    [[ $version =~ $exact ]] || fail invalid_proposed_version
+    start=$(jq -r '.prior_release.sha // .before' "$destination/result.json")
+    mkdir -- "$scratch/prepared"
+    prepare_records
+    render_summary "$start" > "$scratch/summary"
+    # Keep the annotation and the JSON field identical even if a commit
+    # contains invalid UTF-8 despite Git's requested output encoding.
+    jq -Rrsj . "$scratch/summary" > "$scratch/prepared/summary"
+    for edition in "${editions[@]}"; do
+        digest=$(hash_file "$scratch/prepared/$edition") || fail "cannot hash $edition index"
+        printf '%s\tsha256:%s\n' "$edition" "$digest"
+    done | jq -RnS '[inputs|split("\t")|{key:.[0],value:.[1]}]|from_entries' > "$scratch/digests"
+    {
+        printf 'object %s\ntype commit\ntag %s\n' "$after" "$version"
+        printf 'tagger github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com> %s +0000\n\n' "$epoch"
+        jq -cS --arg run_id "$context_run" --arg run_number "$GITHUB_RUN_NUMBER" \
+            --slurpfile digests "$scratch/digests" '{before,after,$run_id,$run_number,digests:$digests[0]}' "$scratch/event"
+        printf '\n'
+        cat "$scratch/prepared/summary"
+    } > "$scratch/prepared/tag"
+    oid=$(git hash-object -t tag "$scratch/prepared/tag") || fail invalid_git_tag
+    [[ $(git mktag < "$scratch/prepared/tag") == "$oid" ]] || fail invalid_git_tag
+
+    rm -rf -- "$destination/prepared"
+    mv -T -- "$scratch/prepared" "$destination/prepared"
+    bash "$scripts/release-inventory.sh" snapshot "$destination" "$version"
+    jq -ceS --arg oid "$oid" --arg workflow_path "$workflow_path" --arg version "$version" \
+        --slurpfile event "$scratch/event" --slurpfile activity "$scratch/activity" \
+        --slurpfile activation "$scratch/activation" --slurpfile push "$scratch/push" \
+        --slurpfile baseline "$destination/baseline.json" --slurpfile request "$destination/request.json" \
+        --slurpfile result "$destination/result.json" --slurpfile digests "$scratch/digests" \
+        --slurpfile selection "$destination/selection.json" '
+        select(.git.desired==$oid and (.registry|length)==14) |
+        {repository:$event[0].repository,$workflow_path,ref:$event[0].ref,event:$event[0],activity:$activity[0],
+         run_id:$push[0].run.id,run_number:$push[0].run.run_number,activation:$activation[0],
+         prior_release:$baseline[0].prior_release,predecessors:$request[0].predecessors,
+         producers:($selection[0].producers|map_values({id,digest,job_id,attempt})),
+         winning_declaration:$result[0].winning_declaration,winning_sha:$result[0].winning_sha,
+         $version,targets:.,digests:$digests[0]}
+    ' "$destination/targets.json" > "$scratch/identity" || fail invalid_proposal_identity
+    mv -T -- "$scratch/identity" "$destination/identity.json"
+}
+
+freeze() {
+    local identity_sha256 admission_sha256 edition publish_attempt
+    rm -f -- "$destination/release.json"
+    render
+    identity_sha256=$(hash_file "$destination/identity.json") || fail unreadable_identity
+    admission_sha256=$(hash_file "$destination/admission.json") || fail missing_admission
+    jq -cesS --arg identity_sha256 "$identity_sha256" --arg admission_sha256 "$admission_sha256" \
+        --arg run "$context_run" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+        --slurpfile admitted "$destination/admitted.json" "$prepare_defs"'
+        select(length==1) | .[0] |
+        select(keys==["action","identity_sha256","owner","readiness_attempt","readiness_job_id","run_id","schema"] and
+            .schema==1 and .action=="prepare" and .owner==null and .identity_sha256==$identity_sha256 and
+            (.run_id|posint and tostring==$run) and (.readiness_job_id|posint) and
+            (.readiness_attempt|posint and .<=($attempt|tonumber)) and
+            $admitted==[{operation:"prepare",owner:null,$identity_sha256,$admission_sha256}])
+    ' "$destination/admission.json" > "$scratch/admission" || fail admission_does_not_match_preparation
+    cmp -s "$destination/admission.json" "$scratch/admission" || fail noncanonical_admission
+    publish_attempt=$(jq -ce --arg attempt "$GITHUB_RUN_ATTEMPT" "$prepare_defs"'
+        [.run.attempts[] | select((.run_attempt|tostring)==$attempt and .status=="in_progress")] |
+        select(length==1) | .[0] |
+        [.jobs[] | select(.name=="release")] |
+        select(length==1) | .[0] | select(.status=="in_progress" and (.id|posint)) | .id
+    ' "$scratch/push") || fail missing_running_publisher
+    base64 -w0 "$destination/prepared/tag" > "$scratch/tag-b64"
+    for edition in "${editions[@]}"; do
+        base64 -w0 "$destination/prepared/$edition" > "$scratch/index-b64"
+        jq -cn --arg edition "$edition" --rawfile bytes "$scratch/index-b64" --slurpfile digests "$scratch/digests" \
+            '{key:$edition,value:{$bytes,digest:$digests[0][$edition]}}'
+    done > "$scratch/index-rows"
+    jq -cnS --arg admission_sha256 "$admission_sha256" --arg identity_sha256 "$identity_sha256" \
+        --argjson attempt "$GITHUB_RUN_ATTEMPT" --argjson job_id "$publish_attempt" \
+        --slurpfile identity "$destination/identity.json" --slurpfile admission "$scratch/admission" \
+        --slurpfile baseline "$destination/baseline.json" --slurpfile inventory "$scratch/inventory" \
+        --slurpfile request "$destination/request.json" --slurpfile result "$destination/result.json" \
+        --slurpfile amd64 "$scratch/amd64.json" --slurpfile arm64 "$scratch/arm64.json" \
+        --slurpfile push "$scratch/push" --slurpfile indexes "$scratch/index-rows" \
+        --rawfile tag_bytes "$scratch/tag-b64" --rawfile summary "$destination/prepared/summary" '
+        $identity[0] | {event,activity,activation,run_id,run_number,workflow_path,version,targets,producers,predecessors} +
+        {schema:1,$attempt,$job_id,identity:$identity[0],$identity_sha256,admission:$admission[0],$admission_sha256,
+         baseline:$baseline[0],migration:(if .prior_release==null then $inventory[0].migration else null end),
+         request:$request[0],result:$result[0],records:{amd64:$amd64[0],arm64:$arm64[0]},
+         jobs:[$push[0].run.attempts[] | .run_attempt as $attempt |
+             .jobs[] | select(.id as $id | (.name=="build" or .name=="publication_ready" or
+                $id==$job_id or any($identity[0].producers[]; .job_id==$id))) | . + {$attempt}],
+         indexes:($indexes|from_entries),tag:{bytes:$tag_bytes,oid:.targets.git.desired},$summary}
+    ' > "$scratch/release"
+    mv -T -- "$scratch/release" "$destination/release.json"
+    cat -- "$destination/prepared/summary" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+}
+
+[[ $# == 2 && -d $2 && $1 =~ ^(decide|render|freeze)$ ]] ||
+    fail 'usage: decide D | render D | freeze D'
+command=$1
+destination=$(cd -- "$2" && pwd -P)
+scratch=$(mktemp -d -- "$destination/.prepare.XXXXXX")
+trap 'rm -rf -- "$scratch"' EXIT
+"$command"

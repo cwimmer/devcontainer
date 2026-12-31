@@ -14,6 +14,172 @@ setup() {
     release_setup
 }
 
+@test "activation uses the exact approved endpoints regardless of major" {
+    artifact_setup
+    scenario activate_major
+    run cli release-prepare decide
+    assert_success
+    jq -e '.mode=="activate" and .proposed_version=="v1.0.0" and .winning_declaration=="major"' "$D/result.json"
+}
+
+@test "summary treats the literal subject as data" {
+    artifact_setup
+    scenario inert_subject
+    prepare_selection
+    fixture_prepare_admission
+    run cli release-prepare freeze
+    assert_success
+    test ! -e "$D/executed"
+    jq -e '.summary|contains("$(touch") and contains("[click]") and contains("::error::")' "$D/release.json"
+    jq -e '.summary|contains("&lt;b&gt;") and contains("new: OPENCODE_VERSION=99.1.2")' "$D/release.json"
+    run ! grep -E '^::error::' "$GITHUB_STEP_SUMMARY"
+    run verify_prepared_upload
+    assert_success
+    jq -e '.id==901 and .job_id==832 and .attempt==2' <<< "$output"
+}
+
+@test "tag bytes use the original Activity time across retries" {
+    artifact_setup
+    scenario distinct_clocks
+    prepare_selection
+    fixture_prepare_admission
+    cp "$REG/manifest.writes" "$D/writes-before"
+    run cli release-prepare freeze
+    assert_success
+    cmp "$REG/manifest.writes" "$D/writes-before"
+    local first="$BATS_TEST_TMPDIR/first.tag" identity="$D/identity.json"
+    cp "$D/prepared/tag" "$first"
+    grep -Fx 'tagger github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com> 1798645949 +0000' "$first"
+    jq -e '.schema==1 and .attempt==2 and .job_id==832 and .run_id==9007199254740993 and
+        .activity.timestamp=="2026-12-30T15:52:29Z" and (.targets.registry|length)==14 and
+        (.migration|length)==5 and (.records|map(length)|add)==6 and
+        (.producers.amd64|{id,job_id,attempt})=={id:201,job_id:811,attempt:1}' "$D/release.json"
+    jq -er '.tag.bytes' "$D/release.json" | base64 -d | cmp "$first" -
+    jq -er '.indexes.base.bytes' "$D/release.json" | base64 -d | cmp "$D/prepared/base" -
+    local oid
+    oid=$(git hash-object -t tag "$first")
+    retry_freeze_with_new_clock
+    cmp "$first" "$D/prepared/tag"
+    cmp "$identity" "$D/identity.json"
+    assert_equal "$(git hash-object -t tag "$D/prepared/tag")" "$oid"
+    run git show-ref --tags
+    assert_failure 1
+    run ! grep -Fx push "$GIT_TRANSPORT_LOG"
+}
+
+@test "render rejects missing or invalid original Activity clocks" {
+    artifact_setup
+    scenario distinct_clocks
+    prepare_selection
+    cp "$D/evidence.json" "$D/original"
+    local filter
+    for filter in 'del(.pushes[0])' \
+        '.pushes[0].timestamp="2026-12-30T15:52:29"' \
+        '.pushes[0].timestamp="2026-02-30T15:52:29Z"' \
+        '.pushes[0].timestamp="2026-12-30T15:52:60Z"'; do
+        jq "$filter" "$D/original" > "$D/evidence.json"
+        run cli release-prepare render
+        assert_failure
+        assert_output --partial 'Activity'
+        test ! -e "$D/identity.json"
+    done
+}
+
+@test "active preparation chooses the minor over the patch and refuses missing history" {
+    artifact_setup
+    scenario prepare_active
+    run cli release-prepare decide
+    assert_success
+    jq -e '.mode=="active" and .winning_declaration=="minor" and .proposed_version=="v1.1.0"' "$D/result.json"
+    jq '.completed={}' "$D/inventory.json" > "$D/empty-inventory"
+    mv "$D/empty-inventory" "$D/inventory.json"
+    run cli release-prepare decide
+    assert_failure
+    jq -e '.action=="blocked"' "$D/decision.json"
+}
+
+@test "an empty inventory never authorizes an unapproved activation pair" {
+    artifact_setup
+    scenario activate_major
+    local wrong_pair
+    wrong_pair=$(jq -cn --arg before "$boundary" --arg after "$before" '{$before,$after}')
+    RELEASE_ACTIVATION=$wrong_pair run cli release-prepare decide
+    assert_failure
+    jq -e '.action=="blocked"' "$D/decision.json"
+}
+
+@test "active decisions preserve the tie rule and folded invalid SHAs" {
+    artifact_setup
+    (
+        scenario prepare_tie
+        winner=$(printf '%s\n' "${commits[@]}" | sort | head -n1)
+        run cli release-prepare decide
+        assert_success
+        jq -e --arg winner "$winner" '.winning_sha==$winner and .proposed_version=="v1.1.0"' "$D/result.json"
+    )
+    scenario prepare_invalid
+    run cli release-prepare decide
+    assert_success
+    jq -e --arg bad "$before" '.invalid_ancestor_shas==[$bad] and .proposed_version=="v1.1.0"' "$D/result.json"
+}
+
+@test "an invalid follow-up cannot consume a folded predecessor" {
+    artifact_setup
+    scenario prepare_bad_followup
+    run cli release-prepare decide
+    assert_failure
+    jq -e '.action=="blocked" and .reason=="invalid_messages"' "$D/decision.json"
+}
+
+@test "completed original release replays its own version after newer tags" {
+    artifact_setup
+    scenario prepare_replay
+    cp "$GIT_TRANSPORT_LOG" "$D/transports-before"
+    cp "$REG/manifest.writes" "$D/writes-before"
+    run cli release-prepare decide
+    assert_success
+    jq -e '.action=="replay" and .version=="v1.1.0"' "$D/decision.json"
+    jq -e '.prior_release.tag=="v1.0.0" and .status=="replay"' "$D/result.json"
+    cmp "$D/writes-before" "$REG/manifest.writes"
+    assert_equal "$(grep -c '^push$' "$D/transports-before")" "$(grep -c '^push$' "$GIT_TRANSPORT_LOG")"
+    run cli release-prepare freeze
+    assert_failure
+    test ! -e "$D/release.json"
+}
+
+@test "render rejects mixed producer records and wrong Base ancestry" {
+    artifact_setup
+    (
+        scenario prepare_active
+        prepare_selection
+        jq '.[0].run_id="81"' "$D/records-amd64.json" > "$D/changed"
+        mv "$D/changed" "$D/records-amd64.json"
+        run cli release-prepare render
+        assert_failure
+        assert_output --partial 'records'
+        test ! -e "$D/identity.json"
+    )
+    scenario prepare_wrong_parent
+    prepare_selection
+    run cli release-prepare render
+    assert_failure
+    assert_output --partial 'ghcr.io/cwimmer/devcontainer-opencode1:latest'
+    test ! -e "$D/identity.json"
+}
+
+@test "freeze refuses a changed admission before creating a release bundle" {
+    artifact_setup
+    scenario prepare_active
+    prepare_selection
+    fixture_prepare_admission
+    jq '.identity_sha256="bad"' "$D/admitted.json" > "$D/changed"
+    mv "$D/changed" "$D/admitted.json"
+    run cli release-prepare freeze
+    assert_failure
+    assert_output --partial 'admission'
+    test ! -e "$D/release.json"
+}
+
 @test "a minor release advances 14 names and leaves v1.4 untouched" {
     scenario minor_from_142
     cp "$REG/manifest.writes" "$D/writes-before"

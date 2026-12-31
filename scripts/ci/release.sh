@@ -67,30 +67,6 @@ check_head() {
     fi
 }
 
-set_active_ref() {
-    active_ref=$1
-    active_repository=${active_ref%:*}
-    failed_digest=
-}
-
-verify_family() {
-    local arch edition base_record base_digest ref
-    for arch in amd64 arm64; do
-        while IFS=$'\t' read -r edition ref; do
-            set_active_ref "$ref"
-            # verify_record and the OCI walker rely on errexit.
-            verify_record "${ref%:*}" "$edition" "$tmp/$edition-$arch" "$tmp/ledger"
-        done <<< "$refs"
-        base_record="$tmp/base-$arch"
-        set_active_ref "${primary_repo[base]}:${primary_tag[base]}"
-        base_digest=$(jq -er .manifest.digest "$base_record")
-        for edition in opencode1 opencode2; do
-            set_active_ref "${primary_repo[$edition]}:${primary_tag[$edition]}"
-            bash "$here/identity.sh" ancestry "$base_record" "$tmp/$edition-$arch" "$base_digest"
-        done
-    done
-}
-
 current_run_number() {
     jq -ers '
       def descriptor:
@@ -150,7 +126,7 @@ for edition in "${editions[@]}"; do
             "$tmp/records-$arch.json" > "$tmp/$edition-$arch"
     done
 done
-verify_family
+verify_family "$tmp" "$tmp/ledger"
 
 superseded=false
 while IFS=$'\t' read -r edition ref; do
@@ -206,6 +182,6 @@ while IFS=$'\t' read -r edition ref; do
     set_active_ref "$ref"
     readback_tag "$ref" "$edition"
 done <<< "$refs"
-verify_family
+verify_family "$tmp" "$tmp/ledger"
 set_active_ref ''
 end_phase 0

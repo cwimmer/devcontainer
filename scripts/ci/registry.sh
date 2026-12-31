@@ -87,6 +87,32 @@ verify_record() {
     jq -es 'map(del(.root)) | length==2 and .[0]==.[1]' "$file" "$dir/readback" >/dev/null
 }
 
+set_active_ref() {
+    active_ref=$1
+    active_repository=${active_ref%:*}
+    failed_digest=
+}
+
+# Call directly with errexit enabled, never as an if/|| condition. The
+# OCI walker relies on it, and the caller uses active_ref on failure.
+verify_family() {
+    local records_dir=$1 ledger_dir=$2 arch edition base_record base_digest ref refs
+    refs=$(promotion_refs)
+    for arch in amd64 arm64; do
+        while IFS=$'\t' read -r edition ref; do
+            set_active_ref "$ref"
+            verify_record "${ref%:*}" "$edition" "$records_dir/$edition-$arch" "$ledger_dir"
+        done <<< "$refs"
+        base_record="$records_dir/base-$arch"
+        set_active_ref "${primary_repo[base]}:${primary_tag[base]}"
+        base_digest=$(jq -er .manifest.digest "$base_record")
+        for edition in opencode1 opencode2; do
+            set_active_ref "${primary_repo[$edition]}:${primary_tag[$edition]}"
+            bash "$here/identity.sh" ancestry "$base_record" "$records_dir/$edition-$arch" "$base_digest"
+        done
+    done
+}
+
 upload_graph() {
     local repo=$1 dir=$2 marks="$tmp/upload/$1" manifest blob size list children file path response status error
     active_repository=$repo

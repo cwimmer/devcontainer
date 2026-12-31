@@ -46,13 +46,13 @@ case "$1" in
         case "$*" in
             '-c log.showSignature=false rev-parse --show-toplevel'|\
             '-c log.showSignature=false -c versionsort.suffix=- tag --sort=-version:refname')
-                exec "$REAL_GIT" "$@" ;;
+                exec "${0%/*}/real-git" "$@" ;;
         esac
         exit 98
         ;;
     cat-file|rev-list|merge-base|rev-parse|for-each-ref|show-ref|tag|init|config|commit|checkout|\
     switch|add|status|reset|remote|update-ref|hash-object|mktag|merge|log|diff|worktree)
-        exec "$REAL_GIT" "$@" ;;
+        exec "${0%/*}/real-git" "$@" ;;
     *) exit 98 ;;
 esac
 
@@ -88,6 +88,17 @@ scenario() {
         runner_server_go "$REAL_GO" build -o "$ZIP_HELPER" "$REPO_ROOT/tests/test_helper/release-zip.go" || return
     fi
     new_history
+    if [[ $CASE_NAME == prepare_* || $CASE_NAME == activate_major ||
+        $CASE_NAME == inert_subject || $CASE_NAME == distinct_clocks ]]; then
+        cp "$REPO_ROOT"/Dockerfile{,.OpenCode,.OpenCode2} .
+        git add Dockerfile{,.OpenCode,.OpenCode2}
+        git commit --amend -qm historical
+        local new_boundary
+        new_boundary=$(git rev-parse HEAD)
+        sed -i "s/$boundary/$new_boundary/" scripts/ci/push-range.sh
+        boundary=$new_boundary
+        export GIT_COMMITTER_DATE=2026-12-30T14:00:00Z GIT_AUTHOR_DATE=2026-12-30T14:00:00Z
+    fi
     export CI_SCRIPTS="$PWD/scripts/ci" D="$BATS_TEST_TMPDIR/evidence"
     export REMOTE="$BATS_TEST_TMPDIR/remote.git" FIXTURE_API="$BATS_TEST_TMPDIR/api"
     export GH_CONFIG_DIR="$HOME/gh" XDG_CONFIG_HOME="$HOME/.config"
@@ -124,8 +135,28 @@ scenario() {
     if [[ $CASE_NAME == calculator ]]; then
         seed_release v1.2.0 || return
     fi
-    if [[ -n ${PRIOR_SHA-} ]]; then push_batch patch || return
-    else push_batch patch minor || return; fi
+    case $CASE_NAME in
+        activate_major|inert_subject|distinct_clocks)
+            push_batch major || return
+            if [[ $CASE_NAME == inert_subject ]]; then
+                sed -i 's/^ARG OPENCODE_VERSION=.*/ARG OPENCODE_VERSION=99.1.2/' Dockerfile.OpenCode
+                git add Dockerfile.OpenCode || return
+                # shellcheck disable=SC2016
+                git commit --amend --allow-empty -qm 'feat: $(touch "$D/executed") ::error:: [click](https://example.invalid) <b> **bold**' \
+                    -m 'Release-Bump: major' || return
+                after=$(git rev-parse HEAD)
+                change_request ".after=\"$after\""
+            fi
+            activation_before=$before activation_after=$after ;;
+        prepare_tie) push_batch minor minor || return ;;
+        prepare_invalid|prepare_bad_followup)
+            push_batch minor missing || return
+            local folded_after=$after
+            if [[ $CASE_NAME == prepare_invalid ]]; then push_batch patch || return
+            else push_batch missing || return; fi ;;
+        *) if [[ -n ${PRIOR_SHA-} ]]; then push_batch patch || return
+           else push_batch patch minor || return; fi ;;
+    esac
     export GITHUB_EVENT_PATH="$BATS_TEST_TMPDIR/event" GITHUB_SHA="$after"
     export GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main GITHUB_REPOSITORY=cwimmer/devcontainer
     export GITHUB_WORKFLOW_REF=cwimmer/devcontainer/.github/workflows/image-build.yaml@refs/heads/main
@@ -187,6 +218,9 @@ scenario() {
     done
     release_api_fixture || return
     case $CASE_NAME in
+        activate_major|inert_subject|distinct_clocks|prepare_*)
+            prepare_scenario
+            return ;;
         minor_from_142|orphan_other_major|activation_after_legacy1|inventory_*)
             inventory_scenario
             return ;;
@@ -245,7 +279,7 @@ inventory_fixture_tag() {
 }
 
 inventory_scenario() {
-    local arch edition package name version alias prior digest old_oid bad_parent=''
+    local arch edition package name version alias prior digest old_oid bad_parent='' previous=''
     export INVENTORY_VERSION=v1.0.0 GITHUB_ACTOR=fixture
     local migration_revision=$activation_before migration_run=71 migration_number=6
     local tag_before=$activation_before
@@ -266,7 +300,10 @@ inventory_scenario() {
         minor_from_142|orphan_other_major|inventory_wrong_major_alias|inventory_wrong_minor_alias|\
         inventory_missing_minor_alias|inventory_missing_before|inventory_nonforward_before)
             migration_revision=$activation_after migration_run=72 migration_number=7
-            INVENTORY_VERSION=v1.5.0 ;;
+            INVENTORY_VERSION=v1.5.0 previous=v1.4.2 ;;
+        prepare_*)
+            migration_revision=$activation_after migration_run=72 migration_number=7
+            INVENTORY_VERSION=v1.1.0 previous=v1.0.0 ;;
     esac
     for edition in base opencode1 opencode2; do
         inventory_index "$edition" "$migration_revision" "$migration_run" "$migration_number" > "$fixture/$edition" || return
@@ -275,8 +312,10 @@ inventory_scenario() {
     mkdir -p "$REG/repos/"{devcontainer,devcontainer-opencode1,devcontainer-opencode2} || return
     while read -r edition package name; do
         cp "$fixture/$edition" "$REG/repos/$package/$name" || return
-        if [[ $INVENTORY_VERSION == v1.5.0 && $name == latest ]]; then
-            for version in v1.4.2 v1.4 v1; do cp "$fixture/$edition" "$REG/repos/$package/$version" || return; done
+        if [[ -n $previous && $name == latest ]]; then
+            for version in "$previous" "${previous%.*}" "${previous%%.*}"; do
+                cp "$fixture/$edition" "$REG/repos/$package/$version" || return
+            done
         fi
     done <<'TAGS'
 base devcontainer latest
@@ -285,15 +324,15 @@ opencode2 devcontainer opencode2
 opencode1 devcontainer-opencode1 latest
 opencode2 devcontainer-opencode2 latest
 TAGS
-    if [[ $INVENTORY_VERSION == v1.5.0 ]]; then
+    if [[ -n $previous ]]; then
         case $CASE_NAME in
             inventory_missing_before) tag_before=$(printf '%040d' 1) ;;
             inventory_nonforward_before) tag_before=$GITHUB_SHA ;;
         esac
-        inventory_fixture_tag v1.4.2 "$migration_revision" "$tag_before" "$migration_run" "$migration_number" "$fixture" || return
-        old_oid=$(git rev-parse refs/tags/v1.4.2) || return
-        jq -cn --arg oid "$old_oid" --arg sha "$migration_revision" \
-            '{prior_release:{tag:"v1.4.2",$oid,$sha},migration:null}' > "$D/baseline.json" || return
+        inventory_fixture_tag "$previous" "$migration_revision" "$tag_before" "$migration_run" "$migration_number" "$fixture" || return
+        old_oid=$(git rev-parse "refs/tags/$previous") || return
+        jq -cn --arg tag "$previous" --arg oid "$old_oid" --arg sha "$migration_revision" \
+            '{prior_release:{$tag,$oid,$sha},migration:null}' > "$D/baseline.json" || return
     else
         jq -cn --arg revision "$migration_revision" --arg id "$migration_run" --arg number "$migration_number" \
             '{prior_release:null,migration:{$revision,run:{$id,$number}}}' > "$D/baseline.json" || return
@@ -550,10 +589,17 @@ release_api_fixture() {
     fi
     fixture_activity 9007199254741003 "$before" "$after" '2026-12-30T15:52:29Z' "$type" |
         jq -cs '.' > "$FIXTURE_API/activity-first" || return
-    fixture_activity 9007199254741002 "$earlier_before" "$earlier_after" '2026-12-30T15:52:28Z' |
-        jq -cs '.' > "$FIXTURE_API/activity-second" || return
+    if [[ $activation_after == "$after" ]]; then
+        fixture_activity 9007199254741002 "$boundary" "$before" '2026-12-30T15:52:28Z' |
+            jq -cs '.' > "$FIXTURE_API/activity-second" || return
+    else
+        fixture_activity 9007199254741002 "$earlier_before" "$earlier_after" '2026-12-30T15:52:28Z' |
+            jq -cs '.' > "$FIXTURE_API/activity-second" || return
+    fi
     fixture_run "$after" "$GITHUB_RUN_ID" "$GITHUB_RUN_NUMBER" 2 in_progress || return
-    fixture_run "$activation_after" 72 7 1 completed || return
+    if [[ $activation_after != "$after" ]]; then
+        fixture_run "$activation_after" 72 7 1 completed || return
+    fi
     case $CASE_NAME in
         later)
             fixture_activity 9007199254741004 "$after" "$tip" '2026-12-30T15:52:30Z' |
@@ -684,6 +730,10 @@ artifact_zip() {
             end
         end | if $kind=="outcome" then del(.event,.run_number,.admission) else . end
         ' "$event_file" > "$FIXTURE_API/source-$id" || return
+    if [[ $kind == native && -f $REG/records-$arch.json ]]; then
+        # shellcheck disable=SC2016
+        artifact_edit "source-$id" --slurpfile records "$REG/records-$arch.json" '.records=$records[0]' || return
+    fi
     if [[ $id == 202 ]]; then
         case $CASE_NAME in
             duplicate_member) extra=(native.json "$FIXTURE_API/source-$id") ;;
@@ -879,4 +929,153 @@ fixture_resume_admission() {
         *) return 1 ;;
     esac
     artifact_reseal resume 302 832 39
+}
+
+prepare_scenario() {
+    local arch
+    inventory_scenario || return
+    # Both protocols stay inside the fixture: each adapter validates its
+    # own request shape and never delegates to a real HTTP client.
+    mkdir "$REG/bin/registry" || return
+    mv "$REG/bin/curl" "$REG/bin/registry/curl" || return
+    ln -s ../oras "$REG/bin/registry/oras" || return
+    cat > "$REG/bin/curl" <<'SH'
+#!/usr/bin/env bash
+case ${2-} in
+    --config) exec "${0%/*}/registry/curl" "$@" ;;
+    --fail) exec "$HOME/bin/curl" "$@" ;;
+    *) exit 98 ;;
+esac
+SH
+    chmod +x "$REG/bin/curl" || return
+    if [[ $CASE_NAME == prepare_wrong_parent ]]; then
+        for arch in amd64 arm64; do
+            mv "$REG/$arch" "$REG/previous-$arch" || return
+            family_fixture "$arch" "sha256:$(printf '%064d' 0)" || return
+            stage > "$D/stage-$arch" 2>&1 || { cat "$D/stage-$arch" >&2; return 1; }
+            cp "$OUT/records-$arch.json" "$REG/" || return
+        done
+    fi
+    if [[ -n ${folded_after-} ]]; then
+        fixture_activity 9007199254741005 "$activation_after" "$folded_after" '2026-12-30T15:52:28.5Z' |
+            jq -cs --slurpfile first "$FIXTURE_API/activity-first" '$first[0]+.' > "$D/activity" || return
+        mv "$D/activity" "$FIXTURE_API/activity-first" || return
+        fixture_run "$folded_after" 73 7 1 completed || return
+        fixture_job 73 1 730 build failure || return
+        printf '%s\n' '{"total_count":0,"artifacts":[]}' > "$FIXTURE_API/artifacts-73"
+    fi
+    artifact_scenario || return
+    fixture_job "$GITHUB_RUN_ID" 1 801 publication_ready success || return
+    fixture_job "$GITHUB_RUN_ID" 2 832 release in_progress || return
+    prepare_writer_clock 2 '2026-12-30T16:00:00Z' || return
+    jq -cn --arg sha "$GITHUB_SHA" --arg prior "$activation_after" --arg folded "${folded_after-}" '
+        {($sha):{writes:"zero",publication:"not_admitted",reason:"preflight",proof:[]}} +
+        (if $prior!=$sha then {($prior):{writes:"complete",publication:"completed",reason:"verified",
+            proof:[],covering_release:{sha:$prior,tag:"v1.0.0"}}} else {} end) +
+        (if $folded!="" then {($folded):{writes:"zero",publication:"not_admitted",reason:"validation",
+            proof:[{attempt:1,job_id:730,steps:[],basis:"unreachable"}]}} else {} end)
+    ' > "$D/facts.json" || return
+    if [[ $CASE_NAME == prepare_replay ]]; then
+        prepare_replay_fixture || return
+    fi
+    cli release-inventory scan && cli release-evidence collect &&
+        cli release-evidence classify > "$D/classification.json"
+}
+
+prepare_replay_fixture() {
+    local original=$GITHUB_SHA old_before=$before newer edition package
+    local current="$D/complete-current" next="$D/complete-next"
+    mkdir "$current" "$next" || return
+    cp "$D/prepared/"{base,opencode1,opencode2} "$current/" || return
+    inventory_fixture_tag v1.1.0 "$original" "$old_before" "$GITHUB_RUN_ID" "$GITHUB_RUN_NUMBER" "$current" || return
+    push_batch patch || return
+    newer=$after
+    for edition in base opencode1 opencode2; do
+        package=devcontainer
+        if [[ $edition != base ]]; then package+="-$edition"; fi
+        inventory_index "$edition" "$newer" 92 9 > "$next/$edition" || return
+        cp "$current/$edition" "$REG/repos/$package/v1.1.0" || return
+        cp "$next/$edition" "$REG/repos/$package/v1.1.1" || return
+        cp "$next/$edition" "$REG/repos/$package/v1.1" || return
+        cp "$next/$edition" "$REG/repos/$package/v1" || return
+        cp "$next/$edition" "$REG/repos/$package/latest" || return
+        if [[ $edition != base ]]; then cp "$next/$edition" "$REG/repos/devcontainer/$edition" || return; fi
+    done
+    inventory_fixture_tag v1.1.1 "$newer" "$original" 92 9 "$next" || return
+    GIT_ALLOW_PROTOCOL='file' "$REAL_GIT" push -q "$REMOTE" "$newer:refs/heads/main" || return
+    git checkout -q --detach "$original" || return
+    fixture_activity 9007199254741006 "$original" "$newer" '2026-12-30T15:52:30Z' |
+        jq -cs --slurpfile first "$FIXTURE_API/activity-first" '.+$first[0]' > "$D/activity" || return
+    mv "$D/activity" "$FIXTURE_API/activity-first" || return
+    fixture_run "$newer" 92 9 1 completed || return
+    fixture_git_final 92 || return
+    fixture_git_final "$GITHUB_RUN_ID" || return
+    jq --arg original "$original" --arg newer "$newer" '
+        def complete($version; $sha):
+            {writes:"complete",publication:"completed",reason:"verified",proof:[],
+             covering_release:{tag:$version,sha:$sha}};
+        .[$original]=complete("v1.1.0";$original) | .[$newer]=complete("v1.1.1";$newer)
+    ' "$D/facts.json" > "$D/completed-facts" && mv "$D/completed-facts" "$D/facts.json"
+}
+
+verify_prepared_upload() {
+    local id=901 name="release-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+    local RELEASE_FIXTURE_DIGEST=''
+    artifact_zip release "$GITHUB_RUN_ATTEMPT" 832 "$id" || return
+    cp "$D/release.json" "$FIXTURE_API/source-$id" || return
+    artifact_reseal release "$id" 832 "$((GITHUB_RUN_ATTEMPT * 10 + 13))" || return
+    local digest
+    digest=$(inventory_fixture_digest "$FIXTURE_API/zip-$id") || return
+    cli release-artifacts verify "$name" "$id" "$digest"
+}
+
+prepare_writer_clock() {
+    local try=$1 start=$2 run=$GITHUB_RUN_ID path
+    # shellcheck disable=SC2016
+    artifact_edit "jobs-$run-$try" --arg start "$start" '
+        (.jobs[] | select(.name=="release")) |=
+            (. + {status:"in_progress",conclusion:null,started_at:$start})' || return
+    fixture_clock "$run" "$try" "$start" "$start" || return
+    for path in "run-$run" "attempt-$run-$try"; do
+        # shellcheck disable=SC2016
+        artifact_edit "$path" --arg start "$start" '.created_at=$start' || return
+    done
+}
+
+prepare_selection() {
+    cli release-prepare decide && cli release-artifacts select
+}
+
+fixture_prepare_admission() {
+    local identity admission
+    cli release-prepare render || return
+    identity=$(sha256sum < "$D/identity.json") || return
+    jq -cnS --argjson run_id "$GITHUB_RUN_ID" --arg identity_sha256 "${identity%% *}" '
+      {schema:1,readiness_job_id:801,readiness_attempt:1,$run_id,action:"prepare",$identity_sha256,owner:null}
+    ' > "$D/admission.json" || return
+    admission=$(sha256sum < "$D/admission.json") || return
+    jq -c --arg admission_sha256 "${admission%% *}" '
+      {operation:"prepare",identity_sha256,owner, $admission_sha256}
+    ' "$D/admission.json" > "$D/admitted.json"
+}
+
+retry_freeze_with_new_clock() {
+    local previous=$D retry="$BATS_TEST_TMPDIR/retry" run=$GITHUB_RUN_ID
+    mkdir "$retry" || return
+    cp "$previous"/{facts,admission,admitted,baseline}.json "$retry/" || return
+    export D=$retry GITHUB_RUN_ATTEMPT=3 TZ=Pacific/Auckland
+    git config user.name 'Different runner' && git config user.email different@example.invalid || return
+    cp "$FIXTURE_API/jobs-$run-2" "$FIXTURE_API/jobs-$run-3" || return
+    artifact_edit "jobs-$run-2" '
+      (.jobs[] | select(.name=="release")) += {status:"completed",conclusion:"failure"}' || return
+    artifact_edit "jobs-$run-3" '
+      .jobs |= map(select(.name=="release") | . + {run_attempt:3,id:833}) | .total_count=(.jobs|length)' || return
+    artifact_edit "attempt-$run-2" '.status="completed" | .conclusion="failure"' || return
+    artifact_edit "run-$run" '.run_attempt=3' || return
+    cp "$FIXTURE_API/run-$run" "$FIXTURE_API/attempt-$run-3" || return
+    jq '{total_count:1,workflow_runs:[.]}' "$FIXTURE_API/run-$run" > "$FIXTURE_API/list-$GITHUB_SHA" || return
+    prepare_writer_clock 3 '2026-12-31T16:00:00Z' || return
+    cli release-inventory scan && cli release-evidence collect &&
+        cli release-evidence classify > "$D/classification.json" &&
+        prepare_selection && cli release-prepare freeze
 }
