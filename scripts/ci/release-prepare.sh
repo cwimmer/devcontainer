@@ -262,12 +262,11 @@ emit_readiness() {
 }
 
 ready() {
-    local action version digest
+    local action version digest start
     rm -f -- "$destination"/{admitted,admission,baseline,classification,decision,facts,identity,owner,superseded}.json
-    # Retain the full post-activation Activity chain until reconciliation
-    # proves there is no older unresolved proposal outside a narrower bound.
     bash "$scripts/release-inventory.sh" scan "$destination"
-    bash "$scripts/release-evidence.sh" collect "$destination"
+    start=$(bash "$scripts/release-inventory.sh" boundary "$destination") || fail invalid_discovery_boundary
+    bash "$scripts/release-evidence.sh" collect "$destination" "$start"
     bash "$scripts/release-artifacts.sh" select "$destination" evidence-only
     bash "$scripts/release-publish.sh" reconcile "$destination"
     bash "$scripts/release-evidence.sh" classify "$destination" > "$scratch/classification"

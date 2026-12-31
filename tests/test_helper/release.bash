@@ -1162,6 +1162,7 @@ publication_activation() {
     verify_prepared_upload || return
     export ARTIFACT_ID=901 ARTIFACT_DIGEST
     ARTIFACT_DIGEST=$(inventory_fixture_digest "$FIXTURE_API/zip-901") || return
+    fixture_live_binding release 832 13 || return
     : > "$REG/manifest.writes"
 }
 
@@ -1300,6 +1301,7 @@ retry_run() {
     artifact_reseal resume "$artifact" "$job" "$((attempt*10+19))" || return
     export ARTIFACT_ID=$artifact ARTIFACT_DIGEST
     ARTIFACT_DIGEST=$(inventory_fixture_digest "$FIXTURE_API/zip-$artifact") || return
+    fixture_live_binding resume "$job" 19 || return
     cli release-publish arm || return
     local n
     for n in {1..14}; do cli release-publish write "$n" || return; done
@@ -1424,7 +1426,12 @@ history_upload() {
     artifact_reseal "$kind" "$ARTIFACT_ID" "$history_job" "$((try*10+bind))" || return
     ARTIFACT_DIGEST=$(inventory_fixture_digest "$FIXTURE_API/zip-$ARTIFACT_ID") || return
     cli release-artifacts verify "$kind-$GITHUB_RUN_ID-$try" "$ARTIFACT_ID" "$ARTIFACT_DIGEST" || return
-    bash "$CI_SCRIPTS/release-artifacts.sh" bind "$kind" > "$FIXTURE_API/log-$history_job-$((try*10+bind))" || return
+    fixture_live_binding "$kind" "$history_job" "$bind"
+}
+
+fixture_live_binding() {
+    local kind=$1 job=$2 bind=$3 try=$GITHUB_RUN_ATTEMPT
+    bash "$CI_SCRIPTS/release-artifacts.sh" bind "$kind" > "$FIXTURE_API/log-$job-$((try*10+bind))" || return
     # shellcheck disable=SC2016
     artifact_edit "jobs-$GITHUB_RUN_ID-$try" --arg kind "$kind" --argjson n "$((try*10+bind))" '
         (.jobs[]|select(.name=="release")).steps = (

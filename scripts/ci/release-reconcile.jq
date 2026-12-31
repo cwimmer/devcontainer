@@ -104,6 +104,9 @@ def evaluated($checked):
             {$fold,blocked:($fold|not),proof:proof("pre_send";.writer;[$m[0]];(.receipt|ref);$r.reason)}
         else
             {owner:.owner,$started,verified:([$verified,(($r.verified // [])|map(.ordinal)|max // 0)]|max),
+                job_id:.writer.id,artifact:(.archive|ref),
+                outcome:(.receipt|if .==null then null else ref end),
+                steps:($m[0:$started]|map(.number)),
                 readback_end:(if any($r.verified[]?; .ordinal==15) then
                     (.writer|step("Collect outcome")|.completed_at) else null end),
                 uncertain_aliases:(if $started>3 and $started<15 and $started>$verified
@@ -111,21 +114,30 @@ def evaluated($checked):
         end
     end | . + {attempt:$x.attempt};
 def targets: .data.targets | .registry + [.git];
+def unsettled_aliases($claims):
+    [$claims[] as $earlier | $earlier.uncertain_aliases[] as $n |
+        select(all($claims[];
+            .attempt<=$earlier.attempt or .owner!=$earlier.owner or .verified<$n)) | $n] | unique;
+
 def prefix($observed;$archive;$claims):
     ($claims|map(.started)|max) as $started |
     ($claims|map(.verified)|max) as $verified |
     ($archive|targets) as $targets |
     [$targets|to_entries[] | (.key+1) as $n | .value as $target |
         $observed[$target.ref] as $actual |
-        .value + {$n,$actual,
-            valid:(if $n<=$verified then $actual==$target.desired
-                   elif $n<=$started then $actual==$target.desired or $actual==$target.prior
-                   else $actual==$target.prior end)}] as $rows |
-    if any($rows[]; .valid|not) then {conflict:"destination_drift"}
+        (if $n<=$verified then [$target.desired]
+         elif $n<=$started then [$target.prior,$target.desired] | unique
+         else [$target.prior] end) as $permitted |
+        {ref:$target.ref,$n,observed:$actual,$permitted,
+         valid:($permitted|index($actual)!=null),changed:($actual==$target.desired and $target.prior!=$target.desired),
+         desired:$target.desired}] as $rows |
+    if any($rows[]; .valid|not) then
+        {conflict:"destination_drift",targets:[$rows[] |
+            select(.valid|not) | {ref,observed,expected:.permitted[0],permitted}]}
     else {
-        matched: ([$rows[]|select(.n<=$started and .actual==.desired and .prior!=.desired)]|length),
+        matched: ([$rows[]|select(.n<=$started and .changed)]|length),
         git_attempted:($started==15),
-        uncertain_alias: any($claims[].uncertain_aliases[]; . as $n | $rows[$n-1].actual!=$rows[$n-1].desired)
+        uncertain_alias: any(unsettled_aliases($claims)[]; . as $n | $rows[$n-1].observed!=$rows[$n-1].desired)
     } end;
 def original_context($push;$run;$claims):
     [$run[] | . as $x | select(any($claims[];.attempt==$x.attempt and .started==15)) |
@@ -161,6 +173,26 @@ def proposal_chain($run;$proof):
                  end)) |
             .latest=$x.archive
         end) | .valid;
+# Completed Git plus the three live exact graphs is durable. When archives
+# have expired, still reject incomplete or competing mutations in scope.
+def bound_steps($kind;$producer):
+    .writer as $job | .mutations[0].number as $first |
+    ["Admit publication",$producer,"Upload "+$kind,"Bind "+$kind,"armed"] |
+    map(. as $name | $job|step($name)) |
+    all(.[]; passed) and (map(.number)==(map(.number)|unique|sort)) and .[-1].number<$first;
+
+def historical_completion($run;$tag):
+    [$run[] | select(.writer!=null and (.writer|skipped|not)) |
+        . + {started:([.mutations[]|select(skipped|not)]|length)}] as $writers |
+    [$writers[] | select(.started==15 and (.mutations[-1]|passed or .started_at!=null))] as $finals |
+    if ($finals|length)!=1 or any($writers[];
+        (.terminal|not) or (.writer.status!="completed") or (.mutations|terminal_prefix|not) or
+        (.started>0 and ((admitted|not) or
+           (bound_steps("release";"Freeze release")==bound_steps("resume";"Prepare resume")) or
+           .attempt>$finals[0].attempt))) then stop("unexplained_git_completion")
+    else {writes:"complete",publication:"completed",reason:"verified_history",proof:[],
+          covering_release:($tag|{tag,sha})} end;
+
 def resolve($inventory;$selection;$observed;$checked;$original):
     . as $push | executions($selection;.) as $executions |
     [ $executions[] | select(
@@ -174,7 +206,13 @@ def resolve($inventory;$selection;$observed;$checked;$original):
     [$outcomes[]|select(.owner!=null)] as $claims |
     [$outcomes[] | select(.proof!=null) | .proof + {attempt}] as $proof |
     ($inventory.completed[$push.after] // []) as $completed |
-    if any($outcomes[];.conflict!=null) then stop(first($outcomes[].conflict|select(.!=null)))
+    if ($selection.historical // [] | index($push.after))!=null then
+        if ($completed|length)!=1 then stop("unexplained_git_completion")
+        else historical_completion(
+            [$executions[] | select(.attempt!=$push.run.run_attempt or .terminal or $push.after!=$original)];
+            $completed[0])
+        end
+    elif any($outcomes[];.conflict!=null) then stop(first($outcomes[].conflict|select(.!=null)))
     elif (proposal_chain($executions;$proof)|not) then stop("invalid_supersession")
     elif ($completed|length)>1 or (($claims|map(.owner)|unique)|length)>1 then stop("competing_proposals")
     elif ($completed|length)==1 then
@@ -183,23 +221,23 @@ def resolve($inventory;$selection;$observed;$checked;$original):
         if $tag.before!=$push.before or $tag.run!=($push.run|{id:(.id|tostring),number:(.run_number|tostring)}) or
             $archive==null or ($archive.data.targets.git.desired!=$tag.oid) or
             $archive.data.identity.digests!=$tag.digests or all($claims[];.started!=15) or
-            any($claims[]; .uncertain_aliases!=[]) then
+            (unsettled_aliases($claims)!=[]) then
             stop("unexplained_git_completion")
         else
             {writes:"complete",publication:"completed",reason:"verified",$proof,
                 claim_context:claim_context($executions;$claims),
-                owner:($archive|ref),git_attempted:true,covering_release:($tag|{tag,sha})} +
+                owner:($archive|ref),git_attempted:true,covering_release:($tag|{tag,sha}),$claims} +
             (original_context($tag;$executions;$claims) |
                 if .==null then {} else {original_context:.} end)
         end
     elif ($claims|length)>0 then
         ([$selection.bundles[]|select((ref)==$claims[0].owner)]|first // null) as $archive |
         prefix($observed;$archive;$claims) as $progress |
-        if $progress.conflict!=null then stop($progress.conflict)
+        if $progress.conflict!=null then stop($progress.conflict) + {targets:$progress.targets,$claims}
         elif $progress.uncertain_alias then
-            unresolved("uncertain";"unsettled_alias") + {owner:$claims[0].owner}
+            unresolved("uncertain";"unsettled_alias") + {owner:$claims[0].owner,$claims}
         else unresolved((if $progress.matched>0 then "partial" else "uncertain" end);"possible_write") +
-            {owner:$claims[0].owner,git_attempted:$progress.git_attempted,
+            {owner:$claims[0].owner,git_attempted:$progress.git_attempted,$claims,
              claim_context:claim_context($executions;$claims)}
         end
     else
@@ -209,24 +247,28 @@ def resolve($inventory;$selection;$observed;$checked;$original):
             reason:($last.proof.reason // "preflight"),$proof}
     end;
 
-def refmap($rows): [$rows[] | {key:.ref,value:.desired}] | from_entries;
 def crosscheck($i;$s;$e;$observed):
     . as $facts |
-    [ $e.pushes[].after as $sha | $facts[$sha] |
-        select(.writes=="complete") | .owner as $owner |
-        $s.bundles[] | select((ref)==$owner) ] as $complete |
+    ([$i.completed[][]] | sort_by(.tag|ltrimstr("v")|split(".")|map([length,.]))) as $complete |
+    ($e.discovery_start // $e.activation.before) as $start |
+    (if $start==$e.activation.before then 0
+     else ($complete|map(.sha)|index($start)) |
+         if .==null then error("unverified discovery boundary") else .+1 end end) as $boundary |
     [ $facts|to_entries[].value | select(.writes|IN("partial","uncertain")) |
         .owner as $owner | $s.bundles[]|select((ref)==$owner) ] as $pending |
     [$s.bundles[] | select(.data.baseline.prior_release==null)] as $activation |
-    ($pending[0].data.migration // $complete[0].data.migration // $activation[0].data.migration // []) as $migration |
+    ($activation[0].data.migration // []) as $migration |
     ([$migration[] | {key:.ref,value:.digest}] | from_entries) as $initial |
     (reduce $complete[] as $done ({expected:$initial,prior:null,consistent:true,
             snapshots:{initial:{prior:null,expected:$initial}}};
         . as $history |
-        .consistent = (.consistent and $done.data.baseline.prior_release==.prior and
-            all($done|targets[]; . as $target | $history.expected[$target.ref]==$target.prior)) |
-        .expected += (refmap($done.data.targets.registry) + refmap([$done.data.targets.git])) |
-        .prior={tag:$done.data.version,oid:$done.data.tag.oid,sha:$done.data.event.after} |
+        (first($s.bundles[] | select((ref)==$facts[$done.sha].owner)) // null) as $archive |
+        .consistent = (.consistent and (if $archive==null then true else
+            $archive.data.baseline.prior_release==.prior and
+            all($archive|targets[]; . as $target | $history.expected[$target.ref]==$target.prior)
+            end)) |
+        .expected += $i.completed_targets[$done.tag] |
+        .prior=($done|{tag,oid,sha}) |
         .snapshots[.prior.oid]={prior,expected}
     )) as $history |
     # Check frozen zero-write proposals at their own baseline. A later
@@ -246,9 +288,9 @@ def crosscheck($i;$s;$e;$observed):
     if any($facts[];.writes=="unknown") then .
     elif ($pending|length)>1 then
         map_values(if .writes|IN("partial","uncertain") then stop("competing_proposals") else . end)
-    elif any($i.completed[][].sha; $facts[.].writes!="complete") then
+    elif any($complete[$boundary:][].sha; $facts[.].writes!="complete") then
         .[$e.event.after]=stop("unverified_release_history")
-    elif ($complete|length)>0 and ($complete[0].data.event|{before,after})!=$e.activation then
+    elif ($complete|length)>0 and ($complete[0]|{before,after:.sha})!=$e.activation then
         .[$e.event.after]=stop("missing_activation_completion")
     elif $history.consistent==false then
         .[$e.event.after]=stop("contradictory_completed_history")
@@ -257,7 +299,8 @@ def crosscheck($i;$s;$e;$observed):
     elif $drift!=[] then
         (first($zero[] | select(any(targets[]; .ref as $ref | $drift|index($ref)!=null)) |
             .data.event.after) // $e.event.after) as $sha |
-        .[$sha]=stop("unexplained_destination_drift")
+        .[$sha]=stop("unexplained_destination_drift") + {
+            targets:[$drift[] as $ref | {$ref,expected:$expected[$ref],observed:$observed[$ref]}]}
     elif ($pending|length)==1 and any($pending[0]|targets[];
         . as $target | $expected[$target.ref]!=$target.prior) then
         .[$pending[0].data.event.after]=stop("frozen_baseline_drift")
@@ -271,5 +314,6 @@ if $e.head!=$i.git.head or ($i.git.tags|direct)!=($e.tags|direct) then
     error("Git inventory disagrees with collected evidence")
 else
     [$e.pushes[] | {key:.after,value:resolve($i;$s;$observed;$c;$e.event.after)}] |
-    from_entries | crosscheck($i;$s;$e;$observed)
+    from_entries | crosscheck($i;$s;$e;$observed) |
+    reduce $e.pushes[] as $push (.; .[$push.after].run_id=($push.run.id|tostring))
 end

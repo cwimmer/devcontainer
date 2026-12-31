@@ -163,6 +163,16 @@ check_receipt() {
     jq -c --argjson rejected "$rejected" '{key:(.id|tostring),value:{$rejected}}' "$receipt"
 }
 
+block_fact() {
+    local reason=$1 target=${2:-null} file="$destination/facts.json"
+    if [[ ! -s $file ]]; then printf '{}\n' > "$file"; fi
+    jq --arg sha "$context" --arg run "$context_run" --arg reason "$reason" --argjson target "$target" '
+        .[$sha] = {writes:"unknown",publication:"blocked",$reason,proof:[],run_id:$run} +
+            (if $target==null then {} else {$target} end)
+    ' "$file" > "$scratch/blocked-facts" || return
+    mv -T -- "$scratch/blocked-facts" "$file"
+}
+
 reconcile() {
     local archive row blocking
     rm -f -- "$destination"/{facts,owner}.json
@@ -173,21 +183,31 @@ reconcile() {
         context_run=$(jq -r '.data.run_id' <<< "$archive")
         printf '%s\n' "$archive" > "$scratch/entry"
         case $(jq -r '.name|split("-")[0]' <<< "$archive") in
-            release) verify_bundle "$scratch/entry" >> "$scratch/checks" || fail invalid_frozen_proposal ;;
+            release) verify_bundle "$scratch/entry" >> "$scratch/checks" || {
+                block_fact invalid_frozen_proposal
+                fail invalid_frozen_proposal
+            } ;;
             resume)
                 jq -cS '.data.admission' "$scratch/entry" > "$scratch/admission"
                 jq -cn --arg id "$(jq -er '.id|tostring' <<< "$archive")" \
                     --arg admission_sha256 "$(hash_file "$scratch/admission")" \
                     '{key:$id,value:{$admission_sha256}}' >> "$scratch/checks" ;;
-            outcome) check_receipt "$scratch/entry" >> "$scratch/checks" || fail invalid_outcome_evidence ;;
+            outcome) check_receipt "$scratch/entry" >> "$scratch/checks" || {
+                block_fact invalid_outcome_evidence
+                fail invalid_outcome_evidence
+            } ;;
         esac
     done < "$scratch/entries"
     jq -cs from_entries "$scratch/checks" > "$scratch/checked"
-    check_candidate_destinations
+    context=${GITHUB_SHA:-unknown} context_run=${GITHUB_RUN_ID:-unknown}
     jq -en --slurpfile evidence "$destination/evidence.json" --slurpfile inventory "$destination/inventory.json" \
         --slurpfile selection "$destination/selection.json" --slurpfile checked "$scratch/checked" \
-        -f "$scripts/release-reconcile.jq" > "$scratch/facts"
+        -f "$scripts/release-reconcile.jq" > "$scratch/facts" || {
+        block_fact inconsistent_reconciliation_evidence
+        fail inconsistent_reconciliation_evidence
+    }
     mv -T -- "$scratch/facts" "$destination/facts.json"
+    check_candidate_destinations
     row=$(jq -ce --slurpfile e "$destination/evidence.json" '.[$e[0].event.after]' "$destination/facts.json")
     if jq -e '.owner!=null and .reason!="unsettled_alias"' <<< "$row" >/dev/null; then
         jq -ce --argjson fact "$row" '.bundles[] | select({id,digest}==$fact.owner)' \
@@ -205,7 +225,7 @@ reconcile() {
 }
 
 check_candidate_destinations() {
-    local ref hash scanned
+    local ref hash scanned reason target
     jq -r '[.bundles[].data.targets.registry[].ref]|unique[]' \
         "$destination/selection.json" > "$scratch/candidate-refs"
     while IFS= read -r ref; do
@@ -213,8 +233,20 @@ check_candidate_destinations() {
         # also establish absence, even when neither transport listed them.
         scanned=$(jq -r --arg ref "$ref" \
             'first(.registry[]|select(.ref==$ref)|.digest) // "null"' "$destination/inventory.json")
-        hash=$(registry_digest "$ref") || fail "cannot directly read candidate $ref"
-        [[ $hash == "$scanned" ]] || fail "registry discovery drift for $ref"
+        reason=registry_discovery_drift
+        hash=$(registry_digest "$ref") || { hash=null; reason=candidate_read_failed; }
+        if [[ $reason == candidate_read_failed || $hash != "$scanned" ]]; then
+            read -r context context_run < <(jq -r --arg ref "$ref" '
+                first(.bundles[] | select(any(.data.targets.registry[]; .ref==$ref))) |
+                .data | [.event.after,(.run_id|tostring)] | @tsv
+            ' "$destination/selection.json")
+            target=$(jq -cn --arg ref "$ref" --arg expected "$scanned" --arg observed "$hash" \
+                --arg reason "$reason" 'def digest: if .=="null" then null else . end;
+                {$ref,expected:($expected|digest),observed:($observed|digest),
+                observation:(if $reason=="candidate_read_failed" then "unreadable" else "direct" end)}')
+            block_fact "$reason" "$target"
+            fail "$reason for $ref"
+        fi
     done < "$scratch/candidate-refs"
 }
 
@@ -231,6 +263,41 @@ execution_context() {
         .event==$event
     ' "$destination/evidence.json" >/dev/null || fail stale_original_event
     [[ $(git rev-parse --verify HEAD) == "$context" ]] || fail incorrect_checkout
+}
+
+graph_failure() {
+    local edition ref manifest
+    local -a affected=()
+    while IFS=$'\t' read -r edition ref; do
+        [[ ${ref%:*} == "${active_repository:-}" ]] || continue
+        if [[ $ref == "$active_ref" ]] ||
+            jq -e --arg ref "$active_ref" --arg edition "$edition" '
+                any(.data.targets.registry[]; .ref==$ref and .edition==$edition)
+            ' "$bundle" >/dev/null; then
+            affected+=("$ref")
+        elif [[ -n ${failed_digest:-} ]]; then
+            if jq -e --arg edition "$edition" --arg digest "$failed_digest" '
+                any(.data.records[][] | select(.image==$edition) |
+                   (.manifest,.config,.layers[],.attestations[]); .digest==$digest)
+            ' "$bundle" >/dev/null; then
+                affected+=("$ref")
+                continue
+            fi
+            while IFS= read -r manifest; do
+                if [[ $manifest == "$failed_digest" ]] ||
+                    jq -e --arg digest "$failed_digest" 'any((.config, .layers[]); .digest==$digest)' \
+                        "$scratch/ledger/$active_repository/blobs/sha256/${manifest#*:}" >/dev/null 2>&1; then
+                    affected+=("$ref")
+                    break
+                fi
+            done < <(jq -r '.manifests[].digest' "$scratch/$edition")
+        fi
+    done < <(jq -r '.data.targets.registry[]|[.edition,.ref]|@tsv' "$bundle")
+    printf '%s\n' "${affected[@]}" | jq -n --arg ref "${active_ref:-}" --arg digest "${failed_digest:-}" '
+        {phase:"release_verification",$ref,$digest,affected:[inputs | select(length>0)]}
+    ' --raw-input > "$scratch/descriptor-failure" &&
+        mv -T -- "$scratch/descriptor-failure" "$destination/descriptor-failure.json" || :
+    fail "live family verification failed for ${active_ref:-unknown}: ${failed_digest:-record or ancestry}"
 }
 
 verify_graphs() {
@@ -254,7 +321,7 @@ verify_graphs() {
     # descriptors even when the walker has already checked a shared blob.
     phase=release_verification active_ref='' downloaded=0 unique=0 reused=0
     set -E
-    trap 'fail "live family verification failed for ${active_ref:-unknown}: ${failed_digest:-record or ancestry}"' ERR
+    trap graph_failure ERR
     verify_family "$scratch" "$scratch/ledger"
     trap - ERR
     set +E
@@ -314,6 +381,7 @@ arm() {
     [[ $admitted == "$(jq -er '.admission_sha256' "$destination/admitted.json")" ]] ||
         fail admission_changed_since_validation
     preflight_receipt invalid_evidence
+    rm -f -- "$destination"/{descriptor-failure,verified-upload}.json
     if [[ $operation == prepare ]]; then kind=release; else kind=resume; fi
     name="$kind-$context_run-$GITHUB_RUN_ATTEMPT"
     id=${ARTIFACT_ID-}
@@ -334,13 +402,15 @@ arm() {
     verify_bundle "$bundle" > /dev/null || fail invalid_frozen_proposal
     jq -e --slurpfile admitted "$destination/admitted.json" '.data.identity_sha256==$admitted[0].identity_sha256' \
         "$bundle" >/dev/null || fail uploaded_identity_mismatch
+    jq '{id,digest,data:(.data|{version,run_id,targets})}' "$bundle" > "$destination/verified-upload.json"
 
-    local fresh="$scratch/recheck"
+    local fresh="$scratch/recheck" start
     mkdir -- "$fresh"
     cp -- "$scratch/upload" "$fresh/arming.json"
     cp -- "$destination/$kind.json" "$fresh/"
     bash "$scripts/release-inventory.sh" scan "$fresh"
-    bash "$scripts/release-evidence.sh" collect "$fresh"
+    start=$(bash "$scripts/release-inventory.sh" boundary "$fresh") || fail invalid_discovery_boundary
+    bash "$scripts/release-evidence.sh" collect "$fresh" "$start"
     jq -e --arg run "$context_run" --arg attempt "$attempt" --arg job "$job" '
         .event.after as $sha | .pushes[] | select(.after==$sha and (.run.id|tostring)==$run) |
         .run.attempts[-1] | select((.run_attempt|tostring)==$attempt) |
@@ -357,12 +427,19 @@ arm() {
         preflight_receipt stale
         fail stale_prearm_evidence_or_inventory
     fi
-    bash "$scripts/release-artifacts.sh" select-arming "$fresh"
-    local projection='{bundles,resumes,outcomes}|map_values(map(del(.archive,.proof)))'
+    if ! bash "$scripts/release-artifacts.sh" select-arming "$fresh"; then
+        if [[ -s $fresh/facts.json ]]; then cp -- "$fresh/facts.json" "$destination/facts.json"; fi
+        fail prearm_binding_verification_failed
+    fi
+    local projection='{bundles,resumes,outcomes,historical:(.historical // [])} |
+        map_values(map(if type=="object" then del(.archive,.proof) else . end))'
     jq -cS "$projection" "$destination/selection.json" > "$scratch/old-artifacts"
     jq -cS "$projection" "$fresh/selection.json" > "$scratch/new-artifacts"
     cmp -s "$scratch/old-artifacts" "$scratch/new-artifacts" || fail stale_prearm_artifacts
-    bash "$scripts/release-publish.sh" reconcile "$fresh"
+    if ! bash "$scripts/release-publish.sh" reconcile "$fresh"; then
+        if [[ -s $fresh/facts.json ]]; then cp -- "$fresh/facts.json" "$destination/facts.json"; fi
+        fail prearm_reconciliation_failed
+    fi
     if ! bash "$scripts/release-evidence.sh" authority "$fresh"; then
         preflight_receipt authority
         fail authority_denied
@@ -437,12 +514,23 @@ record_verified() {
     '
 }
 
+record_observation() {
+    local ordinal=$1 observed=$2 peeled=${3:-}
+    record_progress --arg ordinal "$ordinal" --arg observed "$observed" --arg peeled "$peeled" '
+        .observations[$ordinal] = {$observed,peeled:(if $peeled=="" then null else $peeled end)}
+    '
+}
+
 verify_prefix() {
-    local limit=$1 ref expected actual
-    jq -r --argjson limit "$limit" '.verified[] | select(.ordinal<=$limit) | [.ref,.observed]|@tsv' \
+    local limit=$1 ordinal ref expected actual
+    jq -r --argjson limit "$limit" '.verified[] | select(.ordinal<=$limit) | [.ordinal,.ref,.observed]|@tsv' \
         "$progress" > "$scratch/verified"
-    while IFS=$'\t' read -r ref expected; do
-        actual=$(registry_digest "$ref") || fail "cannot verify $ref"
+    while IFS=$'\t' read -r ordinal ref expected; do
+        actual=$(registry_digest "$ref") || {
+            record_observation "$ordinal" unreadable
+            fail "cannot verify $ref"
+        }
+        record_observation "$ordinal" "$actual"
         [[ $actual == "$expected" ]] || fail "verified destination drift: $ref"
     done < "$scratch/verified"
 }
@@ -476,7 +564,11 @@ EOF
         .request.http_status=$code | .request.transport_exit=$exit_code
     '
     local actual
-    actual=$(registry_digest "$ref") || fail "uncertain registry readback for $ref"
+    actual=$(registry_digest "$ref") || {
+        record_observation "$ordinal" unreadable
+        fail "uncertain registry readback for $ref"
+    }
+    record_observation "$ordinal" "$actual"
     if [[ $actual == "$desired" ]]; then
         record_verified "$ordinal" "$ref" "$actual"
     fi
@@ -509,6 +601,7 @@ write_index() {
     initial=$(jq -r --argjson n "$ordinal" '.initial[$n-1].observed // "null"' "$progress")
     actual=$(registry_digest "$ref") || {
         status=$?
+        record_observation "$ordinal" unreadable
         if [[ $status == 3 ]]; then
             record_progress '.reason="authority"'
         else
@@ -516,6 +609,7 @@ write_index() {
         fi
         fail "cannot read destination $ref"
     }
+    record_observation "$ordinal" "$actual"
     if [[ $actual != "$initial" ]]; then
         record_progress '.reason="stale"'
         fail "destination drift after arming: $ref"
@@ -531,6 +625,19 @@ write_index() {
     fi
 }
 
+read_git_progress() {
+    local ref=$1 direct peeled
+    observed=$(git_state "$ref") || {
+        record_observation 15 unreadable
+        return 1
+    }
+    direct=$(awk -v ref="$ref" '$2==ref {print $1}' <<< "$observed")
+    peeled=$(awk -v ref="$ref^{}" '$2==ref {print $1}' <<< "$observed")
+    [[ -z $direct || $direct =~ ^[a-f0-9]{40}$ ]] || return 1
+    [[ -z $peeled || $peeled =~ ^[a-f0-9]{40}$ ]] || return 1
+    record_observation 15 "${direct:-null}" "$peeled"
+}
+
 finalize_git() {
     local ref oid observed status=0
     load_armed
@@ -539,7 +646,7 @@ finalize_git() {
     verify_graphs
     bash "$scripts/release-evidence.sh" authority "$destination"
     read -r ref oid < <(jq -r '.data.targets.git|[.ref,.desired]|@tsv' "$bundle")
-    observed=$(git_state "$ref") || fail cannot_verify_git_destination
+    read_git_progress "$ref" || fail cannot_verify_git_destination
     [[ -z $observed ]] || fail git_destination_changed_after_arming
     [[ $(git mktag < "$scratch/tag") == "$oid" ]] || fail git_object_verification_failed
     [[ -n ${GH_TOKEN-} ]] || fail git_credential_unavailable
@@ -558,7 +665,7 @@ ASKPASS
         git -c credential.helper= -c http.followRedirects=false push "$remote_git" "$oid:$ref" \
         >/dev/null 2>&1 || status=$?
     record_progress --argjson status "$status" '.request.transport_exit=$status'
-    observed=$(git_state "$ref") || fail uncertain_git_readback
+    read_git_progress "$ref" || fail uncertain_git_readback
     [[ $observed == "$oid"$'\t'"$ref"$'\n'"$context"$'\t'"$ref^{}" ]] || fail git_completion_not_verified
     if ! git cat-file tag "$oid" > "$scratch/readback-tag" || ! cmp -s "$scratch/tag" "$scratch/readback-tag"; then
         fail git_annotation_mismatch
@@ -592,6 +699,7 @@ outcome() {
 report() {
     local file="$destination/armed.json"
     if [[ ! -s $file ]]; then file=$destination/owner.json; fi
+    if [[ ! -s $file ]]; then file=$destination/verified-upload.json; fi
     if [[ -s $file ]]; then
         jq -r '"## Release \(.data.version)\n\nOriginal run: \(.data.run_id)\n\nProposal: \(.id) \(.digest)\n"' \
             "$file"
@@ -599,24 +707,75 @@ report() {
     if [[ -s $destination/decision.json ]]; then
         jq -r '"Decision: \(.action) (\(.reason))\n"' "$destination/decision.json"
     fi
+    if [[ -s $destination/facts.json ]]; then
+        jq -r 'to_entries[] | select(.value.writes=="unknown") |
+            "Blocking push: \(.key); run: \(.value.run_id // "see collected evidence"); \(.value.reason)",
+            ((.value.targets // [.value.target])[] | select(.!=null) |
+                "- `\(.ref)` — expected `\(.expected // "absent")`, observed `\(if .observation=="unreadable"
+                     then "unreadable" else .observed // "absent" end)`")' "$destination/facts.json"
+    fi
+    if [[ -s $destination/descriptor-failure.json ]]; then
+        jq -r '"Phase: \(.phase); graph check failed for `\(.ref)`" +
+            (if .digest=="" then "" else " at `\(.digest)`" end)' "$destination/descriptor-failure.json"
+    fi
+    local descriptor=/dev/null
+    if [[ -s $destination/descriptor-failure.json ]]; then descriptor=$destination/descriptor-failure.json; fi
     if [[ -s $destination/progress.json ]]; then
-        jq -r --slurpfile bundle "$file" '
+        jq -r --slurpfile bundle "$file" --slurpfile descriptor "$descriptor" '
             . as $p |
             "Phase: \(.phase); result: \(.reason)\n",
             ($bundle[0].data.targets | .registry + [.git] | to_entries[] |
                 (.key+1) as $n | .value as $t |
                 (first($p.verified[]|select(.ordinal==$n)) // null) as $v |
-                (if $v!=null then
+                $p.observations[$n|tostring] as $latest |
+                ($latest.observed // $v.observed // $p.initial[$n-1].observed // "null") as $observed |
+                (if (($descriptor[0].affected // [])|index($t.ref))!=null or $observed=="unreadable" or
+                     ($v!=null and $observed!=$t.desired) or
+                     ($v==null and $latest!=null and ($observed!="null" or $t.prior!=null)) or
+                     ($p.request.ordinal==$n and ($p.reason|IN("possible_write","authority")) and $v==null)
+                 then "Uncertain"
+                 elif $v!=null then
                     if $p.initial[$n-1].observed==$t.desired then "Unchanged" else "Verified" end
-                 elif $p.request.ordinal==$n and $p.reason=="possible_write" then "Uncertain"
-                 else "Pending" end) as $state |
-                "- \($state) `\($t.ref)` — expected `\($t.desired)`, observed `\($v.observed // $p.initial[$n-1].observed // "absent")`"),
+                  else "Pending" end) as $state |
+                "- \($state) `\($t.ref)` — expected `\($t.desired)`, observed `\(if $observed=="null" then "absent" else $observed end)`" +
+                (if $n==15 then "; peeled `\($latest.peeled // "unverified")`" else "" end)),
             (if .phase!="git-final" or .reason!="verified" then
                 "\nInspect the remote state and rerun the original release." else empty end)
         ' "$destination/progress.json"
     elif [[ -s $destination/preflight-outcome.json ]]; then
         jq -r '"Preflight: \(.reason)\n\nNo mutation started in this attempt."' "$destination/preflight-outcome.json"
+        if [[ -s $file && -s $destination/inventory.json ]]; then report_inventory "$file" preflight; fi
+        printf '\nResolve the blocking evidence before retrying the original release.\n'
+    elif [[ -s $destination/inventory.json && -s $destination/decision.json ]]; then
+        case $(jq -r .action "$destination/decision.json") in
+            replay|included) report_inventory "$file" complete ;;
+            resume) report_inventory "$file" partial ;;
+        esac
     fi
+}
+
+report_inventory() {
+    local file=$1 state=$2
+    if [[ ! -s $file ]]; then file=/dev/null; fi
+    jq -r --arg state "$state" --slurpfile bundle "$file" --slurpfile decision "$destination/decision.json" \
+        --slurpfile descriptor "$descriptor" '
+        . as $inventory | $decision[0].version as $tag |
+        (first(.completed[][]|select(.tag==$tag)) // null) as $completion |
+        def actual($ref):
+            first(($inventory.registry[], $inventory.git.tags[])|select(.ref==$ref)) // null;
+        (if $bundle!=[] then ($bundle[0].data.targets|.registry+[.git])
+         else ((.completed_targets[$tag] // {}) | to_entries | map({ref:.key,desired:.value})) end) as $targets |
+        (if $bundle==[] and $completion!=null then "## Release \($tag)\n\nOriginal run: \($completion.run.id)\n"
+         else empty end),
+        ($targets[] | . as $target | actual(.ref) as $row | ($row.digest // $row.oid) as $observed |
+            (if (($descriptor[0].affected // [])|index($target.ref))!=null then "Uncertain"
+             elif $observed==$target.desired then "Verified"
+             elif $state=="complete" then "Advanced by later release"
+             elif $observed==$target.prior then "Pending" else "Uncertain" end) as $label |
+            "- \($label) `\(.ref)` — expected `\(.desired)`, observed `\($observed // "absent")`" +
+            (if $row.sha!=null then "; peeled `\($row.sha)`" else "" end)),
+        (if $state=="partial" then "\nRerun the original release using the verified proposal." else empty end)
+    ' "$destination/inventory.json"
 }
 
 [[ -d ${2-} ]] || fail 'expected private publication directory'

@@ -358,9 +358,9 @@ collect() (
     if ! read_tags "$dir/tags-final" || ! cmp -s "$dir/tags" "$dir/tags-final"; then
         refuse 'tag advertisement changed during discovery'
     fi
-    jq -cn --arg head "$head" --slurpfile event "$dir/event" --slurpfile activation "$dir/activation" \
+    jq -cn --arg head "$head" --arg discovery_start "$start" --slurpfile event "$dir/event" --slurpfile activation "$dir/activation" \
         --slurpfile tags "$dir/tags" --slurpfile pushes "$dir/evidence-rows" \
-        '{event:$event[0],activation:$activation[0],$head,tags:$tags[0],$pushes}' > "$dir/evidence.json"
+        '{event:$event[0],activation:$activation[0],$head,$discovery_start,tags:$tags[0],$pushes}' > "$dir/evidence.json"
     mv -T -- "$dir/evidence.json" "$destination/evidence.json"
 )
 

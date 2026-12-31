@@ -12,6 +12,7 @@ readonly positive='^[1-9][0-9]*$'
 readonly job_amd64='trusted (amd64, ubuntu-24.04)' job_arm64='trusted (arm64, ubuntu-24.04-arm)'
 readonly -a curl_read=(-q --fail --silent --proto '=https' --max-time 60)
 context=unknown context_run=unknown
+record_selection_failure=false
 
 # jq variables are intentionally not expanded by Bash.
 # shellcheck disable=SC2016
@@ -98,9 +99,24 @@ start_scratch() {
     [[ -d $destination ]] || refuse 'expected private destination directory'
     destination=$(cd -- "$destination" && pwd -P)
     dir=$(mktemp -d -- "$destination/.artifacts.XXXXXX") || refuse 'cannot create scratch directory'
-    trap 'rm -rf -- "$dir"; if [[ -n ${retained-} ]]; then rm -rf -- "$retained"; fi' EXIT
+    trap 'finish_artifact_read "$?"' EXIT
     jq -en '(9007199254740993|tostring)=="9007199254740993"' >/dev/null ||
         refuse 'jq must preserve decimal API IDs'
+}
+
+finish_artifact_read() {
+    local status=$1 prior=/dev/null
+    if ((status!=0)) && [[ $record_selection_failure == true &&
+        $context =~ ^[0-9a-f]{40}$ && $context_run =~ $positive ]]; then
+        if [[ -s $destination/facts.json ]]; then prior=$destination/facts.json; fi
+        jq -n --slurpfile prior "$prior" --arg sha "$context" --arg run_id "$context_run" '
+            ($prior[0] // {}) | .[$sha]={
+                writes:"unknown",publication:"blocked",reason:"invalid_artifact_evidence",proof:[],$run_id}
+        ' > "$dir/facts" && mv -T -- "$dir/facts" "$destination/facts.json" || :
+    fi
+    rm -rf -- "$dir" || :
+    if [[ -n ${retained-} ]]; then rm -rf -- "$retained" || :; fi
+    exit "$status"
 }
 
 read_live_job() {
@@ -280,16 +296,20 @@ parse_binding() {
     ' "$log" 2>/dev/null
 }
 
-authenticate_binding() {
-    local kind=$1 arch=$2 job=$3 attempt=$4 event=$5 run_number=$6
-    local name step id binding output
+read_binding() {
+    local kind=$1 arch=$2 job=$3 attempt=$4 name step id
     name=$(artifact_name "$kind" "$attempt" "$arch")
     step=$(binding_step "$kind" "$job") || refuse "invalid producer or binding steps for $name"
     id=$(jq -er '.id | tostring' <<< "$job")
     download "$api/actions/jobs/$id/steps/$step/logs" "$dir/binding-log" || refuse "cannot download binding step for $name"
-    binding=$(parse_binding "$dir/binding-log" "$name" "$id" "$attempt" "$step") ||
+    parse_binding "$dir/binding-log" "$name" "$id" "$attempt" "$step" ||
         refuse "invalid or missing binding for $name"
-    output="$verified/$name"
+}
+
+authenticate_binding() {
+    local kind=$1 arch=$2 job=$3 attempt=$4 event=$5 run_number=$6 binding output
+    binding=$(read_binding "$kind" "$arch" "$job" "$attempt") || return
+    output="$verified/$(jq -er .name <<< "$binding")"
     verify_download "$kind" "$arch" "$binding" "$event" "$run_number" "$output"
     mv -T -- "$dir/binding-log" "$output/binding.log"
     printf '%s\n' "$job" > "$output/job.json"
@@ -405,16 +425,44 @@ verify_candidate() {
     authenticate_binding "$kind" "$arch" "$job" "$attempt" "$event" "$run_number"
 }
 
+completed_without_archives() {
+    local push=$1
+    [[ -s $destination/inventory.json ]] || return 1
+    jq -e --arg sha "$context" --arg run "$context_run" --arg original "$original" \
+        --argjson push "$push" --slurpfile artifacts "$dir/artifacts" --slurpfile candidates "$dir/candidates" '
+        .completed[$sha] as $tags |
+        ($tags|length)==1 and $tags[0].before==$push.before and
+        $tags[0].run==($push.run|{id:(.id|tostring),number:(.run_number|tostring)}) and
+        ($sha!=$original or all($push.run.attempts[-1].jobs[];
+            .name!="release" or .status!="in_progress")) and
+        any($candidates[] | select(.kind!="outcome");
+            "\(.kind)-\($run)-\(.attempt)" as $name |
+            [$artifacts[0][]|select(.name==$name)] |
+            length==0 or (length==1 and .[0].expired==true))
+    ' "$destination/inventory.json" >/dev/null
+}
+
 select_artifacts() {
     local mode=$1 verified event run_number push original original_run candidate kind arch
     local arming=null
     rm -f -- "$destination/selection.json" "$destination/records-amd64.json" "$destination/records-arm64.json"
+    read_collected
     if [[ $mode == arming ]]; then
-        local name id digest
+        local name id digest writer binding
         IFS=$'\t' read -r name id digest < <(jq -er '[.name,(.id|tostring),.digest]|@tsv' "$destination/arming.json")
         arming=$(verify_live_upload "$name" "$id" "$digest") || refuse 'invalid current upload during arming'
+        writer=$(jq -ce --argjson upload "$arming" '
+            [.pushes[].run.attempts[] | select(.run_attempt==$upload.attempt) | .jobs[] |
+                select(.id==$upload.job_id and .name=="release" and .status=="in_progress")] |
+            select(length==1) | .[0]
+        ' "$dir/collected") || refuse 'missing current writer for binding'
+        binding=$(read_binding "${name%%-*}" '' "$writer" "$GITHUB_RUN_ATTEMPT") || exit 2
+        jq -en --argjson upload "$arming" --argjson binding "$binding" --argjson writer "$writer" '
+            ($binding|del(.step_number))==$upload and
+            all($writer.steps[] | select(.name=="armed" or (.name|test("^(registry-|git-final$)")));
+                .number>$binding.step_number)
+        ' >/dev/null || refuse 'current upload disagrees with its binding'
     fi
-    read_collected
     read -r original original_run < <(jq -r '
         .event.after as $after | .pushes[] | select(.after==$after) | [$after,(.run.id|tostring)] | @tsv
     ' "$dir/collected")
@@ -422,10 +470,14 @@ select_artifacts() {
     verified=$retained
     cp -- "$dir/collected" "$verified/evidence.json"
     jq -c '.pushes[]' "$dir/collected" > "$dir/pushes"
-    : > "$dir/release"; : > "$dir/resume"; : > "$dir/outcome"; : > "$dir/native"
+    : > "$dir/release"; : > "$dir/resume"; : > "$dir/outcome"; : > "$dir/native"; : > "$dir/historical"
     while IFS= read -r push; do
         use_push "$push"
         writer_candidates "$push" > "$dir/candidates" || refuse 'ambiguous writer binding candidates'
+        if completed_without_archives "$push"; then
+            jq -c .after <<< "$push" >> "$dir/historical"
+            continue
+        fi
         if [[ $mode == all && $context == "$original" ]]; then
             native_candidates "$push" >> "$dir/candidates" || refuse 'no successful aggregate and matching native producers'
         fi
@@ -437,13 +489,15 @@ select_artifacts() {
 
     context=$original context_run=$original_run
     jq -cen --slurpfile releases "$dir/release" --slurpfile resumes "$dir/resume" \
-        --slurpfile outcomes "$dir/outcome" --slurpfile native "$dir/native" "$proposal_defs"'
+        --slurpfile outcomes "$dir/outcome" --slurpfile native "$dir/native" \
+        --slurpfile historical "$dir/historical" "$proposal_defs"'
         def one_owner($linked; $kind):
             [$releases[] | select(owns($linked;$kind))] | length==1;
         select(([$releases[], $resumes[], $outcomes[], $native[]]|map(.id|tostring)|(unique|length)==length) and
             all($resumes[]; one_owner(.;"resume")) and
             all($outcomes[]; .data.proposal==null or one_owner(.;"outcome"))) |
-        {producers:($native | map({key:.data.arch,value:.}) | from_entries),bundles:$releases,$resumes,$outcomes}
+        {producers:($native | map({key:.data.arch,value:.}) | from_entries),bundles:$releases,$resumes,$outcomes} +
+        (if $historical==[] then {} else {$historical} end)
     ' > "$dir/selection.json" 2>/dev/null || refuse 'artifact ID reuse or proposal binding mismatch'
     if [[ $mode == all ]]; then
         for arch in amd64 arm64; do
@@ -520,8 +574,11 @@ case $1 in
     native) stage_native "$3" "$4" ;;
     select)
         [[ $# == 2 || $3 == evidence-only ]] || refuse 'expected evidence-only selection mode'
-         select_artifacts "${3-all}" ;;
-    select-arming) select_artifacts arming ;;
+        record_selection_failure=true
+        select_artifacts "${3-all}" ;;
+    select-arming)
+        record_selection_failure=true
+        select_artifacts arming ;;
     verify) verify_live_upload "$3" "$4" "$5" ;;
     binding) verify_retained_binding "$3" "$4" "$5" ;;
 esac

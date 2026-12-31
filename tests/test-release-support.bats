@@ -39,6 +39,10 @@ setup() {
         esac
         assert_output --partial "$reason"
         assert_output --partial "$A"
+        if [[ $fault == missing_release_binding ]]; then
+            jq -e --arg a "$A" '.[$a] | .writes=="unknown" and .publication=="blocked" and
+                .run_id=="92" and .reason=="invalid_artifact_evidence"' "$D/facts.json"
+        fi
         test ! -s "$REG/manifest.writes"
     done
 }
@@ -1568,6 +1572,155 @@ setup() {
     cli release-publish outcome
     jq -e '.phase=="git-final" and .reason=="verified" and
         .proposal.id==901 and (.verified|length)==15' "$D/outcome.json"
+}
+
+@test "arming requires the successful binding and its exact artifact marker" {
+    artifact_setup
+    scenario activate_major
+    publication_activation
+    local log="$FIXTURE_API/log-832-33"
+    mv "$log" "$log.saved"
+    run cli release-publish arm
+    assert_failure
+    assert_output --partial 'binding'
+    test ! -e "$D/armed.json"
+    run cli release-publish report
+    assert_success
+    assert_line --partial "Pending \`refs/tags/v1.0.0\`"
+    assert_line --partial "Pending \`ghcr.io/cwimmer/devcontainer-opencode1:v1.0.0\`"
+    assert_equal "$(grep -c '^- .*expected' <<< "$output")" 15
+    sed 's/ 901 / 904 /' "$log.saved" > "$log"
+    run cli release-publish arm
+    assert_failure
+    assert_output --partial 'binding'
+    mv "$log.saved" "$log"
+    run cli release-publish arm
+    assert_success
+    test ! -s "$REG/manifest.writes"
+}
+
+@test "ready uses v1.4.2 as its discovery bound without completed release archives" {
+    history_seed_142
+    local bound=$after
+    rm "$FIXTURE_API/list-$activation_after" "$FIXTURE_API/list-$bound" \
+        "$FIXTURE_API/zip-901" "$FIXTURE_API/zip-9110"
+    history_push 92 minor
+    history_start 92 02 first
+    jq -e --arg a "$after" '[.pushes[].after]==[$a]' "$D/evidence.json"
+    jq -e --arg sha "$bound" '.identity.prior_release // .prior_release | .sha==$sha and .tag=="v1.4.2"' \
+        "$D/identity.json"
+    jq -e '.proposed_version=="v1.5.0"' "$D/result.json"
+}
+
+@test "fresh replay uses verified completed history when its release archive expires" {
+    history_seed_142
+    artifact_edit artifacts-91 '(.artifacts[]|select(.id==9110)).expired=true'
+    rm "$FIXTURE_API/zip-9110"
+    history_start 91 02
+    jq -e '.action=="replay" and .version=="v1.4.2"' "$D/decision.json"
+    test ! -e "$D/owner.json"
+    test ! -s "$REG/manifest.writes"
+    # The same direct marker and exact triplet outlive a missing Git response.
+    artifact_edit jobs-91-1 '(.jobs[]|select(.name=="release")) |=
+        (.conclusion="failure" | (.steps[]|select(.name=="git-final")).conclusion="failure")'
+    artifact_edit attempt-91-1 '.conclusion="failure"'
+    run cli release-prepare ready
+    assert_success
+    jq -e '.action=="replay" and .version=="v1.4.2"' "$D/decision.json"
+}
+
+@test "an unpaired older exact widens discovery before it can be bypassed" {
+    history_seed_142
+    cp "$REG/repos/devcontainer/v1.0.0" "$REG/repos/devcontainer/v1.3.9"
+    history_push 92 minor
+    history_begin 92 02 first
+    run cli release-prepare ready
+    assert_failure
+    jq -e --arg activation "$activation_after" '.pushes[0].after==$activation' "$D/evidence.json"
+    test ! -s "$REG/manifest.writes"
+}
+
+@test "a later verified write settles an interrupted alias in completed history" {
+    artifact_setup
+    scenario activate_major
+    publication_activation
+    run publish_until 13 lost
+    assert_failure
+    # The first writer disappeared before it could publish the receipt.
+    artifact_edit "artifacts-$GITHUB_RUN_ID" '.artifacts|=map(select(.id!=902)) | .total_count=(.artifacts|length)'
+    artifact_edit "jobs-$GITHUB_RUN_ID-2" '
+        (.jobs[].steps[]|select(.name|endswith("outcome"))).conclusion="skipped"'
+    fresh_runner
+    retry_run
+    history_time=2026-12-30T16:02 history_end complete_resume
+    fresh_runner
+    cli release-inventory scan
+    cli release-evidence collect
+    cli release-artifacts select evidence-only
+    run cli release-publish reconcile
+    assert_success
+    jq -e --arg sha "$GITHUB_SHA" '.[$sha].writes=="complete"' "$D/facts.json"
+    assert_equal "$(wc -l < "$REG/manifest.writes")" 14
+}
+
+@test "a candidate direct read conflict persists the blocked owner and target" {
+    history_142
+    local ref path
+    ref=$(jq -er '.targets.registry[0].ref' "$D/release.json")
+    history_end cancel
+    fresh_runner
+    cli release-inventory scan
+    cli release-evidence collect
+    cli release-artifacts select evidence-only
+    path=${ref##*/}
+    cp "$REG/repos/${path%:*}/v1.4.2" "$REG/repos/${path/:/\/}"
+    run cli release-publish reconcile
+    assert_failure
+    assert_output --partial "$A"
+    jq -e --arg sha "$A" --arg ref "$ref" '.[$sha] |
+        .writes=="unknown" and .publication=="blocked" and .target.ref==$ref and
+        .target.expected==null and (.target.observed|startswith("sha256:"))' "$D/facts.json"
+    run cli release-publish report
+    assert_output --partial "$ref"
+}
+
+@test "report records final descriptor failure on every affected alias and Git remains pending" {
+    artifact_setup
+    scenario activate_major
+    publication_activation
+    cli release-publish arm
+    local n repo=ghcr.io/cwimmer/devcontainer digest
+    for n in {1..14}; do cli release-publish write "$n"; done
+    digest=$(jq -er '.[]|select(.image=="base")|.layers[0].digest' "$REG/records-amd64.json")
+    MISSING_LIVE="$repo@$digest" run cli release-publish git
+    assert_failure
+    run cli release-publish report
+    assert_success
+    assert_output --partial "$digest"
+    local tag
+    for tag in v1.0.0 v1.0 v1 latest opencode opencode2; do
+        assert_line --partial "Uncertain \`$repo:$tag\`"
+    done
+    assert_line --partial "Pending \`refs/tags/v1.0.0\`"
+    assert_line --partial "Verified \`ghcr.io/cwimmer/devcontainer-opencode1:v1.0.0\`"
+}
+
+@test "report retains the observed digest at a destination that changed after arming" {
+    artifact_setup
+    scenario activate_major
+    publication_activation
+    cli release-publish arm
+    local ref path actual
+    ref=$(jq -er '.targets.registry[0].ref' "$D/release.json")
+    path=${ref##*/}
+    cp "$REG/repos/${path%:*}/latest" "$REG/repos/${path/:/\/}"
+    actual=$(inventory_fixture_digest "$REG/repos/${path/:/\/}")
+    run cli release-publish write 1
+    assert_failure
+    run cli release-publish report
+    assert_success
+    assert_line --regexp "Uncertain .*${ref}.*observed .${actual}."
+    test ! -s "$REG/manifest.writes"
 }
 
 @test "lost acknowledgement at every destination resumes only outstanding writes" {

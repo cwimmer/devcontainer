@@ -298,7 +298,7 @@ git_ancestor() {
 }
 
 scan() {
-    local edition ref repo tag candidate before sha head current
+    local edition ref repo tag candidate before sha head current completion
     capture_git
     for edition in "${editions[@]}"; do
         repo=${primary_repo[$edition]}
@@ -346,15 +346,23 @@ scan() {
     ' > "$tmp/candidates"
     head=$(jq -er .head "$tmp/git")
     : > "$tmp/completed"
+    : > "$tmp/completed-targets"
     while read -r candidate; do
         before=$(jq -er .tag.metadata.before <<< "$candidate")
         sha=$(jq -er .tag.sha <<< "$candidate")
         if git_ancestor "$before" "$sha" && git_ancestor "$sha" "$head"; then
             jq -c .images <<< "$candidate" > "$tmp/family"
             if family_ancestry "$tmp/family"; then
-                jq -c '.tag | {tag,ref,oid,sha,before:.metadata.before,
+                completion=$(jq -c '.tag | {tag,ref,oid,sha,before:.metadata.before,
                     run:{id:.metadata.run_id,number:.metadata.run_number},digests:.metadata.digests}' \
-                    <<< "$candidate" >> "$tmp/completed"
+                    <<< "$candidate")
+                printf '%s\n' "$completion" >> "$tmp/completed"
+                tag=$(jq -er .tag <<< "$completion")
+                release_refs "$tag" | jq -Rcn --argjson completion "$completion" '
+                    {key:$completion.tag,value:(
+                        [inputs | split("\t") | {key:.[1],value:$completion.digests[.[0]]}] +
+                        [{key:$completion.ref,value:$completion.oid}] | from_entries)}
+                ' >> "$tmp/completed-targets"
             fi
         fi
     done < "$tmp/candidates"
@@ -366,15 +374,61 @@ scan() {
         refuse 'Git tags changed during discovery'
     fi
     jq -cn --slurpfile git "$tmp/git" --slurpfile registry "$tmp/registry-rows" \
-        --slurpfile matches "$tmp/completed" --arg exact "$exact" '
+        --slurpfile matches "$tmp/completed" --slurpfile targets "$tmp/completed-targets" --arg exact "$exact" '
         $git[0] as $git |
         [$registry[]|(.ref|split(":")|last)|select(test($exact))] as $versions |
         {$git,$registry,completed:($matches | group_by(.sha) | map({key:.[0].sha,value:.}) | from_entries),
+         completed_targets:($targets|from_entries),
          unpaired:(($versions|unique)-[$matches[].tag]),
          aliases:[$registry[]|.ref as $ref | select($ref | test(":v[0-9]+(\\.[0-9]+)?$|:latest$"))],
          migration:[$registry[]|select(.ref|test(":(latest|opencode|opencode2)$"))]}
     ' > "$tmp/inventory.json"
     mv -T -- "$tmp/inventory.json" "$destination/inventory.json"
+}
+
+discovery_boundary() {
+    local before activation_before activation_after tag sha parent previous start revision cutoff
+    local cutoff_candidate=false
+    before=$(jq -er "$json_defs"'.before | select(sha)' "${GITHUB_EVENT_PATH:?}") ||
+        refuse 'invalid original push before'
+    read -r activation_before activation_after < <(jq -er "$json_defs"'
+        select(.=={before,after} and (.before|sha) and (.after|sha)) | [.before,.after]|@tsv
+    ' <<< "${RELEASE_ACTIVATION-}") || refuse 'invalid activation pair'
+    jq -r '
+        .completed | if all(.[];length==1) then
+            [.[][]] | sort_by(.tag|ltrimstr("v")|split(".")|map([length,.])) |
+            .[] | [.tag,.before,.sha]|@tsv
+        else error("competing completions") end
+    ' "$destination/inventory.json" > "$tmp/completion-chain" || refuse 'invalid completed history'
+    # An independently observed unpaired exact can belong to a push older
+    # than the latest completion. Keep its original Activity and run in scope.
+    jq -r '
+        .unpaired as $unpaired |
+        [.registry[] | select(.present) | (.ref|split(":")|last) as $tag |
+            select($unpaired|index($tag)) | .revision] +
+        [.git.tags[] | .tag as $tag | select($unpaired|index($tag)) | .sha] |
+        unique[]
+    ' "$destination/inventory.json" > "$tmp/unpaired-revisions"
+    cutoff=$before
+    while IFS= read -r revision; do
+        if git_ancestor "$activation_after" "$revision" && git_ancestor "$revision" "$cutoff"; then
+            cutoff=$revision
+            cutoff_candidate=true
+        fi
+    done < "$tmp/unpaired-revisions"
+    previous=$activation_before start=$activation_before
+    while IFS=$'\t' read -r tag parent sha; do
+        if [[ $previous == "$activation_before" ]]; then
+            [[ $tag == v1.0.0 && $parent == "$activation_before" && $sha == "$activation_after" ]] ||
+                refuse 'completed history does not start at activation'
+        fi
+        git_ancestor "$previous" "$parent" || refuse "contradictory completion order at $tag"
+        if git_ancestor "$sha" "$cutoff" && [[ $cutoff_candidate == false || $sha != "$cutoff" ]]; then
+            start=$sha
+        fi
+        previous=$sha
+    done < "$tmp/completion-chain"
+    printf '%s\n' "$start"
 }
 
 verify_prior_series() {
@@ -475,7 +529,7 @@ snapshot() {
 }
 
 [[ ${BASH_SOURCE[0]} == "$0" ]] || return 0
-[[ $# -ge 2 && -d $2 ]] || refuse 'usage: scan D | snapshot D VERSION'
+[[ $# -ge 2 && -d $2 ]] || refuse 'usage: scan D | boundary D | snapshot D VERSION'
 destination=$2
 tmp=$(mktemp -d -- "$destination/.inventory.XXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
@@ -483,8 +537,9 @@ case $1/$# in
     scan/2)
         rm -f -- "$destination/inventory.json"
         scan ;;
+    boundary/2) discovery_boundary ;;
     snapshot/3)
         rm -f -- "$destination/targets.json"
         snapshot "$3" ;;
-    *) refuse 'usage: scan D | snapshot D VERSION' ;;
+    *) refuse 'usage: scan D | boundary D | snapshot D VERSION' ;;
 esac
