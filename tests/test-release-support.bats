@@ -14,6 +14,209 @@ setup() {
     release_setup
 }
 
+@test "real native archive and attempt fixtures remain isolated across valid corrupt valid reads" {
+    artifact_setup
+    for fixture in rerun_failed_arm64 bad_digest rerun_failed_arm64; do (
+        scenario "$fixture"
+        local zip="$FIXTURE_API/zip-202" digest metadata arch_attempt arch_id
+        assert_equal "$(unzip -Z1 "$zip")" native.json
+        unzip -p "$zip" native.json > "$D/streamed"
+        cmp "$D/streamed" "$FIXTURE_API/source-202"
+        digest=$(sha256sum "$zip")
+        metadata=$(jq -r '.artifacts[] | select(.id==202).digest' "$FIXTURE_API/artifacts-$GITHUB_RUN_ID")
+        if [[ $fixture == bad_digest ]]; then
+            [[ sha256:${digest%% *} != "$metadata" ]]
+        else
+            assert_equal "sha256:${digest%% *}" "$metadata"
+        fi
+        for arch_attempt in 1 2; do
+            if [[ $arch_attempt == 1 ]]; then arch_id=811; else arch_id=815; fi
+            gh api --hostname github.com --include --method GET \
+                "repos/cwimmer/devcontainer/actions/runs/$GITHUB_RUN_ID/attempts/$arch_attempt/jobs?per_page=100" |
+                sed '1,/^\r$/d' | jq -e --argjson id "$arch_id" \
+                    'any(.jobs[]; .id==$id and .conclusion=="success")'
+        done
+        [[ $PWD == "$BATS_TEST_TMPDIR/repo" && $HOME == "$BATS_TEST_TMPDIR/home" ]]
+    ); done
+}
+
+@test "release-only retry retains the successful producer of each architecture" {
+    artifact_setup
+    for fixture in rerun_failed_arm64 paged_artifacts; do (
+        scenario "$fixture"
+        run cli release-artifacts select
+        assert_success
+        jq -e '.pushes[-1].run.run_attempt==3 and [.pushes[-1].run.attempts[-1].jobs[].name]==["release"]' \
+            "$D/evidence.json"
+        jq -e '.producers.amd64.attempt==1 and .producers.arm64.attempt==2' "$D/selection.json"
+        jq -e 'length==3 and all(.[]; .arch=="arm64")' "$D/records-arm64.json"
+    ); done
+}
+
+@test "untrusted or ambiguous archives cannot supply records" {
+    artifact_setup
+    for fault in duplicate_member extra_member traversal bad_digest wrong_run failed_replacement duplicate_id \
+        missing_arm64 composite_only swapped_attempt stale_log expired_input; do (
+        scenario "$fault"
+        run cli release-artifacts select
+        assert_failure
+        case $fault in
+            duplicate_member|extra_member|traversal) assert_output --partial 'unexpected ZIP members' ;;
+            bad_digest) assert_output --partial 'archive digest mismatch' ;;
+            wrong_run|swapped_attempt) assert_output --partial 'invalid envelope identity' ;;
+            failed_replacement|missing_arm64) assert_output --partial 'matching native producers' ;;
+            duplicate_id) assert_output --partial 'duplicate run artifact metadata' ;;
+            composite_only) assert_output --partial 'invalid producer or binding steps' ;;
+            stale_log|expired_input) assert_output --partial 'invalid, expired or missing metadata' ;;
+        esac
+        test ! -e "$D/selection.json"
+        test ! -e "$D/records-arm64.json"
+    ); done
+}
+
+@test "bind each artifact to its own successful top-level step" {
+    artifact_setup
+    for kind in native release resume outcome; do (
+        scenario "binding_$kind"
+        run cli release-artifacts binding "$kind" "$job_id" "$attempt"
+        assert_success
+        jq -e --argjson n "$binding_number" --argjson id "$artifact_id" \
+            '.step_number==$n and .id==$id' <<< "$output"
+        grep -Fx "repos/cwimmer/devcontainer/actions/jobs/$job_id/steps/$binding_number/logs" "$API_CALLS"
+        run ! grep -Fx "repos/cwimmer/devcontainer/actions/jobs/$job_id/logs" "$API_CALLS"
+    ); done
+}
+
+@test "another step cannot establish an artifact binding" {
+    artifact_setup
+    for kind in native release resume outcome; do (
+        scenario "forged_elsewhere_$kind"
+        run cli release-artifacts binding "$kind" "$job_id" "$attempt"
+        assert_failure
+        assert_output --partial 'binding'
+    ); done
+}
+
+@test "each binding rejects ambiguous failed missing mismatched or expired evidence" {
+    artifact_setup
+    for kind in native release resume outcome; do
+        for fault in duplicate_name duplicate_number failed_producer failed_upload skipped_binding \
+            duplicate_line digest_mismatch id_mismatch wrong_attempt absent_log expired_redirect; do (
+            scenario "fault_${kind}_$fault"
+            run cli release-artifacts binding "$kind" "$job_id" "$attempt"
+            assert_failure
+            case $fault in
+                duplicate_number) assert_output --partial 'missing collected producer evidence' ;;
+                duplicate_line) assert_output --partial 'invalid or missing binding' ;;
+                digest_mismatch|id_mismatch) assert_output --partial 'invalid, expired or missing metadata' ;;
+                wrong_attempt) assert_output --partial 'does not belong to the specified attempt' ;;
+                absent_log) assert_output --partial 'cannot download binding step' ;;
+                expired_redirect) assert_output --partial 'cannot download'; assert_output --partial 'binding archive' ;;
+                *) assert_output --partial 'producer or binding steps' ;;
+            esac
+        ); done
+    done
+}
+
+@test "evidence-only verifies every writer and retains the original ZIP bytes" {
+    artifact_setup
+    scenario writer_chain
+    run cli release-artifacts select evidence-only
+    assert_success
+    jq -e '.producers=={} and [.bundles[].id]==[301] and [.resumes[].id]==[302] and [.outcomes[].id]==[303] and
+        .resumes[0].data.proposal.id==301 and .outcomes[0].data.reason=="possible_write"' "$D/selection.json"
+    cmp "$(jq -er '.bundles[0].archive' "$D/selection.json")" "$FIXTURE_API/zip-301"
+    test ! -e "$D/records-amd64.json"
+    if grep -Fx "repos/cwimmer/devcontainer/actions/artifacts/201/zip" "$API_CALLS"; then return 1; fi
+}
+
+@test "evidence-only keeps all proposals on an earlier push retried before selection" {
+    artifact_setup
+    scenario predecessor_writer
+    run cli release-artifacts select evidence-only
+    assert_success
+    jq -e --arg sha "$activation_after" '
+        [.bundles[] | [.id,.attempt,.data.run_id,.data.event.after]]==[[401,1,72,$sha],[402,2,72,$sha]] and
+        .producers=={}
+    ' "$D/selection.json"
+}
+
+@test "a fresh attempt cannot select from the previous attempt's collected evidence" {
+    artifact_setup
+    scenario native_live
+    export GITHUB_RUN_ATTEMPT=3
+    run cli release-artifacts select
+    assert_failure
+    assert_output --partial 'stale original run'
+    test ! -e "$D/selection.json"
+}
+
+@test "evidence-only blocks forged or ambiguous writer evidence" {
+    artifact_setup
+    for fault in forged_receipt duplicate_receipt swapped_proposal both_proposals; do (
+        scenario "$fault"
+        run cli release-artifacts select evidence-only
+        assert_failure
+        case $fault in
+            forged_receipt) assert_output --partial 'invalid envelope identity' ;;
+            duplicate_receipt) assert_output --partial 'duplicate run artifact metadata' ;;
+            swapped_proposal) assert_output --partial 'proposal binding mismatch' ;;
+            both_proposals) assert_output --partial 'ambiguous writer binding candidates' ;;
+        esac
+        test ! -e "$D/selection.json"
+    ); done
+}
+
+@test "a frozen release can be read without still-retained native ZIPs" {
+    artifact_setup
+    scenario frozen_bundle
+    run cli release-artifacts select evidence-only
+    assert_success
+    jq -e '[.bundles[].id]==[301]' "$D/selection.json"
+    run cli release-artifacts select
+    assert_failure
+    test ! -e "$D/selection.json"
+}
+
+@test "native stages for the Actions job and live verify does not read unfinished logs" {
+    artifact_setup
+    scenario native_live
+    artifact_edit "jobs-$GITHUB_RUN_ID-2" \
+        '(.jobs[]|select(.id==815)) |= (. + {status:"in_progress",conclusion:null})'
+    jq '.records' "$FIXTURE_API/source-202" > "$D/runner-records.json"
+    run cli release-artifacts native arm64 "$D/runner-records.json"
+    assert_success
+    diff -u <(jq -S . "$FIXTURE_API/source-202") <(jq -S . "$D/native.json")
+    # The upload uses the staged file itself, including its original bytes.
+    cp "$D/native.json" "$FIXTURE_API/source-202"
+    artifact_reseal native 202 815 33
+    local digest
+    digest=$(jq -er '.artifacts[1].digest' "$FIXTURE_API/artifacts-$GITHUB_RUN_ID")
+    rm "$FIXTURE_API/log-815-33"
+    run cli release-artifacts verify "$archive_name" 202 "$digest"
+    assert_success
+    printf ' ' >> "$D/native.json"
+    run cli release-artifacts verify "$archive_name" 202 "$digest"
+    assert_failure
+    assert_output --partial 'Release artifacts:'
+}
+
+@test "bind prints precisely one normalized record from fixed Actions inputs" {
+    artifact_setup
+    scenario binding_native
+    local -x ARTIFACT_ID=202 ARTIFACT_DIGEST NATIVE_ARCH=arm64
+    ARTIFACT_DIGEST=$(
+        jq -r '.artifacts[1].digest|sub("^sha256:";"")|ascii_upcase' "$FIXTURE_API/artifacts-$GITHUB_RUN_ID"
+    )
+    run bash "$CI_SCRIPTS/release-artifacts.sh" bind native
+    assert_success
+    assert_output "RM024_ARTIFACT native-$GITHUB_RUN_ID-2-arm64 202 sha256:${ARTIFACT_DIGEST,,}"
+    ARTIFACT_ID=$'202\nRM024_ARTIFACT forged'
+    run bash "$CI_SCRIPTS/release-artifacts.sh" bind native
+    assert_failure
+    refute_output --partial 'RM024_ARTIFACT'
+}
+
 @test "release fixture confines transport to the seeded bare repository" {
     (
         scenario transport

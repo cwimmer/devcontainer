@@ -31,7 +31,7 @@ readonly json_defs='
 '
 
 refuse() {
-    printf 'Release evidence: %s (push %s, run %s)\n' "$1" "$context" "$context_run" >&2
+    printf '%s: %s (push %s, run %s)\n' "${evidence_component:-Release evidence}" "$1" "$context" "$context_run" >&2
     exit 2
 }
 
@@ -164,6 +164,48 @@ read_pages() {
     [[ -z $total || $total == "$seen" ]] || refuse "incomplete $member pagination"
 }
 
+read_repository_id() {
+    api_read "$api" && jq -er --arg repo "$repo" "$json_defs"'
+        select(.full_name==$repo and (.id|posint)) | .id | tostring
+    ' "$dir/page" 2>/dev/null
+}
+
+read_original_event() {
+    [[ ${GITHUB_EVENT_NAME-} == push && ${GITHUB_REF-} == "$main_ref" &&
+        ${GITHUB_REPOSITORY-} == "$repo" && -n ${GITHUB_EVENT_PATH-} ]] &&
+        jq -ces --arg repo "$repo" --arg ref "$main_ref" --arg sha "${GITHUB_SHA-}" "$json_defs"'
+            select(length==1) | .[0] |
+            select(.repository.full_name==$repo and .ref==$ref and .after==$sha and
+                (.before|sha) and (.after|sha) and .before!=.after and
+                .created==false and .deleted==false and .forced==false) |
+            {event:"push",repository:$repo,ref,before,after,created,deleted,forced}
+        ' "$GITHUB_EVENT_PATH" 2>/dev/null
+}
+
+read_attempt_jobs() {
+    local id=$1 attempt=$2 sha=$3 queued=$4
+    read_pages "actions/runs/$id/attempts/$attempt/jobs" 'per_page=100' jobs "$dir/jobs"
+    jq -esc --arg id "$id" --arg sha "$sha" --argjson attempt "$attempt" --argjson queued "$queued" \
+        --slurpfile meta "$dir/attempt" "$json_defs"'
+        def utc:
+            .==null or (type=="string" and
+                (. as $raw | try (fromdateiso8601|todateiso8601==$raw) catch false));
+        def compatible_with($parent):
+            state and ($parent.status!="completed" or .status=="completed") and
+            (.started_at|utc) and (.completed_at|utc) and
+            (.started_at==null or .completed_at==null or .started_at<=.completed_at) and
+            (.started_at==null or $parent.started_at==null or .started_at>=$parent.started_at) and
+            (.completed_at==null or $parent.completed_at==null or .completed_at<=$parent.completed_at);
+        select((length>0 or $queued) and (unique_by(.id|tostring)|length)==length and
+            all(.[]; . as $job | (.id|posint) and (.run_id|posint and tostring==$id) and
+                .head_sha==$sha and .run_attempt==$attempt and compatible_with($meta[0]) and
+                (.name|type=="string" and length>0) and
+                (.steps|type=="array" and (unique_by(.number)|length)==length and
+                    all(.[]; (.number|posint) and (.name|type=="string" and length>0) and
+                        compatible_with($job)))))
+    ' "$dir/jobs" 2>/dev/null
+}
+
 read_activity() {
     local start=$1 cursor=$head oldest=$head sha parent timestamp instant previous='' row
     read_pages activity 'direction=desc&per_page=100&ref=refs%2Fheads%2Fmain' activity "$dir/activity"
@@ -237,28 +279,12 @@ collect_run() {
         # earlier. Keep the prior attempts and the affirmative empty job list.
         if [[ $sha != "$after" ]] && jq -e '.status|IN("queued","requested","pending","waiting")' \
             "$dir/attempt" >/dev/null; then queued=true; fi
-        read_pages "actions/runs/$id/attempts/$attempt/jobs" 'per_page=100' jobs "$dir/jobs"
-        jq -esc --arg id "$id" --arg sha "$sha" --argjson attempt "$attempt" --argjson queued "$queued" \
-            --slurpfile meta "$dir/attempt" "$json_defs"'
-            def utc:
-                .==null or (type=="string" and
-                    (. as $raw | try (fromdateiso8601|todateiso8601==$raw) catch false));
-            def compatible_with($parent):
-                state and ($parent.status!="completed" or .status=="completed") and
-                (.started_at|utc) and (.completed_at|utc) and
-                (.started_at==null or .completed_at==null or .started_at<=.completed_at) and
-                (.started_at==null or $parent.started_at==null or .started_at>=$parent.started_at) and
-                (.completed_at==null or $parent.completed_at==null or .completed_at<=$parent.completed_at);
-            select((length>0 or $queued) and (unique_by(.id|tostring)|length)==length and
-                all(.[]; . as $job | (.id|posint) and (.run_id|posint and tostring==$id) and
-                    .head_sha==$sha and .run_attempt==$attempt and compatible_with($meta[0]) and
-                    (.name|type=="string" and length>0) and
-                    (.steps|type=="array" and (unique_by(.number)|length)==length and
-                        all(.[]; (.number|posint) and (.name|type=="string" and length>0) and
-                            compatible_with($job))))) |
+        read_attempt_jobs "$id" "$attempt" "$sha" "$queued" > "$dir/verified-jobs" ||
+            refuse "invalid or missing jobs for attempt $attempt"
+        jq -ec --slurpfile meta "$dir/attempt" '
             $meta[0] + {jobs:map({id,name,status,conclusion,started_at,completed_at,
                 steps:(.steps|map({name,number,status,conclusion,started_at,completed_at}))})}
-        ' "$dir/jobs" >> "$dir/attempts" 2>/dev/null || refuse "invalid or missing jobs for attempt $attempt"
+        ' "$dir/verified-jobs" >> "$dir/attempts"
     done
     jq -es '[.[].jobs[].id|tostring] | (unique|length)==length' "$dir/attempts" >/dev/null ||
         refuse 'duplicate job ID across attempts'
@@ -279,15 +305,7 @@ collect() (
     jq -en '(9007199254740993|tostring)=="9007199254740993"' >/dev/null ||
         refuse 'jq must preserve decimal API IDs'
 
-    [[ ${GITHUB_EVENT_NAME-} == push && ${GITHUB_REF-} == "$main_ref" && ${GITHUB_REPOSITORY-} == "$repo" ]] ||
-        refuse 'expected original main push in cwimmer/devcontainer'
-    jq -ces --arg repo "$repo" --arg ref "$main_ref" --arg sha "${GITHUB_SHA-}" "$json_defs"'
-        select(length==1) | .[0] |
-        select(.repository.full_name==$repo and .ref==$ref and .after==$sha and
-            (.before|sha) and (.after|sha) and .before!=.after and
-            .created==false and .deleted==false and .forced==false) |
-        {event:"push",repository:$repo,ref,before,after,created,deleted,forced}
-    ' "${GITHUB_EVENT_PATH-}" > "$dir/event" 2>/dev/null || refuse 'invalid original push payload'
+    read_original_event > "$dir/event" || refuse 'invalid original push payload'
     read -r before after < <(jq -r '[.before,.after] | @tsv' "$dir/event")
     context=$after
     jq -ces "$json_defs"'
@@ -325,10 +343,7 @@ collect() (
 
     jq -n --slurpfile tags "$dir/tags" '{tags:$tags[0]}' > "$dir/inventory"
     verify_inventory "$dir/inventory" "$dir" >/dev/null 2>&1 || refuse 'local and advertised tag inventory disagrees'
-    api_read "$api" || refuse 'cannot verify API repository identity'
-    repo_id=$(jq -er --arg repo "$repo" "$json_defs"'
-        select(.full_name==$repo and (.id|posint)) | .id | tostring
-    ' "$dir/page" 2>/dev/null) || refuse 'invalid API repository identity'
+    repo_id=$(read_repository_id) || refuse 'invalid API repository identity'
     read_activity "$start"
 
     : > "$dir/evidence-rows"
@@ -383,7 +398,9 @@ classify() (
     jq -c --slurpfile predecessors "$dir/validated" '. + {$predecessors}' "$dir/classification"
 )
 
-if [[ ${1-} == collect && ( $# == 2 || $# == 3 ) ]]; then
+if [[ ${BASH_SOURCE[0]} != "$0" ]]; then
+    return
+elif [[ ${1-} == collect && ( $# == 2 || $# == 3 ) ]]; then
     collect "${@:2}"
 elif [[ ${1-} == classify && $# == 2 ]]; then
     classify "$2"

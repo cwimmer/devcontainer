@@ -83,12 +83,16 @@ scenario() {
     unset LOOKUP_STDOUT LOOKUP_STATUS LOOKUP_REPLY HEAD_SHA PARENT V1 V2 layout OUT
     unset RELEASE_ACTIVATION START_SHA GITHUB_RUN_ID GITHUB_RUN_NUMBER GITHUB_RUN_ATTEMPT
     unset A B PRIOR_SHA
+    if [[ -n ${ZIP_HELPER-} && ! -x $ZIP_HELPER ]]; then
+        runner_server_go "$REAL_GO" build -o "$ZIP_HELPER" "$REPO_ROOT/tests/test_helper/release-zip.go" || return
+    fi
     new_history
     export CI_SCRIPTS="$PWD/scripts/ci" D="$BATS_TEST_TMPDIR/evidence"
     export REMOTE="$BATS_TEST_TMPDIR/remote.git" FIXTURE_API="$BATS_TEST_TMPDIR/api"
     export GH_CONFIG_DIR="$HOME/gh" XDG_CONFIG_HOME="$HOME/.config"
     export GH_TOKEN=fixture-token GIT_TRANSPORT_LOG="$BATS_TEST_TMPDIR/git-transports"
     export CLI_LOG="$BATS_TEST_TMPDIR/cli" GH_LOG="$BATS_TEST_TMPDIR/gh"
+    export API_CALLS="$GH_LOG"
 
     mkdir -p "$D" "$FIXTURE_API" "$HOME/bin" || return
     cp "$REPO_ROOT"/scripts/ci/*.jq "$CI_SCRIPTS/" || return
@@ -123,6 +127,7 @@ scenario() {
     else push_batch patch minor || return; fi
     export GITHUB_EVENT_PATH="$BATS_TEST_TMPDIR/event" GITHUB_SHA="$after"
     export GITHUB_EVENT_NAME=push GITHUB_REF=refs/heads/main GITHUB_REPOSITORY=cwimmer/devcontainer
+    export GITHUB_WORKFLOW_REF=cwimmer/devcontainer/.github/workflows/image-build.yaml@refs/heads/main
     export GITHUB_RUN_ID=9007199254740993 GITHUB_RUN_NUMBER=8 GITHUB_RUN_ATTEMPT=2
     local approved_before=$activation_before approved_after=$activation_after
     if [[ -n ${PRIOR_SHA-} ]]; then approved_before=$boundary approved_after=$PRIOR_SHA; fi
@@ -173,9 +178,17 @@ scenario() {
     registry_fixture || return
     export PATH="$HOME/bin:$PATH"
     for tool in curl wget ssh; do
+        if [[ $tool == curl && -n ${ZIP_HELPER-} ]]; then
+            ln -s "$HOME/bin/gh" "$HOME/bin/curl" || return
+            continue
+        fi
         ln -s "$REPO_ROOT/tests/test_helper/deny-external.sh" "$HOME/bin/$tool" || return
     done
     release_api_fixture || return
+    if [[ -n ${ZIP_HELPER-} ]]; then
+        artifact_scenario
+        return
+    fi
     case $CASE_NAME in
         recovered_A_blocked_B|cancelled_blocked_B|partial_successor|first_covering_release|\
         queued_retry_of_failed_A|zero_authority_block|admitted_cancel_before_arm|\
@@ -461,4 +474,248 @@ cli() {
     printf '\n' >> "$CLI_LOG"
     tail -n 1 "$CLI_LOG" >&3
     bash "$CI_SCRIPTS/$name.sh" "$command" "$D" "$@"
+}
+
+artifact_setup() {
+    # Subshell cases share the original directory and compiler output, but
+    # each gets an independent HOME, repository and API response directory.
+    ZIP_HELPER="$RELEASE_TEST_ROOT/release-zip"
+}
+
+artifact_edit() {
+    local file=$1
+    shift
+    jq "$@" "$FIXTURE_API/$file" > "$D/modified" && mv "$D/modified" "$FIXTURE_API/$file"
+}
+
+artifact_job() {
+    local kind=$1 run=$2 try=$3 id=$4 conclusion=$5 arch=${6-} runner=ubuntu-24.04
+    local name=release receipt=${7:-skipped}
+    if [[ $kind == native ]]; then
+        [[ $arch == amd64 ]] || runner=ubuntu-24.04-arm
+        name="trusted ($arch, $runner)"
+    fi
+    local path="jobs-$run-$try"
+    # shellcheck disable=SC2016
+    artifact_edit "$path" --arg kind "$kind" --arg name "$name" --arg conclusion "$conclusion" --argjson id "$id" \
+        --argjson offset "$((try * 10))" --arg receipt "$receipt" '
+        def step($n; $result): {name:.,number:($n+$offset),status:"completed",conclusion:$result};
+        def proposal($k; $produce; $n):
+            (if $k==$kind then "success" else "skipped" end) as $result |
+            [($produce|step($n;$result)), (("Upload "+$k)|step($n+2;$result)), (("Bind "+$k)|step($n+5;$result))];
+        .jobs[0] as $template |
+        .jobs += [$template | . + {$id,$name,$conclusion,steps:(
+            [("Set up job"|step(1;"success")), ("Checkout"|step(3;"success"))] +
+            (if $kind=="native" then
+                [("Build and stage native images"|step(6;$conclusion)),
+                 ("Prepare native records"|step(8;$conclusion)),
+                 ("Upload native"|step(10;$conclusion)), ("Bind native"|step(13;$conclusion))]
+             else
+                ["Admit publication"|step(6;"success")] +
+                proposal("release";"Freeze release";8) + proposal("resume";"Prepare resume";14) +
+                [("registry-01"|step(20;"failure")), ("Collect outcome"|step(23;$receipt)),
+                 ("Upload outcome"|step(25;$receipt)), ("Bind outcome"|step(28;$receipt))]
+             end) + [("Post Checkout"|step(30;"skipped")), ("Complete job"|step(31;"success"))])}] |
+        .total_count=(.jobs|length)'
+}
+
+artifact_zip() {
+    local kind=$1 try=$2 producer=$3 id=$4 arch=${5-} run=${6:-$GITHUB_RUN_ID}
+    local number_text=${7:-$GITHUB_RUN_NUMBER} event_file=${8:-$D/push-event}
+    local name="$kind-$run-$try${arch:+-$arch}" member="$kind.json"
+    local -a extra=()
+    jq -c --argjson run_id "$run" --argjson run_number "$number_text" \
+        --argjson attempt "$try" --argjson job_id "$producer" --arg arch "$arch" \
+        --arg kind "$kind" --arg digest "${RELEASE_FIXTURE_DIGEST-}" '
+        . as $event | {$run_id,$run_number,$attempt,$job_id,event:$event} +
+        if $kind=="native" then
+            {$arch,records:[["base","opencode1","opencode2"][] |
+                {image:.,$arch,sha:$event.after,run_id:($run_id|tostring),run_number:($run_number|tostring),
+                 manifest:{platform:{os:"linux",architecture:$arch}},attestations:[{}],
+                 config:{},diff_ids:[],layers:[],materials:[],root:"fixture"}]}
+        else
+            {schema:1,admission:{schema:1,readiness_job_id:800,readiness_attempt:1,$run_id,
+                action:"prepare",identity_sha256:("b"*64),owner:null}} +
+            if $kind=="release" then {identity:{}}
+            elif $kind=="resume" then {proposal:{id:301,$digest}}
+            else {$job_id,$run_id,$attempt,repository:$event.repository,
+                workflow_path:".github/workflows/image-build.yaml",ref:$event.ref,before:$event.before,after:$event.after,
+                readiness_job_id:800,readiness_attempt:1,admission_sha256:("a"*64),proposal:{id:301,$digest},
+                phase:"registry-01",reason:"possible_write",request:null,verified:[]}
+            end
+        end | if $kind=="outcome" then del(.event,.run_number,.admission) else . end
+        ' "$event_file" > "$FIXTURE_API/source-$id" || return
+    if [[ $id == 202 ]]; then
+        case $CASE_NAME in
+            duplicate_member) extra=(native.json "$FIXTURE_API/source-$id") ;;
+            extra_member) extra=(other.json "$FIXTURE_API/source-$id") ;;
+            traversal) member=../native.json ;;
+            wrong_run) artifact_edit "source-$id" '.run_id=404' || return ;;
+            swapped_attempt) artifact_edit "source-$id" '.attempt=1' || return ;;
+        esac
+    fi
+    "$ZIP_HELPER" "$FIXTURE_API/zip-$id" "$member" "$FIXTURE_API/source-$id" "${extra[@]}" || return
+    digest=$(sha256sum "$FIXTURE_API/zip-$id") || return
+    digest="sha256:${digest%% *}"
+    local zip_digest=$digest number expired=false
+    if [[ $id == 202 ]]; then
+        case $CASE_NAME in
+        bad_digest) printf 'changed archive' >> "$FIXTURE_API/zip-$id" ;;
+            expired_input|frozen_bundle) expired=true ;;
+        esac
+    fi
+    case $kind in
+        native) number=$((try * 10 + 13)) ;;
+        release) number=$((try * 10 + 13)); RELEASE_FIXTURE_DIGEST=$digest ;;
+        resume) number=$((try * 10 + 19)) ;;
+        outcome) number=$((try * 10 + 28)) ;;
+    esac
+    # shellcheck disable=SC2016
+    artifact_edit "artifacts-$run" --argjson id "$id" --arg name "$name" --arg digest "$zip_digest" \
+        --argjson expired "$expired" --argjson run "$run" --slurpfile event "$event_file" '
+        .artifacts += [{$id,$name,$digest,$expired,
+            workflow_run:{id:$run,repository_id:895132679,head_repository_id:895132679,head_branch:"main",head_sha:$event[0].after}}] |
+        .total_count=(.artifacts|length)' || return
+    printf '2026-12-30T16:00:00.1234567Z An unrelated message\r\n2026-12-30T16:00:01.1234567Z RM024_ARTIFACT %s %s %s\r\n' \
+        "$name" "$id" "$digest" > "$FIXTURE_API/log-$producer-$number" || return
+    printf 'RM024_ARTIFACT %s 999 sha256:%064d\n' "$name" 0 > "$FIXTURE_API/log-$producer-$((try * 10 + 1))"
+    # Read by the BATS tests after scenario setup.
+    # shellcheck disable=SC2034
+    artifact_id=$id binding_number=$number archive_name=$name
+}
+
+artifact_scenario() {
+    local run=$GITHUB_RUN_ID kind='' fault=''
+    local RELEASE_FIXTURE_DIGEST='' second_arm=815
+    case $CASE_NAME in
+        rerun_failed_arm64|paged_artifacts)
+            export GITHUB_RUN_ATTEMPT=3
+            fixture_run "$GITHUB_SHA" "$run" "$GITHUB_RUN_NUMBER" 3 in_progress || return
+            # Only publication was rerun after the second attempt's
+            # successful build; no replacement native or aggregate job.
+            artifact_edit "jobs-$run-3" '.jobs[0]+={name:"release",status:"in_progress",conclusion:null}' ||
+                return ;;
+    esac
+    jq '{event:"push",repository:.repository.full_name,ref,before,after,created,deleted,forced}' \
+        "$GITHUB_EVENT_PATH" > "$D/push-event" || return
+    printf '%s\n' '{"total_count":0,"artifacts":[]}' > "$FIXTURE_API/artifacts-72"
+    cp "$FIXTURE_API/artifacts-72" "$FIXTURE_API/artifacts-$run" || return
+    artifact_edit "jobs-$run-1" '.jobs[0].name="source"' || return
+    artifact_edit "jobs-$run-2" '.jobs[0].name="source"' || return
+    case $CASE_NAME in
+        binding_*) kind=${CASE_NAME#binding_} ;;
+        forged_elsewhere_*) kind=${CASE_NAME#forged_elsewhere_}; fault=elsewhere ;;
+        fault_*_*) kind=${CASE_NAME#fault_}; fault=${kind#*_}; kind=${kind%%_*} ;;
+    esac
+    if [[ -z $kind || $kind == native ]]; then
+        artifact_job native "$run" 1 811 success amd64 || return
+        artifact_job native "$run" 1 163384218481 failure arm64 || return
+        fixture_job "$run" 1 814 build failure || return
+        if [[ $CASE_NAME != missing_arm64 ]]; then
+            artifact_job native "$run" 2 "$second_arm" success arm64 || return
+        fi
+        fixture_job "$run" 2 816 build success || return
+        artifact_zip native 1 811 201 amd64 || return
+        if [[ $CASE_NAME != missing_arm64 ]]; then
+            artifact_zip native 2 "$second_arm" 202 arm64 || return
+        fi
+        attempt=2 job_id=$second_arm
+        case $CASE_NAME in
+            failed_replacement)
+                artifact_job native "$run" 2 817 failure amd64 || return ;;
+            composite_only)
+                artifact_edit "jobs-$run-2" '(.jobs[]|select(.id==815)|.steps) |= map(select(.number<=26 or .number>=50))' ||
+                    return ;;
+            duplicate_id)
+                artifact_edit "artifacts-$run" '.artifacts[1].id=.artifacts[0].id' || return ;;
+            paged_artifacts)
+                cp "$FIXTURE_API/artifacts-$run" "$FIXTURE_API/artifacts-$run-next" || return
+                artifact_edit "artifacts-$run" 'del(.artifacts[1])' || return
+                artifact_edit "artifacts-$run-next" 'del(.artifacts[0])' || return ;;
+        esac
+    fi
+    if [[ $kind == release || $kind == resume || $kind == outcome ||
+          $CASE_NAME == frozen_bundle || $CASE_NAME == writer_chain || $CASE_NAME == forged_receipt ||
+          $CASE_NAME == duplicate_receipt || $CASE_NAME == swapped_proposal || $CASE_NAME == both_proposals ]]; then
+        attempt=1 job_id=831
+        [[ $CASE_NAME != frozen_bundle ]] || attempt=2
+        artifact_job release "$run" "$attempt" "$job_id" failure || return
+        artifact_zip release "$attempt" "$job_id" 301 || return
+        if [[ $kind != release && $CASE_NAME != frozen_bundle ]]; then
+            local receipt=skipped
+            if [[ $kind == outcome || -z $kind ]]; then receipt=success; fi
+            artifact_job resume "$run" 2 832 failure '' "$receipt" || return
+            artifact_zip resume 2 832 302 || return
+            attempt=2 job_id=832
+            if [[ $kind == outcome || -z $kind ]]; then
+                artifact_zip outcome 2 832 303 || return
+            fi
+        fi
+    fi
+    if [[ $CASE_NAME == predecessor_writer ]]; then
+        fixture_run "$activation_after" 72 7 2 completed || return
+        jq -c --arg before "$activation_before" --arg after "$activation_after" \
+            '. + {$before,$after}' "$D/push-event" > "$D/earlier-event" || return
+        artifact_job release 72 1 841 failure || return
+        artifact_job release 72 2 842 failure || return
+        artifact_zip release 1 841 401 '' 72 7 "$D/earlier-event" || return
+        artifact_zip release 2 842 402 '' 72 7 "$D/earlier-event" || return
+    fi
+    local log="$FIXTURE_API/log-$job_id-$binding_number" job_list="jobs-$run-$attempt"
+    case ${fault:-$CASE_NAME} in
+        elsewhere)
+            cp "$log" "$FIXTURE_API/log-$job_id-$((attempt * 10 + 1))" || return
+            : > "$log" ;;
+        duplicate_line) cat "$log" >> "$D/duplicate"; cat "$D/duplicate" >> "$log" ;;
+        stale_log|digest_mismatch) sed -i -E "s/sha256:[a-f0-9]{64}/sha256:$(printf '%064d' 0)/" "$log" ;;
+        id_mismatch) sed -i "s/ $artifact_id / 999 /" "$log" ;;
+        absent_log) rm "$log" ;;
+        expired_redirect) rm "$FIXTURE_API/zip-$artifact_id" ;;
+        wrong_attempt) attempt=$((3-attempt)) ;;
+        forged_receipt)
+            artifact_edit "source-303" '.job_id=831' || return
+            artifact_reseal outcome 303 832 48 || return ;;
+        duplicate_receipt)
+            artifact_edit "artifacts-$run" '.artifacts += [.artifacts[-1] | .id=304] | .total_count+=1' || return ;;
+        swapped_proposal)
+            artifact_edit "source-302" '.proposal.id=302' || return
+            artifact_reseal resume 302 832 39 || return ;;
+        both_proposals)
+            artifact_edit "$job_list" '(.jobs[]|select(.id==832)|.steps[]|select(.name|IN("Freeze release","Upload release","Bind release"))|.conclusion)="success"' ||
+                return ;;
+        duplicate_name|duplicate_number|failed_producer|failed_upload|skipped_binding)
+            local producer upload="Upload $kind" bind="Bind $kind"
+            case $kind in
+                native) producer="Prepare native records" ;;
+                release) producer="Freeze release" ;;
+                resume) producer="Prepare resume" ;;
+                outcome) producer="Collect outcome" ;;
+            esac
+            # shellcheck disable=SC2016
+            artifact_edit "$job_list" --argjson job_id "$job_id" --arg producer "$producer" \
+                --arg upload "$upload" --arg bind "$bind" --arg fault "$fault" '
+                (.jobs[]|select(.id==$job_id)|.steps) |=
+                    if $fault=="duplicate_name" then . + [(.[]|select(.name==$bind)|.number+=100)]
+                    elif $fault=="duplicate_number" then .[-1].number=.[0].number
+                    elif $fault=="failed_producer" then (.[]|select(.name==$producer)|.conclusion)="failure"
+                    elif $fault=="failed_upload" then (.[]|select(.name==$upload)|.conclusion)="failure"
+                    else (.[]|select(.name==$bind)|.conclusion)="skipped" end' || return ;;
+    esac
+    if [[ $fault == duplicate_number ]]; then
+        if cli release-evidence collect > "$D/collect-log" 2>&1; then return 1; fi
+        grep -F 'invalid or missing jobs for attempt' "$D/collect-log"
+    else
+        cli release-evidence collect > "$D/collect-log"
+    fi
+}
+
+artifact_reseal() {
+    local kind=$1 id=$2 producer=$3 number=$4 digest
+    "$ZIP_HELPER" "$FIXTURE_API/zip-$id" "$kind.json" "$FIXTURE_API/source-$id" || return
+    digest=$(sha256sum "$FIXTURE_API/zip-$id") || return
+    digest="sha256:${digest%% *}"
+    # shellcheck disable=SC2016
+    artifact_edit "artifacts-$GITHUB_RUN_ID" --argjson id "$id" --arg digest "$digest" \
+        '(.artifacts[]|select(.id==$id)|.digest)=$digest' || return
+    sed -i -E "s/sha256:[a-f0-9]{64}/$digest/" "$FIXTURE_API/log-$producer-$number"
 }
