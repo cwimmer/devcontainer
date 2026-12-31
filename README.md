@@ -32,6 +32,33 @@ references until consumer access to the new packages has been verified.
 Both legacy OpenCode references remain supported during the migration.
 See the [rollout checklist](CONTRIBUTING.md#image-repository-rollout-checklist).
 
+### Selecting a release
+
+These examples assume a verified `v1.5.2` release after activation. Replace
+the example version with one from a completed release. Each primary package
+uses the same version. `v1.5.2` stays fixed, `v1.5` follows patches, `v1`
+follows the major series and `latest` follows the newest release.
+
+```sh
+docker pull ghcr.io/cwimmer/devcontainer:v1.5.2
+docker pull ghcr.io/cwimmer/devcontainer-opencode1:v1.5
+docker pull ghcr.io/cwimmer/devcontainer-opencode2:v1
+docker pull ghcr.io/cwimmer/devcontainer:latest
+docker pull ghcr.io/cwimmer/devcontainer:opencode
+docker pull ghcr.io/cwimmer/devcontainer:opencode2
+```
+
+For reproducible builds or rollback, take the three **index** digests
+(`sha256:…`) from the same verified release. Use the older release's
+values to roll back. Set `image` in `devcontainer.json` to the corresponding
+expanded reference and rebuild the workspace.
+
+```sh
+docker pull "ghcr.io/cwimmer/devcontainer@${BASE_DIGEST}"
+docker pull "ghcr.io/cwimmer/devcontainer-opencode1@${V1_DIGEST}"
+docker pull "ghcr.io/cwimmer/devcontainer-opencode2@${V2_DIGEST}"
+```
+
 ## Installed tools
 
 | Tool | Manager |

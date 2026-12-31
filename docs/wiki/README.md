@@ -23,8 +23,8 @@ and evidence for each phase.
 1. [RM-021 — Commit standards and enforcement](briefs/rm-021-commit-standards.md)
 2. [RM-022 — Automated semantic versioning](briefs/rm-022-version-calculation.md)
 3. [RM-023 — Container repository restructuring](briefs/rm-023-image-repositories.md)
-4. [RM-024 — Continuous release automation](briefs/rm-024-continuous-releases.md)
+4. [RM-024 — Continuous release automation](briefs/rm-024-continuous-releases.md) · [Recovery](../../CONTRIBUTING.md#release-activation-and-recovery)
 5. [RM-025 — Emergency maintenance releases](briefs/rm-025-emergency-maintenance.md)
 6. [RM-026 — Ubuntu 26.04 migration](briefs/rm-026-ubuntu-26-04.md)
 
-_Updated: 2026-12-30_
+_Updated: 2026-12-31_

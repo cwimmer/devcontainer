@@ -1,7 +1,7 @@
 ---
 title: Testing
 type: testing
-updated: 2026-12-30
+updated: 2026-12-31
 confidence: high
 ---
 
@@ -132,8 +132,9 @@ The [preview suite](../../tests/test-version-preview-support.bats) needs
 locally provisioned `svu` 3.4.4. See the [offline example](../../CONTRIBUTING.md#image-version-preview).
 Disposable histories exercise real increments, merge ancestry, incomplete
 inventories, recovery and replay. The suite compares repository and home
-snapshots and checks for prohibited commands. Hosted tag discovery and
-tool downloads use fixtures.
+snapshots and checks for prohibited commands. The release suite uses
+local Git repositories, simulated GitHub and registry responses, and
+fixture credentials. It needs no live GitHub token.
 
 ## Image and complete remote checks
 
@@ -236,9 +237,9 @@ aggregate `build` check, and the `Promote verified indexes` release step.
 These results do not establish which tags changed or the current GHCR contents.
 
 Fork isolation, hosted queue overlap, partial release retry, and same-SHA
-cold/warm timings remain unverified. Compare the two dispatch modes using per-architecture staging
-and readback summaries and the release preflight, promotion and verification
-summaries. Measure wall time separately from parallel step durations.
+cold/warm timings remain unverified. Compare dispatch modes using native
+build times. Dispatches no longer stage or publish. Use separately authorized
+pushes for publication timing.
 
 ## RM-020 verification — 2026-12-29
 
@@ -368,6 +369,14 @@ Hosted execution, publisher and independent registry readback, and normal
 consumer pull/runtime checks have their own [rollout gates](roadmap.md#rm-023).
 RM-022's existing-package evidence applies to its predecessor run.
 
+## RM-024 local verification
+
+The source suite exercises the workflow steps with disposable runners,
+including interruptions at all 14 registry targets and Git completion.
+Local validation is restricted to `make test_source`. Image builds,
+runtime checks, hosted authorization and live publication remain unverified
+for this change.
+
 ## Source map
 - [Run 52613582630](https://github.com/cwimmer/devcontainer/actions/runs/52613582630) — RM-021 push job and step outcomes
 - [Run 52720218539](https://github.com/cwimmer/devcontainer/actions/runs/52720218539) — RM-022 hosted job outcomes at `b9035c1`
@@ -376,7 +385,9 @@ RM-022's existing-package evidence applies to its predecessor run.
 - `scripts/ci/push-range.sh` — shared validation
 - `scripts/ci/version-preview.sh` — offline command
 - `scripts/ci/release-history.sh` — inventory and baseline
-- `scripts/ci/preview-push.sh` — hosted adapter
+- `scripts/ci/release-prepare.sh` — readiness and admission
+- `tests/test-release-support.bats` — offline push and recovery scenarios
+- `tests/test_helper/release.bash` — simulated services and disposable runners
 - `tests/test-version-preview-support.bats` — version, retry and write checks
 - `tests/test_helper/version-preview.bash` — disposable histories and command guards
 - `docs/wiki/roadmap.md` — source suite closeout, single-gate decision and RM-027 acceptance criteria
@@ -439,7 +450,7 @@ RM-022's existing-package evidence applies to its predecessor run.
 - `scripts/ci/native.sh` — BATS selection for base image verification
 - `scripts/ci/editions.sh` — edition and destination mapping
 - `scripts/ci/registry.sh` — per-package digest and readback validation
-- `scripts/ci/release.sh` — promotion, skip conditions, and registry readback
+- `scripts/ci/release-publish.sh` — ordered promotion and registry readback
 - [Run 50573287703](https://github.com/cwimmer/devcontainer/actions/runs/50573287703) — previous workflow at `08b1231`
 - [Run 50584381463](https://github.com/cwimmer/devcontainer/actions/runs/50584381463) — native CI job and release results at `6666e0e`
 - [Run 50639520551](https://github.com/cwimmer/devcontainer/actions/runs/50639520551) — native CI job and release results at `06f4517`

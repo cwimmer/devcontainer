@@ -173,20 +173,20 @@ immutable: never amend, rebase or force-push it. A successful follow-up can
 publish the earlier changes while the invalid ancestor remains public.
 Do not infer a missing historical declaration.
 
-PRs and manual dispatches skip message validation. PRs and dispatches off
-`main` stay read-only. A manual dispatch on current `main` is an intentional
-override: it can publish even a previously rejected SHA after the remaining
-checks pass. It leaves the same history gap.
+PRs and manual dispatches skip message validation and stay read-only on
+every ref. Avoid Actions skip directives in push messages: a missing run
+can block subsequent releases. Resolve the original push before retrying
+later runs. Never manufacture a replacement event.
 
 ## Image version preview
 
-On a `main` push, the Actions `source` summary shows one conditional
-proposal for Base and both OpenCode images. Direct pushes, docs and merges
+The offline calculator proposes one version for Base and both OpenCode
+images. Direct pushes, docs and merges
 count. The highest validated `Release-Bump` across `before..after` wins
 once (`major` > `minor` > `patch`; smallest full SHA breaks ties). Declare
 `major` for a new Ubuntu generation. The calculator reads declarations,
 never Dockerfile differences. No preview reserves a version, writes refs
-or feeds publication. The existing U24 release can still skip an older run.
+or feeds publication. Readiness computes the release from authenticated history.
 
 ### Reproduce a hypothetical push
 
@@ -233,7 +233,7 @@ inventory. With no canonical `vMAJOR.MINOR.PATCH` tags, `preview` proposes
 
 The offline command reads one JSON object on stdin. Use full lowercase
 40-digit Git IDs. The push identity is `(repository, ref, before, after)`;
-run numbers and attempts do not create pushes. Only `preview` runs live.
+run numbers and attempts do not create pushes. `preview` is hypothetical.
 For offline scenarios change the example's jq object as follows:
 
 - **Activation:** use `mode:"activate",activation:{$before,$after}` for
@@ -283,10 +283,79 @@ errors. Neither pending nor refused results propose a version.
 
 CI verifies the host `svu` archive checksum and version before file checks.
 Setup failure fails `source`. After checkout, non-cancelled pushes still
-run mandatory validation; failure produces a refusal without tag discovery.
-Only the advisory preview tolerates failure and warns. PRs and manual
-dispatches skip previews. The [manual override](#push-preflight-and-recovery)
-can publish current image references but cannot supply a versioned push.
+run mandatory validation. Failure blocks publication.
+
+## Release activation and recovery
+
+Activation requires separate owner authorization after [RM-023 closure](docs/wiki/roadmap.md#rm-023).
+Review the exact ordinary push and verify the Git and GHCR inventories,
+package grants and tag creation rights first. The repository variable
+`RELEASE_ACTIVATION` contains JSON `{"before":"<old SHA>","after":"<new SHA>"}`
+with full lowercase IDs. Keep this original pair across later pushes.
+`RELEASE_TAG_POLICY_SHA256` pins the owner-reviewed visible rulesets:
+include inherited rules, order details by numeric ID, remove `_links` and
+`current_user_can_bypass`, then hash the bytes of `jq -csS .` including
+the final newline. See `authority` in `scripts/ci/release-evidence.sh`.
+Confirm the grant independently. On denial or policy drift, stop for owner
+review. Never move a tag or weaken a rule to finish a release.
+
+1. In Actions, locate the **push** run for the original `main` SHA and
+   verify the before/after pair against repository Activity. Record its
+   run ID, attempts and the blocking run named in the summary. Resolve
+   blockers oldest first. Queue order cannot establish push order.
+2. Rerun failed prerequisites on their original run. For a failed
+   `release` with valid admission and retained inputs, rerun that job.
+   For a blocked or changed proposal rerun `publication_ready` and its
+   dependents after clearing the blocker. A verified completion or a push
+   already covered by another release needs no further publication.
+3. Inspect each observed digest against the proposal. Only proven zero
+   writes allow reconsideration; folding a failed publisher also requires
+   admission and authenticated failure or cancellation. A lost reply,
+   partial publication or uncertain write reserves the original proposal.
+   Resume only that owner. A missing tag alone cannot prove zero writes.
+   Stop on conflicting bytes, missing proof or a competing writer.
+4. Before retention expires, preserve immutable native, release, resume
+   and outcome archives, their IDs and digests, job metadata and binding
+   step logs. If reruns are exhausted or unavailable, use the procedure
+   below. Missing evidence may prevent recovery even with write access.
+
+### Exclusive local recovery
+
+Use a clean, reviewed checkout outside Actions with `gh` read access,
+`GITHUB_ACTOR` set to the registry username, `RELEASE_REGISTRY_READ_TOKEN`
+for read access, Git, jq with decimal ID support, ORAS and pinned
+`svu`. Use absolute, owner-only paths outside the checkout. Keep scratch
+`D`, archive root `ARCHIVE`, reports `RELEASE_RECOVERY_REPORT_DIR` and
+the owner configuration directory separate. Export `RELEASE_RECOVERY_CONFIG`
+pointing to a private JSON file containing `repository` (`cwimmer/devcontainer`),
+`activation` (the approved pair) and `tag_policy_sha256`. A previously
+verified archive can be identified by `retained.directory` and its
+independently pinned `retained.sha256`. Choose a fresh archive ID and a
+new `PIN` file in a private directory outside the archive and scratch.
+
+```bash
+bash scripts/ci/recover-release.sh inspect "$D" "$RUN_ID"
+bash scripts/ci/recover-release.sh prepare "$D" "$RUN_ID" "$ARCHIVE" "$ID" "$PIN"
+```
+
+Both commands leave remote refs unchanged. Review `D/recovery.json` and
+`$ARCHIVE/$ID/review.json` against the original event, baseline, tools,
+inputs, digests, Git object, authority and outstanding writes. Independently
+approve and retain the exact manifest SHA-256 from `PIN`. Pause main
+pushes and retries, drain competing writers and keep the pause until
+completion is verified. Supply separate approved `RELEASE_GIT_TOKEN` and
+`RELEASE_REGISTRY_READ_TOKEN` credentials, plus `RELEASE_REGISTRY_WRITE_TOKEN`
+only when package writes remain. Keep credentials out of shell history.
+
+```bash
+bash scripts/ci/recover-release.sh resume "$D" "$RUN_ID" "$ARCHIVE" "$ID" \
+  "$APPROVED_MANIFEST_SHA256"
+```
+
+Type the exact displayed confirmation after checking the run, archive ID,
+digest and pause. Retain attempted and verified checkpoints, their separate
+pins and the completion digest. After interruption use the same archive,
+approval, reports and pins. Keep the pause on any unexplained difference.
 
 ### Replay a locally completed release
 
@@ -504,23 +573,20 @@ or registry publication.
 
 The [five migration references](README.md#image-variants) use independent
 primary `latest` tags and retain both legacy OpenCode tags. Only a trusted
-`cwimmer/devcontainer` push or dispatch on `main` can write to GHCR. PRs and
-non-main dispatches stay read-only. Each trusted architecture job stages by
+`cwimmer/devcontainer` push on `main` can write to GHCR. PRs and
+all dispatches stay read-only. Each trusted architecture job stages by
 digest after all three images pass native verification, even while source
 checks are running. The job uploads and reads back the full runnable and
 attestation graphs in each destination package: once for Base and twice for
 each child. Successful staging yields one artifact with three verified
 records per architecture and does not change consumer tags.
 
-Release waits for successful source, trusted native and aggregate checks and
-enters the `native-image-release` queue. It validates the six records and all
-destination graphs, prepares three indexes, and inspects all five references
-before writing. For first publication, the two new primary tags may be absent
-if the registry confirms absence; the Base and legacy tags must already
-resolve to indexes with both Linux platforms. Current main and existing tag
-metadata guard against stale runs. Release writes changed tags in this order:
-v1 primary, v2 primary, Base, v1 legacy, v2 legacy. Child indexes use the same
-bytes in their primary and legacy repositories.
+The `main-image-release` queue covers the entire trusted workflow.
+Successful source, native and aggregate checks precede read-only readiness.
+The publisher rechecks admission, six records and all destination graphs.
+It verifies three exact tags, six series aliases, three primary `latest`
+tags and two legacy aliases before creating the annotated Git tag last.
+Each legacy index matches its primary byte for byte.
 
 - [ ] Pass the [focused and source checks](#source-testing) and both full
   local validations above; record counts, skips and host limitations in
@@ -533,8 +599,8 @@ bytes in their primary and legacy repositories.
 - [ ] With a clean Docker configuration, pull `ghcr.io/cwimmer/devcontainer:latest`,
   `ghcr.io/cwimmer/devcontainer:opencode`, and `ghcr.io/cwimmer/devcontainer:opencode2`
   anonymously. Stop if any existing reference fails.
-- [ ] Obtain explicit rollout authorization before pushing to `main` or
-  dispatching publication. Record the integrated SHA, hosted U24 run URL,
+- [ ] Obtain explicit rollout authorization before pushing to `main`.
+  Record the integrated SHA, hosted U24 run URL,
   required job outcomes and three primary index digests.
 - [ ] Independently read back all five indexes and their full graphs on
   both platforms, including configs, layers, diff IDs, provenance subjects
@@ -556,15 +622,8 @@ bytes in their primary and legacy repositories.
   examples available and announce the new names only after consumer checks
   pass.
 
-GHCR updates across tags are not atomic. After a failure, read the release
-summary for the failing phase and repository, expected and observed digests,
-and each reference's state: unchanged, changed and verified, pending or
-uncertain. For a release-only failure, select **Re-run failed jobs** on the
-same run while the verified artifacts are available. Release repeats its
-preflight and readback and writes only outstanding differences. If staged
-objects are temporarily unavailable, restore access before retrying; if the
-artifacts or verified inputs are gone, require a new authorized verified
-build. A partial native stage cannot qualify for release.
+GHCR updates across tags are not atomic. Follow the
+[original-run recovery procedure](#release-activation-and-recovery).
 
 ## Tool-version maintenance
 

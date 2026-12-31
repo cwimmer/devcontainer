@@ -1,7 +1,7 @@
 ---
 title: RM-022 — Automated semantic versioning
 type: operations
-updated: 2026-12-29
+updated: 2026-12-31
 confidence: high
 ---
 
@@ -86,12 +86,10 @@ are independent tests with their own starting point.
 
 The [local checks](../testing.md#rm-022-local-verification--2026-12-29)
 cover local `main` at `98659b26d571e4fd4b2f1bc56d292a10cf7c6867`.
-The [adapter](../../../scripts/ci/preview-push.sh) supplies hypothetical
-context only. The [calculator](../../../scripts/ci/version-preview.sh)
-uses `svu` 3.4.4 for active increments. RM-024 must authorize activation,
-persist ordered outcomes and reconcile retries with completed Git tags.
-A matching hosted preview remains outstanding under the
-[working agreement](../roadmap.md#working-agreement).
+The [hosted preview](../testing.md#rm-022-hosted-verification--2026-12-30)
+used hypothetical context. The [calculator](../../../scripts/ci/version-preview.sh)
+uses `svu` 3.4.4 for active increments. RM-024 supplies authenticated
+outcomes during readiness and reconciles retries with completed Git tags.
 
 ### Original acceptance criteria
 
@@ -117,12 +115,12 @@ After verification, name [RM-023](../roadmap.md#rm-023) as next and stop.
 - `docs/superpowers/specs/2026-12-29-rm-022-version-calculation-design.md` — approved decisions.
 - `docs/superpowers/plans/2026-12-29-rm-022-version-calculation.md` — checks and delivery gate.
 - `CONTRIBUTING.md` — examples and result contract.
-- `scripts/ci/preview-push.sh` — live hypothetical context.
+- `scripts/ci/release-prepare.sh` — authenticated calculator input.
 - `scripts/ci/version-preview.sh` — outcomes and active increments.
 - `scripts/ci/release-history.sh` — completed endpoints and replay.
 - `tests/test-version-preview-support.bats` — offline acceptance cases.
 - `.github/workflows/image-build.yaml` — push inputs, checkout and dispatch paths.
-- `scripts/ci/release.sh` — existing current-tip checks and handling of older runs.
+- `scripts/ci/release-publish.sh` — publication and recovery.
 - `scripts/ci/release.jq` — current run, commit and platform validation.
 - `tests/test-native-ci-support.bats` — stale and repeated publication tests to revisit.
 - `tests/test_helper/native-ci.bash` — simulated runs and registry records.

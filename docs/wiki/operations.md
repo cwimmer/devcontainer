@@ -1,7 +1,7 @@
 ---
 title: Operations
 type: operations
-updated: 2026-12-30
+updated: 2026-12-31
 confidence: high
 ---
 
@@ -83,33 +83,19 @@ Rerunning a failed push rechecks its original range. Preserve public history
 and push a compliant follow-up documenting the problem and any fix. Its new
 range excludes the rejected ancestor, whose changes can still be published.
 
-For `main` pushes and reruns, inspect **Preview image version** in `source`.
-The [adapter](../../scripts/ci/preview-push.sh) reports `validation_failed`
-without querying tags after rejection. For discovery or history errors,
-check remote availability, the original push tips and full local tags;
-repeat the [offline calculation](../../CONTRIBUTING.md#image-version-preview).
-Only this summary step tolerates failure. Host provisioning (including
-the `svu` 3.4.4 checksum and version checks) and file tests remain required.
-A proposal assumes successful checks and builds; it cannot activate U24
-versioning or change a release decision. Dispatches and PRs omit previews.
-
-PRs and dispatches skip message checks. Only trusted `cwimmer/devcontainer`
-main pushes and main dispatches can write. A dispatch on current `main`
-overrides message checks even for a rejected SHA, while retaining the other
-publication gates. Manual runs bypass cache imports by default; set
+PRs and all dispatches stay read-only. Only `cwimmer/devcontainer`
+main pushes can write. Manual runs bypass cache imports by default; set
 `fresh=false` for a warm run. Each trusted native runner stages verified
 graphs by digest separately in each destination before emitting its artifact.
 Staging can happen while file checks run. A failed, skipped or cancelled
 `source` job prevents aggregate success and blocks tag promotion.
 
-The `native-image-release` queue serializes promotion. The release checks
-the six records and input graphs and inspects all five references before any
-write. A newer main SHA or a newer run for this SHA on any reference
-supersedes the release. The five tag updates are not atomic. Use the summary
-to identify changed, unchanged, pending and uncertain references, and use
-**Re-run failed jobs** for a release-only failure with retained artifacts.
-Require a new authorized verified build if the artifacts or verified inputs
-are gone.
+The `main-image-release` queue covers the entire push workflow.
+Resolve earlier blocking runs first. Retry the original publisher with
+retained inputs or rerun `publication_ready` and dependents for a changed
+proposal. Keep uncertain writes with their original owner. Preserve binding
+logs, artifacts and outcomes before expiry. Git completion follows registry
+readback. See [activation and recovery](../../CONTRIBUTING.md#release-activation-and-recovery).
 
 Before first publication, check the package inventory and legacy anonymous
 pulls. A new package may start private; confirm linkage, grants and consumer
@@ -145,7 +131,7 @@ can miss the repository-wide annotations in `REUSE.toml`.
 - `tests/run-source-tests.sh` — shared source gate
 - `.pre-commit-config.yaml` — file and message stages
 - `scripts/ci/validate-push.sh` — ordinary push preflight and event range
-- `scripts/ci/preview-push.sh` — conditional summary and warnings
+- `scripts/ci/release-prepare.sh` — readiness and admission
 - `scripts/ci/version-preview.sh` — offline reproduction and refusals
 - `scripts/ci/aggregate.sh` — aggregate validation result
 - `scripts/verify-opencode2.sh` — v2 image runtime verification
@@ -155,7 +141,8 @@ can miss the repository-wide annotations in `REUSE.toml`.
 - `.github/actions/native-image/action.yml` — native staging and artifact upload
 - `scripts/ci/editions.sh` — fixed destination and promotion order
 - `scripts/ci/registry.sh` — digest staging and readback
-- `scripts/ci/release.sh` — serialized promotion, retry and verification
+- `scripts/ci/release-publish.sh` — ordered publication and verification
+- `scripts/ci/recover-release.sh` — owner-controlled local recovery
 - `scripts/ci/release.jq` — run binding and index assembly
 - `.devcontainer/devcontainer.json` — current v2 recipe and startup lifecycle
 - `scripts/ci/workflow-parser.sh` — host-only parser recovery
@@ -167,5 +154,4 @@ can miss the repository-wide annotations in `REUSE.toml`.
 - Solid: Local commands, workflow triggers, pre-commit and release conditions,
   and automatic development setup are verified in source.
 - Verified locally: REUSE 6.3.0 passed `reuse lint` in the base image on 2026-12-25.
-- Uncertain / to verify: [RM-023 hosted and consumer evidence](roadmap.md#rm-023)
-  is outstanding.
+- Open: [RM-023 owner records](roadmap.md#rm-023) and RM-024 hosted verification.

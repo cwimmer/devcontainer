@@ -1,7 +1,7 @@
 ---
 title: Architecture
 type: architecture
-updated: 2026-12-30
+updated: 2026-12-31
 confidence: high
 ---
 
@@ -103,19 +103,19 @@ history and read failures fail the check.
 
 After successful checkout, the push step runs even if setup or file checks
 failed, unless cancelled. Either failure fails `source`. PRs and dispatches
-skip the step; see [publication and override](operations.md#ci-and-publication).
+skip the step and stay [read-only](operations.md#ci-and-publication).
 
-The advisory [push adapter](../../scripts/ci/preview-push.sh) checks the
-original event against the checkout and captures the remote tag inventory.
+The [evidence collector](../../scripts/ci/release-evidence.sh) binds the
+original event to repository Activity, attempts, jobs and steps.
 The [offline calculator](../../scripts/ci/version-preview.sh) shares the
 [range reader](../../scripts/ci/push-range.sh) with mandatory validation.
 It ranks accepted declarations and checks direct tag IDs before peeling
-commits. Live previews assume hypothetical U24 activation. In active
-fixtures, [release history](../../scripts/ci/release-history.sh) constrains
+commits. After activation, [release history](../../scripts/ci/release-history.sh) constrains
 the baseline by ancestry and recorded main endpoints. Git alone cannot
 establish push outcomes. The [RM-024 interface](../../CONTRIBUTING.md#rm-024-request-and-result)
 accepts those records and returns a proposal, pending result, replay or
-refusal. No release job reads the result.
+refusal. Readiness passes a bound admission to the publisher, which
+recomputes the decision before acting.
 
 Each native runner selects BATS from the checkout's `BATS_VERSION` and tests
 Base first. CI supplies the verified platform manifest as an OCI-layout
@@ -128,7 +128,8 @@ The edition mapping fixes the recipe and primary/legacy destinations for
 Base in one package and each child in two packages. The aggregate `build`
 check requires source and the selected matrix. The serialized release
 revalidates all ten destination graphs from the six records, prepares three
-indexes and verifies all five references. Each legacy child index uses the
+indexes and verifies all 14 registry targets before creating the annotated
+Git tag. Each legacy child index uses the
 same bytes as its primary. See [operations](operations.md#ci-and-publication)
 for the promotion and recovery rules.
 The separate REUSE compliance workflow has no job dependency in the image
@@ -157,7 +158,8 @@ build or release gates.
 - `scripts/ci/oci.jq` — platform and provenance selection
 - `scripts/ci/registry.sh` — per-package staging and graph verification
 - `scripts/ci/release.jq` — run record validation and index assembly
-- `scripts/ci/release.sh` — five-reference preflight, promotion and readback
+- `scripts/ci/release-publish.sh` — ordered promotion and readback
+- `scripts/ci/release-prepare.sh` — admission and frozen proposal
 - `tests/test-opencode-support.bats` — ordered image-build and v2 verifier checks
 - `tests/test-updatecli-support.bats` — upgrade routing and native manifest behavior
 - `tests/test-full-validation-support.bats` — offline source gate and shared Make image graph
@@ -179,7 +181,7 @@ build or release gates.
 - `scripts/validate-commit-message.sh` — subject, breaking indicators and Git trailer parsing
 - `scripts/ci/validate-push.sh` — mandatory event checks
 - `scripts/ci/push-range.sh` — graph subtraction and stored messages
-- `scripts/ci/preview-push.sh` — event and inventory adapter
+- `scripts/ci/release-evidence.sh` — event and attempt discovery
 - `scripts/ci/version-preview.sh` — ordering, ranking and explicit svu increments
 - `scripts/ci/release-history.sh` — tag and lineage checks
 - `scripts/ci/aggregate.sh` — required results for `build`
@@ -189,5 +191,4 @@ build or release gates.
 - Solid: Image ancestry, configured mount, updater mapping and independent
   job dependencies are verified in source. Actual overlap depends on runner availability.
 - Verified locally: `make test_native` checked both pipx pins in the native base image.
-- Uncertain / to verify: [RM-023 rollout evidence](roadmap.md#rm-023) is
-  still outstanding; the mapping and checks are verified from checkout source.
+- Open: [RM-023 administrative closure](roadmap.md#rm-023) and RM-024 activation.

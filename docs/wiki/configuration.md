@@ -1,7 +1,7 @@
 ---
 title: Configuration
 type: configuration
-updated: 2026-12-30
+updated: 2026-12-31
 confidence: high
 ---
 
@@ -42,6 +42,15 @@ Make uses the primary references as local tags. CI defines all five
 destinations in the [edition mapping](../../scripts/ci/editions.sh).
 See the [consumer guide](../../README.md#image-variants) for existing pull
 references and the migration status.
+
+## Release configuration
+
+`publication_ready` and `release` use repository variables
+`RELEASE_ACTIVATION` (the original before/after pair) and
+`RELEASE_TAG_POLICY_SHA256` (reviewed ruleset digest). See the
+[owner procedure](../../CONTRIBUTING.md#release-activation-and-recovery).
+These values require separate approval. Offline tests supply simulated
+service credentials and require no GitHub token.
 
 ## Devcontainer and OpenCode
 
@@ -114,7 +123,10 @@ for the checkout workflow.
 - `.gitmodules` — Superpowers submodule source
 - `scripts/image-prerequisites.sh` — image prerequisite checks
 - `scripts/pre-commit-version.sh` — shared pre-commit pin reader
-- `.github/workflows/image-build.yaml` — source job provisioning
+- `.github/workflows/image-build.yaml` — provisioning and release variables
+- `scripts/ci/release-evidence.sh` — activation and reviewed policy
+- `tests/test_helper/release.bash` — offline service credentials
+- `CONTRIBUTING.md` — recovery configuration
 - `scripts/bats-tools.sh` — source BATS pin and cache configuration
 - `tests/test_helper/common.bash` — helper-library path configuration
 - `tests/run-source-tests.sh` — selects the verified environment's BATS libraries

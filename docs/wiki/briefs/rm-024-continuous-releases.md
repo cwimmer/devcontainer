@@ -1,15 +1,16 @@
 ---
 title: RM-024 — Continuous release automation
 type: operations
-updated: 2026-12-28
+updated: 2026-12-31
 confidence: high
 ---
 
 # RM-024 — Continuous release automation
 
 [Phase 4 of 6](../roadmap.md#rm-024) · After [RM-023](../roadmap.md#rm-023) is verified.
-Use the [working agreement](../roadmap.md#working-agreement) and draft a
-prompt for this project alone. Recheck the sources at handoff.
+The [design](../../superpowers/specs/2026-12-31-rm-024-continuous-releases-design.md)
+and [runbook](../../../CONTRIBUTING.md#release-activation-and-recovery)
+describe the local implementation. Hosted activation remains gated.
 
 ## Outcome
 
@@ -47,8 +48,8 @@ select an exact release or digest and how to return to it after a problem.
    forward the approved Phase 2 decisions on failed pushes and retries.
 2. **Order pushes.** Keep parallel builds and source validation. Serialize
    publication in push order, even when the later build finishes first.
-   The current `check_head` skips a valid older commit when `main` advances.
-   Replace that decision and its tests. The existing queue alone does not
+   The publisher consults original push evidence even after `main` advances.
+   The workflow queue alone does not
    establish push order. Show how a failed predecessor is resolved, how a
    pending push survives interruption and how an old rerun avoids regression.
 3. **Validate the complete set.** Require successful message, source and
@@ -101,14 +102,18 @@ After verification, name [RM-025](../roadmap.md#rm-025) as next and stop.
 - Owner decisions on 2026-12-28 — scope and sequence of the six release projects.
 - `docs/wiki/roadmap.md` — project status, dependencies and delivery rules.
 - `.github/workflows/image-build.yaml` — triggers, permissions, release job and concurrency group.
-- `.github/actions/native-image/action.yml` — trusted staging and run-scoped artifacts.
+- `.github/actions/native-image/action.yml` — native builds and trusted staging.
+- `docs/superpowers/specs/2026-12-31-rm-024-continuous-releases-design.md` — approved design.
+- `CONTRIBUTING.md` — activation and recovery.
 - `scripts/ci/aggregate.sh` — required native and source results.
 - `scripts/ci/native.sh` — verified inputs to each native record.
 - `scripts/ci/registry.sh` — digest upload, content verification and trusted-run check.
 - `scripts/ci/release.jq` — six-record validation, index assembly and run annotations.
-- `scripts/ci/release.sh` — current-tip filter, partial promotion and verification.
-- `tests/test-native-ci-support.bats` — stale runs, queue order, content failures and retry coverage.
-- `tests/test_helper/native-ci.bash` — mutable head and release fixture behavior.
+- `scripts/ci/release-publish.sh` — ordered writes and verification.
+- `scripts/ci/release-evidence.sh` — original push and attempt evidence.
+- `tests/test-native-ci-support.bats` — workflow gates and content failures.
+- `tests/test-release-support.bats` — interrupted publication and retry coverage.
+- `tests/test_helper/release.bash` — simulated workflow and services.
 - `tests/test_helper/native-oras.bash` — simulated registry failures.
 - `tests/test_helper/native-workflow.jq` — job permissions, dependencies, checkout and queue assertions.
 - `docs/wiki/operations.md` — publication and recovery guidance at intake.

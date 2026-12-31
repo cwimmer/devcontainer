@@ -1,7 +1,7 @@
 ---
 title: RM-023 — Container repository restructuring
 type: operations
-updated: 2026-12-28
+updated: 2026-12-31
 confidence: high
 ---
 
@@ -98,7 +98,8 @@ After verification, name [RM-024](../roadmap.md#rm-024) as next and stop.
 - `scripts/ci/oci.sh` — descriptor traversal and build records.
 - `scripts/ci/registry.sh` — repository selection, digest reuse, uploads and readback.
 - `scripts/ci/release.jq` — required record set and multi-platform indexes.
-- `scripts/ci/release.sh` — preflight, writes, verification and failure summary.
+- `scripts/ci/release-publish.sh` — ordered writes and verification.
+- `docs/superpowers/specs/2026-12-31-rm-024-continuous-releases-design.md` — rollout evidence.
 - `tests/test_helper/image-docker.bash` — local Docker command recorder.
 - `tests/test_helper/native-docker.bash` — CI base-context assertions.
 - `tests/test_helper/native-oras.bash` — registry double with shared names at intake.
@@ -109,7 +110,7 @@ After verification, name [RM-024](../roadmap.md#rm-024) as next and stop.
 
 ## Confidence / gaps
 
-- Solid: the current image variants share one destination and CI supplies
-  the verified parent separately on each architecture.
-- Uncertain / to verify: availability, visibility and consumer access for the
-  proposed packages. Recheck all three before relying on them.
+- Verified: three public packages, both native builds and graph checks,
+  and anonymous ARM64 consumer execution. The owner accepted that scope.
+- Open: [historical owner checks](../roadmap.md#rm-023). AMD64 consumer
+  execution remains unverified.
