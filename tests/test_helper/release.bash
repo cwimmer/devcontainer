@@ -927,6 +927,9 @@ artifact_scenario() {
                     elif $fault=="failed_upload" then (.[]|select(.name==$upload)|.conclusion)="failure"
                     else (.[]|select(.name==$bind)|.conclusion)="skipped" end' || return ;;
     esac
+    # Preparation adds the publisher jobs and scans the registry before
+    # collecting evidence. The hosted activation path needs that inventory.
+    if [[ ${1-} == defer-collection ]]; then return 0; fi
     if [[ $fault == duplicate_number ]]; then
         if cli release-evidence collect > "$D/collect-log" 2>&1; then return 1; fi
         grep -F 'invalid or missing jobs for attempt' "$D/collect-log"
@@ -1001,7 +1004,7 @@ SH
         fixture_job 73 1 730 build failure || return
         printf '%s\n' '{"total_count":0,"artifacts":[]}' > "$FIXTURE_API/artifacts-73"
     fi
-    artifact_scenario || return
+    artifact_scenario defer-collection || return
     fixture_job "$GITHUB_RUN_ID" 1 801 publication_ready success || return
     fixture_job "$GITHUB_RUN_ID" 2 832 release in_progress || return
     prepare_writer_clock 2 '2026-12-30T16:00:00Z' || return

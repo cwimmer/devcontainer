@@ -19,6 +19,8 @@ setup_file() {
 setup() {
     cd "$REPO_ROOT" || return
     export RELEASE_TEST_ROOT="$BATS_TEST_TMPDIR" RELEASE_TEST_PATH="$PATH"
+    # Exercise push-derived activation even when running outside Actions.
+    export GITHUB_ACTIONS=true
 }
 
 @test "publisher verifies 14 registry tags and the v1.0.0 Git tag" {
