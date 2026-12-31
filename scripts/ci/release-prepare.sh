@@ -235,8 +235,8 @@ render_summary() {
     git log --no-show-signature --encoding=UTF-8 --topo-order --reverse \
         --format='%H%x00%s' -z "$start..$after" > "$scratch/subjects"
     while IFS= read -r -d '' sha && IFS= read -r -d '' subject; do
-        git diff --no-ext-diff --name-only -z --no-renames \
-            "$sha^1" "$sha" > "$scratch/paths"
+        git diff-tree --root --diff-merges=first-parent --no-commit-id -r \
+            --no-ext-diff --name-only -z --no-renames "$sha" > "$scratch/paths"
         touched=()
         while IFS= read -r -d '' path; do
             case $path in

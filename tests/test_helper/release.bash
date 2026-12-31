@@ -51,7 +51,7 @@ case "$1" in
         exit 98
         ;;
     cat-file|rev-list|merge-base|rev-parse|for-each-ref|show-ref|tag|init|config|commit|checkout|\
-    switch|add|status|reset|remote|update-ref|hash-object|mktag|merge|log|diff|worktree)
+    switch|add|status|reset|remote|update-ref|hash-object|mktag|merge|log|diff|diff-tree|worktree)
         exec "${0%/*}/real-git" "$@" ;;
     *) exit 98 ;;
 esac
@@ -149,6 +149,19 @@ scenario() {
             fi
             activation_before=$before activation_after=$after ;;
         prepare_tie) push_batch minor minor || return ;;
+        prepare_merge_root)
+            push_batch patch || return
+            local root_tree
+            printf 'Imported from a second history.\n' > imported.txt
+            GIT_INDEX_FILE="$BATS_TEST_TMPDIR/root-index" git add -- imported.txt || return
+            root_tree=$(GIT_INDEX_FILE="$BATS_TEST_TMPDIR/root-index" git write-tree) || return
+            rm -- imported.txt || return
+            imported_root=$(git commit-tree "$root_tree" \
+                -m 'feat: start imported history' -m 'Release-Bump: minor') || return
+            git merge -q --allow-unrelated-histories "$imported_root" \
+                -m $'feat: merge imported history\n\nRelease-Bump: patch' || return
+            after=$(git rev-parse HEAD) || return
+            change_request ".after=\"$after\"" || return ;;
         prepare_invalid|prepare_bad_followup)
             push_batch minor missing || return
             local folded_after=$after

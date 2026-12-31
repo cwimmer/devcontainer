@@ -98,6 +98,19 @@ setup() {
     jq -e '.action=="blocked"' "$D/decision.json"
 }
 
+@test "render summarizes a forward merge that introduces a parentless commit" {
+    artifact_setup
+    scenario prepare_merge_root
+    prepare_selection
+    jq -e --arg root "$imported_root" '
+        .status=="preview" and .winning_sha==$root and .proposed_version=="v1.1.0"
+    ' "$D/result.json"
+    run cli release-prepare render
+    assert_success
+    grep -Fx "$imported_root [shared] feat: start imported history" "$D/prepared/summary"
+    grep -Fx "$GITHUB_SHA [shared] feat: merge imported history" "$D/prepared/summary"
+}
+
 @test "an empty inventory never authorizes an unapproved activation pair" {
     artifact_setup
     scenario activate_major
