@@ -354,6 +354,44 @@ setup() {
     ' <<< "$output"
 }
 
+@test "replay refuses a validated predecessor whose readiness was historically blocked" {
+    scenario admitted_cancel_before_arm
+    fixture_run "$A" 72 7 1 completed
+    fixture_job 72 1 701 build success
+    fixture_job 72 1 702 publication_ready failure
+    fixture_fact "$A" zero blocked blocked_predecessor \
+        '[{"attempt":1,"job_id":702,"steps":[],"basis":"unreachable"}]'
+    fixture_fact "$B" complete completed verified '[]' v1.1.0
+    cli release-evidence collect "$PRIOR_SHA"
+
+    run --separate-stderr cli release-evidence classify
+    assert_failure 2
+    assert_output ''
+
+    # Even without a surviving aggregate fact, the authenticated jobs show
+    # successful validation, a failed gate, and no potentially foldable attempt.
+    jq --arg a "$A" 'del(.[$a])' "$D/facts.json" > "$D/facts-next"
+    mv "$D/facts-next" "$D/facts.json"
+    run --separate-stderr cli release-evidence classify
+    assert_failure 2
+    assert_output ''
+}
+
+@test "replay distinguishes a foldable publisher cancellation from a post-admission block" {
+    scenario admitted_cancel_before_arm
+    fixture_fact "$B" complete completed verified '[]' v1.1.0
+    run cli release-evidence classify
+    assert_success
+    jq -e '.blocker==null and .predecessors[0].outcome=="failed_checks"' <<< "$output"
+
+    jq --arg a "$A" '.[$a] += {publication:"blocked",reason:"stale"}' \
+        "$D/facts.json" > "$D/facts-next"
+    mv "$D/facts-next" "$D/facts.json"
+    run --separate-stderr cli release-evidence classify
+    assert_failure 2
+    assert_output ''
+}
+
 @test "a contradictory completion cannot conceal a competing write claim" {
     scenario first_covering_release
     fixture_fact "$A" uncertain unresolved possible_write

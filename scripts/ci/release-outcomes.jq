@@ -61,6 +61,30 @@ def admitted_failure:
     (.build|passed) and (.ready|passed) and (.writer|failed) and
     any(.writer.steps[]; .name=="Admit publication" and passed);
 
+# A verified completion can stand in for expired proof, but not contradict
+# an authenticated validation entitlement. A failed validation can explain
+# historical folding only before the first successful validation.
+def contradicts_fold:
+    .fact as $fact |
+    executions as $attempts |
+    ($attempts | map(.build|passed) | index(true)) as $first_validation |
+    if $first_validation==null then false
+    else
+        any($attempts[:$first_validation][];
+            .terminal and (.build|failed) and
+            (.writer==null or .writer.conclusion=="skipped")) as $failed_before_validation |
+        if $fact.publication=="blocked" then
+            # A retry that reports verified inclusion can be blocked from
+            # writing after the predecessor was already folded.
+            $fact.covering_release==null or ($failed_before_validation|not)
+        elif $failed_before_validation then false
+        else
+            any($attempts[]; .terminal and admitted_failure and
+                (if $fact.publication=="failed_zero" then zero_proved($fact)
+                 else any(.writer.steps[]; mutation and passed)|not end)) | not
+        end
+    end;
+
 def state($fact):
     executions as $executions |
     any($executions[]; .build|passed) as $validated |
@@ -124,9 +148,11 @@ def classify($facts):
     (if $prior==null then 0 else ($pushes|map(.after)|index($prior.after))+1 end) as $start |
     if $disposition!=null then
         ($pushes|map(.after)|index($cover.after)) as $cover_index |
-        if any($pushes[$start:$cover_index][]; .fact |
-            (.writes|IN("partial","uncertain")) or
-            (.covering_release!=null and .covering_release!=$cover.fact.covering_release))
+        if any($pushes[$start:$cover_index][];
+            (.fact |
+                (.writes|IN("partial","uncertain")) or
+                (.covering_release!=null and .covering_release!=$cover.fact.covering_release)) or
+            contradicts_fold)
         then error("predecessor evidence contradicts covering release") else . end |
         # Verified completion establishes which original Activity ranges were
         # folded. For exact replay, revalidate those ranges offline; subsequent
