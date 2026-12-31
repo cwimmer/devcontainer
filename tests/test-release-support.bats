@@ -308,6 +308,73 @@ setup() {
     ' <<< "$output"
 }
 
+@test "verified completion restores folds after lost Git acknowledgement or local Git-only recovery" {
+    scenario admitted_cancel_before_arm
+    fixture_clock 72 1 '2026-12-30T16:00:00Z' '2026-12-30T16:01:00Z'
+    fixture_fact "$B" complete completed verified '[]' v1.1.0
+    fixture_job "$GITHUB_RUN_ID" 2 815 release success
+    fixture_job "$GITHUB_RUN_ID" 1 813 release failure
+    local jobs="$FIXTURE_API/jobs-$GITHUB_RUN_ID-1"
+    jq '(.jobs[] | select(.name=="release") | .steps[]) |=
+        (.conclusion=(if .name=="git-final" then "failure" else "success" end))' \
+        "$jobs" > "$D/jobs"
+    mv "$D/jobs" "$jobs"
+    fixture_clock "$GITHUB_RUN_ID" 1 '2026-12-30T16:30:00Z' '2026-12-30T16:31:00Z'
+    cli release-evidence collect "$PRIOR_SHA"
+
+    run --separate-stderr cli release-evidence classify
+    assert_failure 2
+    assert_output ''
+    jq --arg b "$B" --arg run_id "$GITHUB_RUN_ID" '
+        .[$b] |= . + {original_context:(.covering_release + {$run_id,
+            start:"2026-12-30T16:29:00Z",end:"2026-12-30T16:32:00Z"})}
+    ' "$D/facts.json" > "$D/context"
+    cp "$D/context" "$D/facts.json"
+    run cli release-evidence classify
+    assert_success
+    jq -e --arg a "$A" '.blocker==null and .disposition.kind=="completed" and
+        .predecessors[0].after==$a and .predecessors[0].outcome=="failed_checks"' <<< "$output"
+
+    # Local recovery had no Actions finalization attempt at all.
+    jq '(.jobs[].steps[] | select(.name=="git-final").conclusion)="skipped"' "$jobs" > "$D/jobs"
+    mv "$D/jobs" "$jobs"
+    cli release-evidence collect "$PRIOR_SHA"
+    run cli release-evidence classify
+    assert_success
+    jq -e '.disposition.kind=="completed" and .predecessors[0].outcome=="failed_checks"' <<< "$output"
+
+    local change
+    for change in '.run_id="81"' '.tag="v1.2.0"' '.start=.end+"x"' \
+        '.end="2026-12-30T16:28:00Z"' '.start="2026-12-30T16:01:00Z"'; do
+        jq --arg b "$B" ".[\$b].original_context |= ($change)" "$D/context" > "$D/facts.json"
+        run --separate-stderr cli release-evidence classify
+        assert_failure 2
+        assert_output ''
+    done
+    jq --arg a "$A" '.[$a].publication="blocked"' "$D/context" > "$D/facts.json"
+    run --separate-stderr cli release-evidence classify
+    assert_failure 2
+    assert_output ''
+}
+
+@test "verified local completion separates a later included retry and rejects conflicting Actions timing" {
+    scenario first_covering_release
+    jq --arg b "$B" '.[$b] |= . + {original_context:(.covering_release + {
+        run_id:"81",start:"2026-12-30T16:40:00Z",end:"2026-12-30T16:41:00Z"})}
+    ' "$D/facts.json" > "$D/context"
+    mv "$D/context" "$D/facts.json"
+    run --separate-stderr cli release-evidence classify
+    assert_failure 2
+    assert_output ''
+
+    fixture_run "$B" 81 8 1 completed
+    cli release-evidence collect "$PRIOR_SHA"
+    run cli release-evidence classify
+    assert_success
+    jq -e --arg b "$B" '.blocker==null and .disposition.kind=="included" and
+        .disposition.sha==$b and .predecessors==[]' <<< "$output"
+}
+
 @test "replay restores a folded predecessor after that predecessor validates on retry" {
     scenario first_covering_release
     # A's second attempt validated and reported inclusion without running a writer.

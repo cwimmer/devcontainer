@@ -61,18 +61,35 @@ def admitted_failure:
     (.build|passed) and (.ready|passed) and (.writer|failed) and
     any(.writer.steps[]; .name=="Admit publication" and passed);
 
-# The tagger date is the push's Activity timestamp, not the time Git accepted
-# the tag. Bracket creation from the first possible Git send to the first
-# acknowledged finalization. An unsuccessful earlier send may have landed.
+# Reconciliation can independently bracket creation by verified absence and
+# matching readback. Bind those observations to this exact completed release.
+def utc:
+    type=="string" and (. as $raw | try (fromdateiso8601|todateiso8601==$raw) catch false);
+
+def check_context:
+    .fact.original_context as $context |
+    if (.fact // {} | has("original_context") | not) or
+       (.fact.writes=="complete" and ($context|{tag,sha})==.fact.covering_release and
+        $context.run_id==(.run.id|tostring) and
+        ($context.start|utc) and ($context.end|utc) and $context.start<=$context.end)
+    then . else error("invalid original completion context") end;
+
+# The tagger date is the push's Activity timestamp. A failed Git send may
+# have landed, and a read-only retry will never acknowledge that send.
 def completion_window:
+    .fact.original_context as $context |
     [.run.attempts[] | gate("release") | select(.!=null) | .started_at as $job_start |
         .steps[] | select(.name=="git-final" and .conclusion!="skipped" and
             (.started_at!=null or .status=="completed")) | . + {$job_start}] as $finals |
     ([$finals[] | select(passed and .completed_at!=null) | .completed_at] | min) as $end |
     [$finals[] | select(.job_start==null or .job_start<=$end)] as $possible |
-    if $end==null or any($possible[]; .started_at==null) then
+    if $end==null and $context!=null then $context | {start,end}
+    elif $end==null or any($possible[]; .started_at==null) then
         error("covering Git creation time is not established")
-    else {start:($possible | map(.started_at) | min),$end} end;
+    else {start:($possible | map(.started_at) | min),$end} |
+        if $context!=null and ($context.start>.end or $context.end<.start)
+        then error("conflicting Git creation windows") else . end
+    end;
 
 def historical_attempts($window):
     [.run.attempts[] | select(queued|not) |
@@ -171,7 +188,7 @@ def competing_blocker($pushes; $current_index):
         else empty end) // null;
 
 def classify($facts):
-    (.pushes | map(. + {fact:$facts[.after]})) as $pushes |
+    (.pushes | map(. + {fact:$facts[.after]} | check_context)) as $pushes |
     .event as $event |
     (first($pushes | to_entries[] |
         select(.value.before==$event.before and .value.after==$event.after) | .key) // null) as $current_index |
