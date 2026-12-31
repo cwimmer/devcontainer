@@ -1574,12 +1574,15 @@ setup() {
         .proposal.id==901 and (.verified|length)==15' "$D/outcome.json"
 }
 
-@test "arming requires the successful binding and its exact artifact marker" {
+@test "arming uses the successful workflow binding without unfinished job steps or logs" {
     artifact_setup
     scenario activate_major
     publication_activation
-    local log="$FIXTURE_API/log-832-33"
-    mv "$log" "$log.saved"
+    local log="$FIXTURE_API/log-832-33" marker
+    marker=$(<"$log")
+    rm "$log"
+    artifact_edit "jobs-$GITHUB_RUN_ID-2" '(.jobs[]|select(.name=="release")).steps=[]'
+    export BIND_OUTCOME=failure BINDING="$marker"
     run cli release-publish arm
     assert_failure
     assert_output --partial 'binding'
@@ -1589,14 +1592,83 @@ setup() {
     assert_line --partial "Pending \`refs/tags/v1.0.0\`"
     assert_line --partial "Pending \`ghcr.io/cwimmer/devcontainer-opencode1:v1.0.0\`"
     assert_equal "$(grep -c '^- .*expected' <<< "$output")" 15
-    sed 's/ 901 / 904 /' "$log.saved" > "$log"
+    BIND_OUTCOME=success BINDING=${marker/ 901 / 904 }
     run cli release-publish arm
     assert_failure
     assert_output --partial 'binding'
-    mv "$log.saved" "$log"
+    BINDING=$marker
+    artifact_edit "jobs-$GITHUB_RUN_ID-2" '(.jobs[]|select(.name=="release")) |= del(.steps)'
     run cli release-publish arm
     assert_success
     test ! -s "$REG/manifest.writes"
+    GITHUB_OUTPUT="$D/binding-output" bash "$CI_SCRIPTS/release-artifacts.sh" bind release > "$D/binding-stdout"
+    assert_equal "$(<"$D/binding-output")" "binding=$marker"
+    assert_equal "$(<"$D/binding-stdout")" "$marker"
+}
+
+@test "arming refuses fresh preparation after a native producer binding disappears" {
+    artifact_setup
+    scenario activate_major
+    publication_activation
+    local job step
+    read -r job step < <(jq -r '.producers.arm64|[.job_id,.step_number]|@tsv' "$D/selection.json")
+    rm "$FIXTURE_API/log-$job-$step"
+    run cli release-publish arm
+    assert_failure
+    assert_output --partial 'binding'
+    test ! -e "$D/armed.json"
+    test ! -s "$REG/manifest.writes"
+}
+
+@test "a cancelled successfully armed writer with every mutation skipped folds on a successor" {
+    history_142
+    cli release-publish arm
+    history_end cancel
+    artifact_edit jobs-92-1 '(.jobs[].steps[]|select(.name=="armed")).conclusion="success"'
+    successor_ready
+    jq -e --arg a "$A" '.[$a] | .writes=="zero" and .publication=="failed_zero" and
+        any(.proof[];.basis=="all_skipped")' "$D/facts.json"
+    jq -e '.predecessors[0].outcome=="failed_checks"' "$D/classification.json"
+    jq -e '.proposed_version=="v1.5.0"' "$D/result.json"
+}
+
+@test "a proven pre-send alias read failure can resume when access is restored" {
+    artifact_setup
+    scenario activate_major
+    publication_activation
+    run publish_until 4 denied_read
+    assert_failure
+    assert_output --partial 'cannot read destination'
+    jq -e '.phase=="registry-04" and .request==null and .reason=="authority"' "$D/outcome.json"
+    local native
+    native=$(jq -er .producers.amd64.id "$D/release.json")
+    # shellcheck disable=SC2016
+    artifact_edit "artifacts-$GITHUB_RUN_ID" --argjson id "$native" '(.artifacts[]|select(.id==$id)).expired=true'
+    rm "$FIXTURE_API/zip-$native"
+    fresh_runner
+    run retry_run
+    assert_success
+    assert_equal "$(wc -l < "$REG/manifest.writes")" 14
+    assert_equal "$("$REAL_GIT" --git-dir="$REMOTE" rev-parse 'v1.0.0^{}')" "$after"
+}
+
+@test "partial recovery refuses a replaced prior annotated tag with identical exact images" {
+    history_142
+    cli release-publish arm
+    cli release-publish write 1
+    history_end partial
+    local replacement
+    replacement=$({
+        "$REAL_GIT" --git-dir="$REMOTE" cat-file tag refs/tags/v1.4.2
+        printf '\nDifferent annotation; same machine metadata.\n'
+    } | "$REAL_GIT" --git-dir="$REMOTE" mktag)
+    "$REAL_GIT" --git-dir="$REMOTE" update-ref refs/tags/v1.4.2 "$replacement"
+    history_begin 92 03
+    run cli release-prepare ready
+    assert_failure
+    assert_output --partial frozen_baseline_drift
+    assert_output --partial "$A"
+    assert_equal "$(wc -l < "$REG/manifest.writes")" 1
 }
 
 @test "ready uses v1.4.2 as its discovery bound without completed release archives" {

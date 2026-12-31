@@ -431,6 +431,11 @@ arm() {
         if [[ -s $fresh/facts.json ]]; then cp -- "$fresh/facts.json" "$destination/facts.json"; fi
         fail prearm_binding_verification_failed
     fi
+    if [[ $operation == prepare ]]; then
+        jq -e --slurpfile frozen "$bundle" '
+            (.producers|map_values({id,digest,job_id,attempt}))==$frozen[0].data.producers
+        ' "$fresh/selection.json" >/dev/null || fail stale_prearm_producers
+    fi
     local projection='{bundles,resumes,outcomes,historical:(.historical // [])} |
         map_values(map(if type=="object" then del(.archive,.proof) else . end))'
     jq -cS "$projection" "$destination/selection.json" > "$scratch/old-artifacts"

@@ -196,6 +196,10 @@ read_attempt_jobs() {
             (.started_at==null or .completed_at==null or .started_at<=.completed_at) and
             (.started_at==null or $parent.started_at==null or .started_at>=$parent.started_at) and
             (.completed_at==null or $parent.completed_at==null or .completed_at<=$parent.completed_at);
+        # Live publication authenticates Bind through the workflow. Missing
+        # step detail is tolerated only for its still-running job.
+        map(if .name=="release" and .status=="in_progress" and .steps==null then .steps=[]
+            else . end) |
         select((length>0 or $queued) and (unique_by(.id|tostring)|length)==length and
             all(.[]; . as $job | (.id|posint) and (.run_id|posint and tostring==$id) and
                 .head_sha==$sha and .run_attempt==$attempt and compatible_with($meta[0]) and

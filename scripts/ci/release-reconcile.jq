@@ -9,6 +9,10 @@ def gate($name):
     if length<=1 then first // null else error("ambiguous job: \($name)") end;
 def step($name): [.steps[]|select(.name==$name)] | if length==1 then .[0] else null end;
 def phase($n): if $n==15 then "git-final" else "registry-\(if $n<10 then "0" else "" end)\($n)" end;
+def pre_send($n):
+    .phase==phase($n) and .request==null and
+    (.reason|IN("failed_before_send","cancelled_before_send","authority","stale","collision",
+        "blocked_predecessor","invalid_evidence")) and all(.verified[]; .ordinal<$n);
 def writes:
     [.steps[]? | select(.name|test("^(registry-(0[1-9]|1[0-4])|git-final)\\z"))] | sort_by(.number);
 def exact_steps:
@@ -70,7 +74,7 @@ def evaluated($checked):
         else
             (if (admitted and (.writer|failed)) and
                 (($r.reason|IN("cancelled_before_send","failed_before_send")) or
-                    ($r==null and (.writer|step("armed")|skipped) and
+                    ($r==null and (.writer|step("armed")|passed or skipped) and
                         all(.writer.steps[];.conclusion!="failure"))) then
                 ($r.reason // (if .writer.conclusion=="cancelled" then "cancelled_before_send"
                                else "failed_before_send" end))
@@ -96,21 +100,21 @@ def evaluated($checked):
         elif $started==1 and $verified==0 and (.writer|failed) and ($r.reason=="definitive_rejection" and
             $checked[.receipt.id|tostring].rejected) then
             {fold:true,proof:proof("rejected";.writer;[$m[0]];(.receipt|ref);$r.reason)}
-        elif $started==1 and $verified==0 and (.writer|failed) and
-            ($r.reason|IN("failed_before_send","cancelled_before_send","authority","stale","collision",
-                "blocked_predecessor","invalid_evidence")) and
-            $r.phase==phase(1) and $r.request==null and $r.verified==[] then
+        elif $started==1 and $verified==0 and (.writer|failed) and ($r|pre_send(1)) then
             ($r.reason|IN("failed_before_send","cancelled_before_send")) as $fold |
             {$fold,blocked:($fold|not),proof:proof("pre_send";.writer;[$m[0]];(.receipt|ref);$r.reason)}
         else
-            {owner:.owner,$started,verified:([$verified,(($r.verified // [])|map(.ordinal)|max // 0)]|max),
+            # A failure before invoking the client cannot move this
+            # destination. Keep earlier attempts' lower bounds intact.
+            (if $verified<$started and ($r|pre_send($started)) then $started-1 else $started end) as $possible |
+            {owner:.owner,started:$possible,verified:([$verified,(($r.verified // [])|map(.ordinal)|max // 0)]|max),
                 job_id:.writer.id,artifact:(.archive|ref),
                 outcome:(.receipt|if .==null then null else ref end),
                 steps:($m[0:$started]|map(.number)),
                 readback_end:(if any($r.verified[]?; .ordinal==15) then
                     (.writer|step("Collect outcome")|.completed_at) else null end),
-                uncertain_aliases:(if $started>3 and $started<15 and $started>$verified
-                    and all($r.verified[]?; .ordinal!=$started) then [$started] else [] end)}
+                uncertain_aliases:(if $possible>3 and $possible<15 and $possible>$verified
+                    and all($r.verified[]?; .ordinal!=$possible) then [$possible] else [] end)}
         end
     end | . + {attempt:$x.attempt};
 def targets: .data.targets | .registry + [.git];
@@ -301,8 +305,8 @@ def crosscheck($i;$s;$e;$observed):
             .data.event.after) // $e.event.after) as $sha |
         .[$sha]=stop("unexplained_destination_drift") + {
             targets:[$drift[] as $ref | {$ref,expected:$expected[$ref],observed:$observed[$ref]}]}
-    elif ($pending|length)==1 and any($pending[0]|targets[];
-        . as $target | $expected[$target.ref]!=$target.prior) then
+    elif ($pending|length)==1 and ($pending[0].data.baseline.prior_release!=$history.prior or
+        any($pending[0]|targets[]; . as $target | $expected[$target.ref]!=$target.prior)) then
         .[$pending[0].data.event.after]=stop("frozen_baseline_drift")
     else . end;
 

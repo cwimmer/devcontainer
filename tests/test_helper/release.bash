@@ -1229,7 +1229,7 @@ fresh_runner() {
     cd "$REPO_ROOT" || return
     export PATH="$RELEASE_TEST_PATH"
     unset HOME XDG_CONFIG_HOME GH_CONFIG_DIR GITHUB_EVENT_PATH GITHUB_STEP_SUMMARY GITHUB_OUTPUT
-    unset READY_ACTION ADMISSION_B64 ADMISSION_SHA256 ARTIFACT_ID ARTIFACT_DIGEST GH_TOKEN
+    unset READY_ACTION ADMISSION_B64 ADMISSION_SHA256 ARTIFACT_ID ARTIFACT_DIGEST BIND_OUTCOME BINDING GH_TOKEN
     unset DELAY_PUT REJECT_PUT LOSE_REPLY GIT_LOSE_REPLY DENY D CI_SCRIPTS OUT layout
     # Remove the runner; GitHub API and bare Git, and registry data are
     # emulated services at separate paths. Regenerate the local adapters.
@@ -1430,8 +1430,13 @@ history_upload() {
 }
 
 fixture_live_binding() {
-    local kind=$1 job=$2 bind=$3 try=$GITHUB_RUN_ATTEMPT
-    bash "$CI_SCRIPTS/release-artifacts.sh" bind "$kind" > "$FIXTURE_API/log-$job-$((try*10+bind))" || return
+    local kind=$1 job=$2 bind=$3 try=$GITHUB_RUN_ATTEMPT outputs="$D/fixture-bind-outputs"
+    : > "$outputs"
+    GITHUB_OUTPUT="$outputs" bash "$CI_SCRIPTS/release-artifacts.sh" bind "$kind" \
+        > "$FIXTURE_API/log-$job-$((try*10+bind))" || return
+    export BIND_OUTCOME=success BINDING
+    BINDING=$(sed -n 's/^binding=//p' "$outputs")
+    [[ -n $BINDING ]] || return 1
     # shellcheck disable=SC2016
     artifact_edit "jobs-$GITHUB_RUN_ID-$try" --arg kind "$kind" --argjson n "$((try*10+bind))" '
         (.jobs[]|select(.name=="release")).steps = (

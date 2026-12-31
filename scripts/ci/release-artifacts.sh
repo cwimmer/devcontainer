@@ -151,7 +151,7 @@ stage_native() {
 }
 
 emit_binding() {
-    local kind=$1 arch='' live_event digest
+    local kind=$1 arch='' live_event digest marker
     valid_kind "$kind" || refuse 'unknown binding kind'
     live_context
     if [[ $kind == native ]]; then
@@ -160,7 +160,10 @@ emit_binding() {
     fi
     [[ ${ARTIFACT_ID-} =~ $positive ]] || refuse 'invalid binding artifact ID'
     digest=$(normalize_digest "${ARTIFACT_DIGEST-}") || refuse 'invalid binding archive digest'
-    printf 'RM024_ARTIFACT %s %s %s\n' "$(artifact_name "$kind" "$GITHUB_RUN_ATTEMPT" "$arch")" "$ARTIFACT_ID" "$digest"
+    printf -v marker 'RM024_ARTIFACT %s %s %s' \
+        "$(artifact_name "$kind" "$GITHUB_RUN_ATTEMPT" "$arch")" "$ARTIFACT_ID" "$digest"
+    if [[ -n ${GITHUB_OUTPUT-} ]]; then printf 'binding=%s\n' "$marker" >> "$GITHUB_OUTPUT"; fi
+    printf '%s\n' "$marker"
 }
 
 # Read the redirect ourselves. Neither the credential nor the signed URL is
@@ -444,24 +447,19 @@ completed_without_archives() {
 
 select_artifacts() {
     local mode=$1 verified event run_number push original original_run candidate kind arch
-    local arming=null
+    local arming=null verify_native=false
     rm -f -- "$destination/selection.json" "$destination/records-amd64.json" "$destination/records-arm64.json"
     read_collected
     if [[ $mode == arming ]]; then
-        local name id digest writer binding
+        local name id digest marker
         IFS=$'\t' read -r name id digest < <(jq -er '[.name,(.id|tostring),.digest]|@tsv' "$destination/arming.json")
         arming=$(verify_live_upload "$name" "$id" "$digest") || refuse 'invalid current upload during arming'
-        writer=$(jq -ce --argjson upload "$arming" '
-            [.pushes[].run.attempts[] | select(.run_attempt==$upload.attempt) | .jobs[] |
-                select(.id==$upload.job_id and .name=="release" and .status=="in_progress")] |
-            select(length==1) | .[0]
-        ' "$dir/collected") || refuse 'missing current writer for binding'
-        binding=$(read_binding "${name%%-*}" '' "$writer" "$GITHUB_RUN_ATTEMPT") || exit 2
-        jq -en --argjson upload "$arming" --argjson binding "$binding" --argjson writer "$writer" '
-            ($binding|del(.step_number))==$upload and
-            all($writer.steps[] | select(.name=="armed" or (.name|test("^(registry-|git-final$)")));
-                .number>$binding.step_number)
-        ' >/dev/null || refuse 'current upload disagrees with its binding'
+        marker=$(jq -er '"RM024_ARTIFACT \(.name) \(.id) \(.digest)"' <<< "$arming")
+        [[ ${BIND_OUTCOME-} == success && ${BINDING-} == "$marker" ]] ||
+            refuse 'current upload requires a successful matching workflow binding'
+        if [[ $name == release-* ]]; then verify_native=true; fi
+    elif [[ $mode == all ]]; then
+        verify_native=true
     fi
     read -r original original_run < <(jq -r '
         .event.after as $after | .pushes[] | select(.after==$after) | [$after,(.run.id|tostring)] | @tsv
@@ -478,7 +476,7 @@ select_artifacts() {
             jq -c .after <<< "$push" >> "$dir/historical"
             continue
         fi
-        if [[ $mode == all && $context == "$original" ]]; then
+        if [[ $verify_native == true && $context == "$original" ]]; then
             native_candidates "$push" >> "$dir/candidates" || refuse 'no successful aggregate and matching native producers'
         fi
         while IFS= read -r candidate; do
