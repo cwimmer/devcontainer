@@ -203,6 +203,25 @@ fixture_job() {
     ' "$path" > "$D/jobs" && mv "$D/jobs" "$path"
 }
 
+fixture_clock() {
+    local path="$FIXTURE_API/jobs-$1-$2" start=$3 finish=$4
+    jq --arg started_at "$start" --arg completed_at "$finish" '
+        def times:
+            . + {$started_at,completed_at:(if .status=="completed" then $completed_at else null end)};
+        .jobs |= map(times | .steps |= map(times))
+    ' "$path" > "$D/jobs" && mv "$D/jobs" "$path"
+}
+
+fixture_git_final() {
+    local id=${1:-$GITHUB_RUN_ID}
+    local path="$FIXTURE_API/jobs-$id-1"
+    fixture_job "$id" 1 813 release success || return
+    jq '(.jobs[]|select(.name=="release")|.steps[]|select(.name=="git-final")|
+           .conclusion)="success"' "$path" > "$D/jobs" &&
+        mv "$D/jobs" "$path" &&
+        fixture_clock "$id" 1 '2026-12-30T16:30:00Z' '2026-12-30T16:31:00Z'
+}
+
 fixture_fact() {
     local sha=$1 writes=$2 publication=$3 reason=$4 proof=${5:-[]} tag=${6-}
     jq --arg sha "$sha" --arg writes "$writes" --arg publication "$publication" \
@@ -305,7 +324,10 @@ classification_fixture() {
         first_covering_release)
             fixture_fact "$A" zero not_admitted validation "$unreachable" || return
             fixture_fact "$B" complete completed verified '[]' v1.1.0 || return
-            fixture_fact "$tip" complete completed verified '[]' v1.1.1 ;;
+            fixture_fact "$tip" complete completed verified '[]' v1.1.1 || return
+            fixture_git_final 81 || return
+            fixture_clock 72 1 '2026-12-30T16:00:00Z' '2026-12-30T16:01:00Z' || return
+            fixture_clock 72 2 '2026-12-30T17:00:00Z' '2026-12-30T17:01:00Z' ;;
         failed_retry_after_block)
             fixture_job 72 1 702 publication_ready failure || return
             fixture_job 72 2 704 build failure || return

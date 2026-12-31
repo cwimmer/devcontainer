@@ -61,28 +61,69 @@ def admitted_failure:
     (.build|passed) and (.ready|passed) and (.writer|failed) and
     any(.writer.steps[]; .name=="Admit publication" and passed);
 
-# A verified completion can stand in for expired proof, but not contradict
-# an authenticated validation entitlement. A failed validation can explain
-# historical folding only before the first successful validation.
-def contradicts_fold:
+# The tagger date is the push's Activity timestamp, not the time Git accepted
+# the tag. Bracket creation from the first possible Git send to the first
+# acknowledged finalization. An unsuccessful earlier send may have landed.
+def completion_window:
+    [.run.attempts[] | gate("release") | select(.!=null) | .started_at as $job_start |
+        .steps[] | select(.name=="git-final" and .conclusion!="skipped" and
+            (.started_at!=null or .status=="completed")) | . + {$job_start}] as $finals |
+    ([$finals[] | select(passed and .completed_at!=null) | .completed_at] | min) as $end |
+    [$finals[] | select(.job_start==null or .job_start<=$end)] as $possible |
+    if $end==null or any($possible[]; .started_at==null) then
+        error("covering Git creation time is not established")
+    else {start:($possible | map(.started_at) | min),$end} end;
+
+def historical_attempts($window):
+    [.run.attempts[] | select(queued|not) |
+        . as $attempt |
+        [.jobs[] | select(.conclusion!="skipped" and
+            (.started_at!=null or (.status|IN("completed","in_progress"))))] as $executed |
+        if ($executed|length)==0 or any($executed[]; .started_at==null) then
+            error("predecessor attempt start is not established")
+        elif all($executed[]; .started_at>$window.end) then
+            {side:"after"}
+        elif .status=="completed" and
+            all($executed[]; .completed_at!=null and .completed_at<$window.start) then
+            {side:"before",$attempt}
+        else error("predecessor attempt overlaps covering Git creation") end
+    ] as $timeline |
+    ($timeline|map(.side=="after")) as $order |
+    if $order!=($order|sort) then
+        error("predecessor attempt order contradicts job times")
+    else [$timeline[] | select(.side=="before") | .attempt] end;
+
+def historical_publisher_failure($fact; $later_retry):
+    admitted_failure and zero_proved($fact) and
+    (if $fact.publication=="failed_zero" and ($later_retry|not) then true
+     else
+        . as $execution |
+        # The aggregate may now report inclusion. Only this attempt's
+        # confirmed termination (or a cancellation before arming) qualifies.
+        ((.writer.conclusion=="cancelled") and
+            any(.writer.steps[]; .name=="armed" and .conclusion=="skipped")) or
+        any($fact.proof[]; . as $proof |
+            .attempt==$execution.attempt and .job_id==$execution.writer.id and
+            (.reason|IN("cancelled_before_send","failed_before_send","definitive_rejection")) and
+            ($execution|zero_proved($fact + {proof:[$proof]})))
+     end);
+
+def historical_fold($window):
     .fact as $fact |
+    historical_attempts($window) as $past |
+    (([.run.attempts[] | select(queued|not)]|length)>($past|length)) as $later_retry |
+    .run.attempts=$past |
     executions as $attempts |
-    ($attempts | map(.build|passed) | index(true)) as $first_validation |
-    if $first_validation==null then false
+    ($attempts | map(select(.build|passed)|.build.id) | last // null) as $validation |
+    if $validation==null then
+        any($attempts[]; .terminal and (.build|failed)) and
+        all($attempts[]; .writer==null or .writer.conclusion=="skipped")
+    elif $fact.publication=="blocked" and ($later_retry|not) then false
     else
-        any($attempts[:$first_validation][];
-            .terminal and (.build|failed) and
-            (.writer==null or .writer.conclusion=="skipped")) as $failed_before_validation |
-        if $fact.publication=="blocked" then
-            # A retry that reports verified inclusion can be blocked from
-            # writing after the predecessor was already folded.
-            $fact.covering_release==null or ($failed_before_validation|not)
-        elif $failed_before_validation then false
-        else
-            any($attempts[]; .terminal and admitted_failure and
-                (if $fact.publication=="failed_zero" then zero_proved($fact)
-                 else any(.writer.steps[]; mutation and passed)|not end)) | not
-        end
+        all($attempts[]; .writer==null or .writer.conclusion=="skipped" or zero_proved($fact)) and
+        $attempts[-1].ready.id as $readiness |
+        any($attempts[]; .build.id==$validation and .ready.id==$readiness and
+            historical_publisher_failure($fact; $later_retry))
     end;
 
 def state($fact):
@@ -148,12 +189,15 @@ def classify($facts):
     (if $prior==null then 0 else ($pushes|map(.after)|index($prior.after))+1 end) as $start |
     if $disposition!=null then
         ($pushes|map(.after)|index($cover.after)) as $cover_index |
-        if any($pushes[$start:$cover_index][];
-            (.fact |
-                (.writes|IN("partial","uncertain")) or
-                (.covering_release!=null and .covering_release!=$cover.fact.covering_release)) or
-            contradicts_fold)
-        then error("predecessor evidence contradicts covering release") else . end |
+        $pushes[$start:$cover_index] as $covered |
+        if ($covered|length)>0 then
+            ($cover|completion_window) as $window |
+            if any($covered[];
+                (.fact | (.writes|IN("partial","uncertain")) or
+                    (.covering_release!=null and .covering_release!=$cover.fact.covering_release)) or
+                (historical_fold($window)|not))
+            then error("predecessor evidence contradicts covering release") else . end
+        else . end |
         # Verified completion establishes which original Activity ranges were
         # folded. For exact replay, revalidate those ranges offline; subsequent
         # attempts and expired receipts cannot change their historical outcome.

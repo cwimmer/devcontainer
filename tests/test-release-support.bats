@@ -276,6 +276,27 @@ setup() {
     ' <<< "$output"
 }
 
+@test "collect retains authenticated job and step timestamps" {
+    scenario first_covering_release
+    jq -e '
+        .pushes[1].run.attempts[0].jobs[] | select(.name=="release") |
+        .started_at=="2026-12-30T16:30:00Z" and .completed_at=="2026-12-30T16:31:00Z" and
+        any(.steps[]; .name=="git-final" and
+            .started_at=="2026-12-30T16:30:00Z" and .completed_at=="2026-12-30T16:31:00Z")
+    ' "$D/evidence.json"
+}
+
+@test "collect rejects a Git finalization timestamp outside its authenticated job" {
+    scenario first_covering_release
+    jq '(.jobs[]|select(.name=="release")|.steps[]|select(.name=="git-final")|
+           .started_at)="2026-12-30T16:29:59Z"' "$FIXTURE_API/jobs-81-1" > "$D/jobs"
+    mv "$D/jobs" "$FIXTURE_API/jobs-81-1"
+    run cli release-evidence collect "$PRIOR_SHA"
+    assert_failure 2
+    assert_output --partial 'invalid or missing jobs for attempt 1'
+    test ! -e "$D/evidence.json"
+}
+
 @test "a completed original push replays its own release before later completions" {
     scenario first_covering_release
     fixture_fact "$A" complete completed verified '[]' v1.0.1
@@ -314,6 +335,9 @@ setup() {
     export GITHUB_SHA=$B GITHUB_RUN_ID=81 GITHUB_RUN_NUMBER=8
     fixture_run "$B" 81 8 2 in_progress
     fixture_job 81 2 812 build success
+    fixture_git_final 81
+    fixture_clock 72 1 '2026-12-30T16:00:00Z' '2026-12-30T16:01:00Z'
+    fixture_clock 72 2 '2026-12-30T17:00:00Z' '2026-12-30T17:01:00Z'
     jq --arg before "$A" --arg after "$B" '. + {$before,$after}' "$GITHUB_EVENT_PATH" > "$D/event-original"
     mv "$D/event-original" "$GITHUB_EVENT_PATH"
     cli release-evidence collect "$PRIOR_SHA"
@@ -332,11 +356,100 @@ setup() {
     ' <<< "$output"
 }
 
+@test "replay rejects a block before Git creation despite a later included retry" {
+    scenario admitted_cancel_before_arm
+    fixture_run "$A" 72 7 3 completed
+    fixture_job 72 1 701 build failure
+    fixture_job 72 2 702 build success
+    fixture_job 72 2 703 publication_ready failure
+    fixture_job 72 3 704 build success
+    fixture_job 72 3 705 publication_ready success
+    fixture_clock 72 1 '2026-12-30T16:00:00Z' '2026-12-30T16:01:00Z'
+    fixture_clock 72 2 '2026-12-30T16:15:00Z' '2026-12-30T16:16:00Z'
+    fixture_clock 72 3 '2026-12-30T17:00:00Z' '2026-12-30T17:01:00Z'
+    fixture_git_final
+    fixture_fact "$B" complete completed verified '[]' v1.1.0
+    jq --arg a "$A" --arg b "$B" '
+        .[$a]={writes:"zero",publication:"blocked",reason:"already_included",proof:[],
+            covering_release:{tag:"v1.1.0",sha:$b}}
+    ' "$D/facts.json" > "$D/facts-next"
+    mv "$D/facts-next" "$D/facts.json"
+    cli release-evidence collect "$PRIOR_SHA"
+
+    run --separate-stderr cli release-evidence classify
+    assert_failure 2
+    assert_output ''
+
+    # The same attempts cannot establish entitlement when the clocks overlap.
+    fixture_clock 72 2 '2026-12-30T16:30:00Z' '2026-12-30T16:31:00Z'
+    cli release-evidence collect "$PRIOR_SHA"
+    run --separate-stderr cli release-evidence classify
+    assert_failure 2
+    assert_output ''
+}
+
+@test "replay keeps verified zero-write failure before Git creation despite a later included retry" {
+    scenario admitted_cancel_before_arm
+    fixture_run "$A" 72 7 2 completed
+    fixture_job 72 1 701 build success
+    fixture_job 72 1 702 publication_ready success
+    fixture_job 72 1 703 release cancelled
+    fixture_job 72 2 704 build success
+    fixture_job 72 2 705 publication_ready success
+    fixture_clock 72 1 '2026-12-30T16:00:00Z' '2026-12-30T16:01:00Z'
+    fixture_clock 72 2 '2026-12-30T17:00:00Z' '2026-12-30T17:01:00Z'
+    fixture_git_final
+    fixture_fact "$B" complete completed verified '[]' v1.1.0
+    jq --arg a "$A" --arg b "$B" '
+        .[$a] += {publication:"blocked",reason:"already_included",covering_release:{tag:"v1.1.0",sha:$b}}
+    ' "$D/facts.json" > "$D/facts-next"
+    mv "$D/facts-next" "$D/facts.json"
+    cli release-evidence collect "$PRIOR_SHA"
+
+    run cli release-evidence classify
+    assert_success
+    jq -e '.blocker==null and .predecessors[0].outcome=="failed_checks"' <<< "$output"
+
+    # A verified receipt also supports an actual failure, not just cancellation.
+    jq '(.jobs[]|select(.name=="release")|.conclusion)="failure"' \
+        "$FIXTURE_API/jobs-72-1" > "$D/jobs"
+    mv "$D/jobs" "$FIXTURE_API/jobs-72-1"
+    jq --arg a "$A" '.[$a].proof[0].reason="failed_before_send"' \
+        "$D/facts.json" > "$D/facts-next"
+    mv "$D/facts-next" "$D/facts.json"
+    cli release-evidence collect "$PRIOR_SHA"
+    run cli release-evidence classify
+    assert_success
+    jq -e '.blocker==null and .predecessors[0].outcome=="failed_checks"' <<< "$output"
+
+    # A replacement readiness gate blocked before creation even though it
+    # reused the original build and that earlier publisher wrote nothing.
+    jq '.jobs |= map(select(.name!="build") |
+            if .name=="publication_ready" then .conclusion="failure" else . end) |
+        .total_count=(.jobs|length)' "$FIXTURE_API/jobs-72-2" > "$D/jobs"
+    mv "$D/jobs" "$FIXTURE_API/jobs-72-2"
+    fixture_clock 72 2 '2026-12-30T16:15:00Z' '2026-12-30T16:16:00Z'
+    cli release-evidence collect "$PRIOR_SHA"
+    run --separate-stderr cli release-evidence classify
+    assert_failure 2
+    assert_output ''
+
+    # The otherwise eligible replay must stop if the later attempt might
+    # have happened before the tag was created.
+    fixture_clock 72 2 '2026-12-30T16:31:00Z' '2026-12-30T16:32:00Z'
+    cli release-evidence collect "$PRIOR_SHA"
+    run --separate-stderr cli release-evidence classify
+    assert_failure 2
+    assert_output ''
+}
+
 @test "replay revalidates an invalid folded range without retained predecessor proofs" {
     scenario invalid_ancestor
     git tag -a v1.1.0 "$B" -m 'Fixture release B'
     git push origin refs/tags/v1.1.0
     fixture_fact "$B" complete completed verified '[]' v1.1.0
+    fixture_git_final
+    fixture_clock 72 1 '2026-12-30T16:00:00Z' '2026-12-30T16:01:00Z'
     jq --arg a "$A" 'del(.[$a])' "$D/facts.json" > "$D/facts-next"
     mv "$D/facts-next" "$D/facts.json"
     cli release-evidence collect "$PRIOR_SHA"
@@ -362,6 +475,8 @@ setup() {
     fixture_fact "$A" zero blocked blocked_predecessor \
         '[{"attempt":1,"job_id":702,"steps":[],"basis":"unreachable"}]'
     fixture_fact "$B" complete completed verified '[]' v1.1.0
+    fixture_git_final
+    fixture_clock 72 1 '2026-12-30T16:00:00Z' '2026-12-30T16:01:00Z'
     cli release-evidence collect "$PRIOR_SHA"
 
     run --separate-stderr cli release-evidence classify
@@ -380,6 +495,9 @@ setup() {
 @test "replay distinguishes a foldable publisher cancellation from a post-admission block" {
     scenario admitted_cancel_before_arm
     fixture_fact "$B" complete completed verified '[]' v1.1.0
+    fixture_git_final
+    fixture_clock 72 1 '2026-12-30T16:00:00Z' '2026-12-30T16:01:00Z'
+    cli release-evidence collect "$PRIOR_SHA"
     run cli release-evidence classify
     assert_success
     jq -e '.blocker==null and .predecessors[0].outcome=="failed_checks"' <<< "$output"

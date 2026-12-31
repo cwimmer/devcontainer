@@ -240,7 +240,15 @@ collect_run() {
         read_pages "actions/runs/$id/attempts/$attempt/jobs" 'per_page=100' jobs "$dir/jobs"
         jq -esc --arg id "$id" --arg sha "$sha" --argjson attempt "$attempt" --argjson queued "$queued" \
             --slurpfile meta "$dir/attempt" "$json_defs"'
-            def compatible_with($parent): state and ($parent.status!="completed" or .status=="completed");
+            def utc:
+                .==null or (type=="string" and
+                    (. as $raw | try (fromdateiso8601|todateiso8601==$raw) catch false));
+            def compatible_with($parent):
+                state and ($parent.status!="completed" or .status=="completed") and
+                (.started_at|utc) and (.completed_at|utc) and
+                (.started_at==null or .completed_at==null or .started_at<=.completed_at) and
+                (.started_at==null or $parent.started_at==null or .started_at>=$parent.started_at) and
+                (.completed_at==null or $parent.completed_at==null or .completed_at<=$parent.completed_at);
             select((length>0 or $queued) and (unique_by(.id|tostring)|length)==length and
                 all(.[]; . as $job | (.id|posint) and (.run_id|posint and tostring==$id) and
                     .head_sha==$sha and .run_attempt==$attempt and compatible_with($meta[0]) and
@@ -248,7 +256,8 @@ collect_run() {
                     (.steps|type=="array" and (unique_by(.number)|length)==length and
                         all(.[]; (.number|posint) and (.name|type=="string" and length>0) and
                             compatible_with($job))))) |
-            $meta[0] + {jobs:map({id,name,status,conclusion,steps:(.steps|map({name,number,status,conclusion}))})}
+            $meta[0] + {jobs:map({id,name,status,conclusion,started_at,completed_at,
+                steps:(.steps|map({name,number,status,conclusion,started_at,completed_at}))})}
         ' "$dir/jobs" >> "$dir/attempts" 2>/dev/null || refuse "invalid or missing jobs for attempt $attempt"
     done
     jq -es '[.[].jobs[].id|tostring] | (unique|length)==length' "$dir/attempts" >/dev/null ||
