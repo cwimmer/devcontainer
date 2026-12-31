@@ -16,6 +16,7 @@ files=(
     "$repo/tests/test-full-validation-support.bats"
     "$repo/tests/test-runner-server-support.bats"
     "$repo/tests/test-native-ci-support.bats"
+    "$repo/tests/test-release-support.bats"
     "$repo/tests/test-source-runner-support.bats"
 )
 if (( $# )); then

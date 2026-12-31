@@ -51,6 +51,13 @@ assert_rejected_selection() {
     assert_rejected_selection 'usage:' run-source-tests.sh --bogus
 }
 
+@test "focused source runner selects the release suite by its checkout path" {
+    run run_source_runner run-bats.sh tests/test-release-support.bats
+    assert_success
+    assert_runner_events check bats
+    assert_runner_bats_args "$runner_checkout/tests/test-release-support.bats"
+}
+
 @test "source runner stops at the first failing stage" {
     local stage
     local -a attempted=()

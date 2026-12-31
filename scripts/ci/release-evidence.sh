@@ -1,0 +1,325 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export LC_ALL=C GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1
+
+readonly repo=cwimmer/devcontainer main_ref=refs/heads/main
+readonly remote="https://github.com/$repo.git" api="repos/$repo"
+readonly workflow=image-build.yaml
+scripts=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=scripts/ci/release-history.sh
+source "$scripts/release-history.sh"
+
+# jq variables are intentionally not expanded by Bash.
+# shellcheck disable=SC2016
+readonly json_defs='
+    def sha: type=="string" and test("^[0-9a-f]{40}\\z") and .!="0"*40;
+    def posint: type=="number" and (tostring|test("^[1-9][0-9]*\\z"));
+    def state:
+        (.status|IN("completed","in_progress","queued","requested","pending","waiting")) and
+        has("conclusion") and
+        (if .status=="completed" then
+            (.conclusion|type=="string" and test("^[a-z_]+\\z"))
+         else .conclusion==null end);
+    def identity($tip):
+        (.id|posint) and (.run_number|posint) and (.run_attempt|posint) and
+        .path==".github/workflows/image-build.yaml" and .event=="push" and
+        .repository.full_name=="cwimmer/devcontainer" and
+        .head_repository.full_name=="cwimmer/devcontainer" and
+        .head_branch=="main" and .head_sha==$tip and state;
+'
+
+refuse() {
+    printf 'Release evidence: %s (push %s, run %s)\n' "$1" "$context" "$context_run" >&2
+    exit 2
+}
+
+commit() {
+    [[ $(git cat-file -t "$1" 2>/dev/null) == commit ]] || refuse "missing commit $1"
+}
+
+advertise() {
+    local sha
+    sha=$(git ls-remote --refs "$remote" "$main_ref" 2>/dev/null) || return 1
+    [[ $sha =~ ^([0-9a-f]{40})$'\t'"$main_ref"$ ]] || return 1
+    printf '%s\n' "${BASH_REMATCH[1]}"
+}
+
+read_tags() {
+    git ls-remote --refs --tags "$remote" > "$dir/tag-refs" 2>/dev/null &&
+        jq -Rnc "$json_defs"'
+            [inputs | split("\t") |
+                if length==2 and (.[0]|sha) and (.[1]|test("^refs/tags/[^\u0000-\u0020\u007f]+\\z"))
+                then {oid:.[0],ref:.[1]} else error("invalid tag row") end] |
+            if (unique_by(.ref)|length)==length then sort_by(.ref) else error("duplicate tag ref") end
+        ' < "$dir/tag-refs" > "$1" 2>/dev/null
+}
+
+# gh emits a single final status line, headers, a blank line and the body.
+# Keep raw responses in private scratch; diagnostics never echo server text.
+api_read() {
+    local endpoint=$1
+    GH_DEBUG='' GH_PROMPT_DISABLED=1 gh api --hostname github.com --include --method GET "$endpoint" \
+        > "$dir/http" 2>/dev/null || return 1
+    : > "$dir/link"
+    awk -v link="$dir/link" '
+        NR==1 { if ($0 !~ /^HTTP\/[0-9.]+ 200([[:space:]]|$)/) exit 1; next }
+        body { print; next }
+        { sub(/\r$/, "") }
+        $0=="" { body=1; next }
+        tolower($0) ~ /^link:/ { sub(/^[^:]+:[ \t]*/, ""); print >> link }
+        END { if (!body) exit 1 }
+    ' "$dir/http" > "$dir/body" &&
+        jq -ces 'if length==1 then .[0] else error("invalid response") end' \
+            "$dir/body" > "$dir/page" 2>/dev/null
+}
+
+# Only follow links whose fixed endpoint and original filters still agree.
+# GitHub canonicalizes the repository slug to its numeric ID in Link URLs.
+next_token() {
+    local url=$1 path=$2 query=$3 key=$4 token='' pair
+    local -a actual expected
+    [[ $url =~ ^https://api\.github\.com/(repos/cwimmer/devcontainer|repositories/"$repo_id")/"$path"\?([^#]+)$ ]] ||
+        return 1
+    IFS='&' read -r -a actual <<< "${BASH_REMATCH[2]}"
+    IFS='&' read -r -a expected <<< "$query"
+    local -A params=()
+    for pair in "${expected[@]}"; do params["$pair"]=1; done
+    for pair in "${actual[@]}"; do
+        if [[ $pair == "$key="* && -z $token ]]; then
+            token=${pair#*=}
+            [[ $token =~ ^([a-zA-Z0-9_.~=-]|%[0-9A-Fa-f]{2})+$ ]] || return 1
+        elif [[ -n $pair && ${params[$pair]-} == 1 ]]; then
+            unset 'params[$pair]'
+        else
+            return 1
+        fi
+    done
+    [[ -n $token && ${#params[@]} == 0 ]] || return 1
+    printf '%s\n' "$token"
+}
+
+read_pages() {
+    local path=$1 query=$2 member=$3 output=$4
+    local endpoint="$api/$path?$query" next token key=page page=1 size seen=0 count total=''
+    local -A cursors=()
+    if [[ $member == activity ]]; then key=after; fi
+    : > "$output"
+    while :; do
+        api_read "$endpoint" || refuse "cannot read $member page $page"
+        jq -ec --arg member "$member" '
+            (if $member=="activity" then . else .[$member] end) |
+            if type=="array" and length<=100 then . else error("invalid page") end
+        ' "$dir/page" > "$dir/items" 2>/dev/null || refuse "invalid $member page $page"
+        size=$(jq -r length "$dir/items")
+        if (( page > 1 && size == 0 )); then refuse "missing pagination page $page for $member"; fi
+        jq -c '.[]' "$dir/items" >> "$output"
+        seen=$((seen + size))
+        if [[ $member != activity ]]; then
+            count=$(jq -er "$json_defs"'.total_count | select(.==0 or posint)' "$dir/page" 2>/dev/null) ||
+                refuse "invalid $member total_count"
+            [[ -z $total || $count == "$total" ]] || refuse "$member total_count changed"
+            total=$count
+        fi
+
+        next=$(jq -Rrs '
+            if .=="" then "" else
+                [split("\n")[] | select(length>0) | split(",")[]] as $fields |
+                [$fields[] |
+                    capture("^ *<(?<url>[^<>[:space:]]+)>; rel=\"(?<rel>next|prev|first|last)\" *$")] as $links |
+                if ($links|length)!=($fields|length) or
+                   ($links|unique_by(.rel)|length)!=($links|length)
+                then error("invalid Link") else $links[] | select(.rel=="next") | .url end
+            end
+        ' "$dir/link" 2>/dev/null) || refuse "invalid $member pagination Link"
+        if [[ -z $next ]]; then break; fi
+        (( size > 0 )) || refuse "missing pagination page $page for $member"
+        token=$(next_token "$next" "$path" "$query" "$key") || refuse "invalid $member pagination cursor"
+        [[ ! -v 'cursors[$token]' ]] || refuse "repeated $member pagination cursor"
+        cursors["$token"]=1
+        page=$((page+1))
+        [[ $key != page || $token == "$page" ]] || refuse "nonconsecutive $member pagination page"
+        endpoint=${next#https://api.github.com/}
+    done
+    [[ -z $total || $total == "$seen" ]] || refuse "incomplete $member pagination"
+}
+
+read_activity() {
+    local start=$1 cursor=$head oldest=$head sha parent timestamp instant previous='' row
+    read_pages activity 'direction=desc&per_page=100&ref=refs%2Fheads%2Fmain' activity "$dir/activity"
+    jq -esc --arg ref "$main_ref" --arg before "$before" --arg after "$after" "$json_defs"'
+        if all(.[]; (.id|posint) and .ref==$ref) and
+           (unique_by(.id|tostring)|length)==length and
+           ([.[]|select(.before==$before and .after==$after)]|length)==1
+        then .[] else error("ambiguous Activity") end
+    ' "$dir/activity" > "$dir/activity-rows" 2>/dev/null || refuse 'missing or ambiguous original Activity'
+
+    : > "$dir/push-rows"
+    while IFS= read -r row; do
+        [[ $cursor != "$start" ]] || break
+        read -r sha parent < <(jq -er "$json_defs"'
+            select((.after|sha) and (.before|sha) and .before!=.after and
+                (.activity_type|IN("push","pr_merge","merge_queue_merge"))) |
+                [.after,.before] | @tsv' <<< "$row") || refuse "invalid Activity chain at $cursor"
+        [[ $sha == "$cursor" ]] || refuse "gap in Activity chain at $cursor"
+        timestamp=$(jq -er '.timestamp | strings | select(test(
+            "^[0-9]{4}-(0[1-9]|1[0-2])-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](\\.[0-9]+)?(Z|[+-]([01][0-9]|2[0-3]):[0-5][0-9])\\z"))' \
+            <<< "$row" 2>/dev/null) || refuse "invalid Activity timestamp at $sha"
+        instant=$(date -ud "$timestamp" +'%Y-%m-%dT%H:%M:%S.%N' 2>/dev/null) ||
+            refuse "invalid Activity timestamp at $sha"
+        [[ -z $previous || ! $instant > "$previous" ]] || refuse "contradictory Activity timestamp at $sha"
+        previous=$instant
+        commit "$parent"
+        git merge-base --is-ancestor "$parent" "$sha" || refuse "non-forward Activity chain at $sha"
+        printf '%s\n' "$row" >> "$dir/push-rows"
+        oldest=$sha
+        cursor=$parent
+    done < "$dir/activity-rows"
+    [[ $cursor == "$start" ]] || refuse "incomplete Activity chain at $cursor"
+    [[ $start != "$activation_before" || $oldest == "$activation_after" ]] || refuse 'Activity disagrees with activation pair'
+    jq -esc --arg before "$before" --arg after "$after" '
+        reverse | select(any(.[]; .before==$before and .after==$after)) |
+        .[] | {activity_id:.id,before,after,timestamp}
+    ' "$dir/push-rows" > "$dir/pushes" || refuse 'original push is outside the discovered Activity chain'
+}
+
+collect_run() {
+    local sha=$1 id number max attempt queued
+    read_pages "actions/workflows/$workflow/runs" "event=push&branch=main&head_sha=$sha&per_page=100" \
+        workflow_runs "$dir/runs"
+    jq -esc --arg sha "$sha" "$json_defs"'
+        select(length==1 and (.[0]|identity($sha))) |
+        .[0] | {id,run_number,head_sha,run_attempt,status,conclusion}
+    ' "$dir/runs" > "$dir/run" 2>/dev/null || refuse 'expected one matching workflow run'
+    read -r id number max < <(jq -r '[.id,.run_number,.run_attempt] | map(tostring) | @tsv' "$dir/run")
+    context_run=$id
+    # GitHub's attempt counter is a positive int32; use the original decimal
+    # strings for all IDs and never pass a run ID/number through arithmetic.
+    [[ $max =~ ^[1-9][0-9]{0,9}$ && $max -le 2147483647 ]] || refuse 'invalid run attempt count'
+    if [[ $sha == "$after" ]]; then
+        [[ $id == "${GITHUB_RUN_ID-}" && $number == "${GITHUB_RUN_NUMBER-}" &&
+            $max == "${GITHUB_RUN_ATTEMPT-}" ]] || refuse 'original run disagrees with Actions context'
+    fi
+
+    : > "$dir/attempts"
+    for ((attempt=1; attempt<=max; attempt++)); do
+        api_read "$api/actions/runs/$id/attempts/$attempt" || refuse "cannot read attempt $attempt"
+        jq -ec --slurpfile run "$dir/run" --argjson attempt "$attempt" "$json_defs"'
+            $run[0] as $run |
+            select(identity($run.head_sha) and .run_attempt==$attempt and
+                (.id|tostring)==($run.id|tostring) and (.run_number|tostring)==($run.run_number|tostring) and
+                (if $attempt==$run.run_attempt then .status==$run.status and .conclusion==$run.conclusion
+                 else .status=="completed" end)) |
+            {run_attempt,status,conclusion}
+        ' "$dir/page" > "$dir/attempt" 2>/dev/null || refuse "invalid attempt $attempt"
+        queued=false
+        # A queued retry can sit behind this collector even when its push is
+        # earlier. Keep the prior attempts and the affirmative empty job list.
+        if [[ $sha != "$after" ]] && jq -e '.status|IN("queued","requested","pending","waiting")' \
+            "$dir/attempt" >/dev/null; then queued=true; fi
+        read_pages "actions/runs/$id/attempts/$attempt/jobs" 'per_page=100' jobs "$dir/jobs"
+        jq -esc --arg id "$id" --arg sha "$sha" --argjson attempt "$attempt" --argjson queued "$queued" \
+            --slurpfile meta "$dir/attempt" "$json_defs"'
+            select((length>0 or $queued) and (unique_by(.id|tostring)|length)==length and
+                all(.[]; (.id|posint) and (.run_id|posint and tostring==$id) and
+                    .head_sha==$sha and .run_attempt==$attempt and state and
+                    (.name|type=="string" and length>0) and
+                    (.steps|type=="array" and (unique_by(.number)|length)==length and
+                        all(.[]; (.number|posint) and (.name|type=="string" and length>0) and state)))) |
+            $meta[0] + {jobs:map({id,name,status,conclusion,steps:(.steps|map({name,number,status,conclusion}))})}
+        ' "$dir/jobs" >> "$dir/attempts" 2>/dev/null || refuse "invalid or missing jobs for attempt $attempt"
+    done
+    jq -es '[.[].jobs[].id|tostring] | (unique|length)==length' "$dir/attempts" >/dev/null ||
+        refuse 'duplicate job ID across attempts'
+    api_read "$api/actions/runs/$id" || refuse 'cannot recheck original run'
+    jq -e --slurpfile run "$dir/run" --arg sha "$sha" "$json_defs"'
+        identity($sha) and {id,run_number,head_sha,run_attempt,status,conclusion}==$run[0]
+    ' "$dir/page" >/dev/null 2>&1 || refuse 'workflow run changed during discovery'
+    jq -c --slurpfile attempts "$dir/attempts" '. + {$attempts}' "$dir/run" > "$dir/run-data"
+}
+
+collect() (
+    local destination=$1 start before after head activation_before activation_after
+    local context=unknown context_run=unknown repo_id dir grafts current row sha
+    [[ -d $destination ]] || refuse 'expected private destination directory'
+    dir=$(mktemp -d -- "$destination/.collect.XXXXXX") || refuse 'cannot create scratch directory'
+    trap 'rm -rf -- "$dir"' EXIT
+    rm -f -- "$destination/evidence.json"
+    jq -en '(9007199254740993|tostring)=="9007199254740993"' >/dev/null ||
+        refuse 'jq must preserve decimal API IDs'
+
+    [[ ${GITHUB_EVENT_NAME-} == push && ${GITHUB_REF-} == "$main_ref" && ${GITHUB_REPOSITORY-} == "$repo" ]] ||
+        refuse 'expected original main push in cwimmer/devcontainer'
+    jq -ces --arg repo "$repo" --arg ref "$main_ref" --arg sha "${GITHUB_SHA-}" "$json_defs"'
+        select(length==1) | .[0] |
+        select(.repository.full_name==$repo and .ref==$ref and .after==$sha and
+            (.before|sha) and (.after|sha) and .before!=.after and
+            .created==false and .deleted==false and .forced==false) |
+        {event:"push",repository:$repo,ref,before,after,created,deleted,forced}
+    ' "${GITHUB_EVENT_PATH-}" > "$dir/event" 2>/dev/null || refuse 'invalid original push payload'
+    read -r before after < <(jq -r '[.before,.after] | @tsv' "$dir/event")
+    context=$after
+    jq -ces "$json_defs"'
+        select(length==1) | .[0] |
+        select(.=={before,after} and (.before|sha) and (.after|sha) and .before!=.after)
+    ' <<< "${RELEASE_ACTIVATION-}" > "$dir/activation" 2>/dev/null || refuse 'invalid RELEASE_ACTIVATION pair'
+    read -r activation_before activation_after < <(jq -r '[.before,.after] | @tsv' "$dir/activation")
+    start=${2-$activation_before}
+    [[ $start =~ ^[a-f0-9]{40}$ ]] || refuse 'invalid discovery boundary'
+
+    [[ $(git rev-parse --verify HEAD) == "$after" ]] || refuse 'checkout is not original push SHA'
+    [[ $(git rev-parse --is-shallow-repository) == false ]] || refuse 'shallow checkout; fetch full history'
+    grafts=$(git rev-parse --git-path info/grafts) || refuse 'cannot locate Git metadata'
+    [[ ! -s $grafts && ! -s ${GIT_GRAFT_FILE:-$grafts} ]] || refuse 'grafted history'
+    head=$(advertise) || refuse 'cannot verify advertised main'
+    read_tags "$dir/tags" || refuse 'invalid direct tag advertisement'
+    git fetch --no-tags --no-recurse-submodules --refmap= "$remote" "$main_ref" >/dev/null 2>&1 ||
+        refuse 'cannot fetch main'
+    [[ $(git rev-parse --verify FETCH_HEAD) == "$head" ]] || refuse 'main changed during fetch'
+    commit "$before"
+    commit "$start"
+    commit "$activation_before"
+    commit "$activation_after"
+    if ! git rev-list "$head" >/dev/null 2>&1 ||
+        ! git merge-base --is-ancestor "$activation_before" "$activation_after" ||
+        ! git merge-base --is-ancestor "$start" "$before" ||
+        ! git merge-base --is-ancestor "$before" "$after" ||
+        ! git merge-base --is-ancestor "$after" "$head" ||
+        ! git merge-base --is-ancestor "$activation_after" "$head"; then
+        refuse 'cannot verify forward main ancestry'
+    fi
+    if [[ $start != "$activation_before" ]] && ! git merge-base --is-ancestor "$activation_after" "$start"; then
+        refuse 'discovery boundary does not follow activation'
+    fi
+
+    jq -n --slurpfile tags "$dir/tags" '{tags:$tags[0]}' > "$dir/inventory"
+    verify_inventory "$dir/inventory" "$dir" >/dev/null 2>&1 || refuse 'local and advertised tag inventory disagrees'
+    api_read "$api" || refuse 'cannot verify API repository identity'
+    repo_id=$(jq -er --arg repo "$repo" "$json_defs"'
+        select(.full_name==$repo and (.id|posint)) | .id | tostring
+    ' "$dir/page" 2>/dev/null) || refuse 'invalid API repository identity'
+    read_activity "$start"
+
+    : > "$dir/evidence-rows"
+    while IFS= read -r row; do
+        sha=$(jq -r '.after' <<< "$row")
+        context=$sha context_run=unknown
+        collect_run "$sha"
+        jq -c --slurpfile run "$dir/run-data" '. + {run:$run[0]}' <<< "$row" >> "$dir/evidence-rows"
+    done < "$dir/pushes"
+    context=$after context_run=$GITHUB_RUN_ID
+    current=$(advertise) && [[ $current == "$head" ]] || refuse 'main changed during discovery'
+    if ! read_tags "$dir/tags-final" || ! cmp -s "$dir/tags" "$dir/tags-final"; then
+        refuse 'tag advertisement changed during discovery'
+    fi
+    jq -cn --arg head "$head" --slurpfile event "$dir/event" --slurpfile activation "$dir/activation" \
+        --slurpfile tags "$dir/tags" --slurpfile pushes "$dir/evidence-rows" \
+        '{event:$event[0],activation:$activation[0],$head,tags:$tags[0],$pushes}' > "$dir/evidence.json"
+    mv -T -- "$dir/evidence.json" "$destination/evidence.json"
+)
+
+if [[ ${1-} == collect && ( $# == 2 || $# == 3 ) ]]; then
+    collect "${@:2}"
+else
+    echo 'usage: release-evidence.sh collect D [START_SHA]' >&2
+    exit 2
+fi
