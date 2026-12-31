@@ -230,23 +230,31 @@ recovery_guard() (
     fi
 )
 
+persist_pinned_record() (
+    local source=$1 file=$2 digest
+    digest=$(hash_file "$source") || return
+    set -C
+    cat "$source" > "$report/$file" &&
+        cmp -s "$source" "$report/$file" &&
+        printf '%s\n' "$digest" > "$pins/$file.sha256" &&
+        cmp -s "$pins/$file.sha256" <(printf '%s\n' "$digest")
+)
+
 checkpoint() {
-    local ordinal=$1 state=$2 file digest
+    local ordinal=$1 state=$2 file
     file=$(printf '%02d-%s.json' "$ordinal" "$state")
     jq -cnS --argjson run_id "$run_id" --arg archive_id "$id" --arg manifest_sha256 "$approved" \
         --arg state "$state" --arg observed_at "$(date -u +%FT%TZ)" \
         --argjson ordinal "$ordinal" --slurpfile progress "$progress" '
         {schema:1,$run_id,$archive_id,$manifest_sha256,$state,$ordinal,$observed_at,progress:$progress[0]}
     ' > "$scratch/checkpoint"
-    digest=$(hash_file "$scratch/checkpoint")
-    (set -C; cat "$scratch/checkpoint" > "$report/$file"; printf '%s\n' "$digest" > "$pins/$file.sha256") ||
+    persist_pinned_record "$scratch/checkpoint" "$file" ||
         fail 'cannot save checkpoint and separate digest'
 }
 
 recovery_before_send() {
     # All prior verified values and all later reviewed values must stay put.
-    recovery_guard
-    local n ref expected actual
+    local n ref expected actual status=0
     while IFS=$'\t' read -r n ref expected; do
         actual=$(registry_digest "$ref") || fail "cannot recheck $ref"
         [[ $actual == "$expected" ]] || fail "destination changed after approval: $ref ($n)"
@@ -256,6 +264,9 @@ recovery_before_send() {
         . as $verified | $readback[0].observations[] |
         [.ordinal,.ref,($verified[(.ordinal|tostring)] // .observed // "null")] | @tsv
     ')
+    recovery_guard
+    bash "$scripts/release-evidence.sh" authority "$work" || status=$?
+    [[ $status == 0 || $status == 3 ]] || fail stale_tag_authority
     checkpoint "$1" attempted
 }
 
@@ -379,13 +390,14 @@ render_completion() {
 }
 
 seal_completion() {
+    render_completion "$scratch_review"
     if [[ -e $report/completion.json ]]; then
         verify_completion_pin
+        cmp -s "$scratch/completion" "$report/completion.json" ||
+            fail 'completion disagrees with the authenticated Git checkpoints'
         return
     fi
-    render_completion "$scratch_review"
-    (set -C; cat "$scratch/completion" > "$report/completion.json"
-        hash_file "$report/completion.json" > "$pins/completion.json.sha256") ||
+    persist_pinned_record "$scratch/completion" completion.json ||
         fail 'cannot retain completion proof; keep the pause'
 }
 
@@ -400,7 +412,7 @@ settle_checkpoint() {
 execute_recovery() (
     # shellcheck source=scripts/ci/release-publish.sh
     source "$scripts/release-publish.sh"
-    local destination=$work scratch tmp progress bundle ordinal status=0
+    local destination=$work scratch tmp progress bundle ordinal
     scratch=$(mktemp -d -- "$work/.write.XXXXXX")
     tmp=$scratch
     progress=$scratch/progress.json
@@ -414,8 +426,6 @@ execute_recovery() (
     begin_mutation 15
     verify_prefix 14
     verify_graphs
-    bash "$scripts/release-evidence.sh" authority "$work" || status=$?
-    [[ $status == 0 || $status == 3 ]] || fail stale_tag_authority
     push_git "$git_credential"
 )
 

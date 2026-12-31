@@ -320,11 +320,10 @@ read_binding() {
 
 authenticate_binding() {
     local kind=$1 arch=$2 job=$3 attempt=$4 event=$5 run_number=$6 binding output
-    local path='' name step job_id
+    local path='' name step job_id live_binding
     name=$(artifact_name "$kind" "$attempt" "$arch")
     if [[ ${GITHUB_ACTIONS-} != true && -n ${RELEASE_RETAINED_PROOF-} &&
-        -d $RELEASE_RETAINED_PROOF/artifacts/$name ]] &&
-        jq -e --arg name "$name" 'all(.[] | select(.name==$name); .expired==true)' "$dir/artifacts" >/dev/null; then
+        -d $RELEASE_RETAINED_PROOF/artifacts/$name ]]; then
         path=$RELEASE_RETAINED_PROOF/artifacts/$name
         step=$(binding_step "$kind" "$job") || refuse "invalid retained producer steps for $name"
         job_id=$(jq -er .id <<< "$job")
@@ -334,10 +333,22 @@ authenticate_binding() {
                 .name==$name and (.digest|digest) and (.id|posint) and
                 (.job_id|tostring)==$job and (.attempt|tostring)==$attempt and (.step_number|tostring)==$step)
         ' "$path/binding.json") || refuse "invalid retained binding for $name"
-        jq -e --argjson binding "$binding" '
+        jq -e --argjson binding "$binding" --arg run "$context_run" --arg repo "$repo_id" --arg sha "$context" \
+            "$artifact_defs"'
             all(.[] | select(.name==$binding.name or .id==$binding.id);
-                .name==$binding.name and .id==$binding.id and .digest==$binding.digest and .expired==true)
+                .name==$binding.name and .id==$binding.id and .digest==$binding.digest and
+                (.expired|type=="boolean") and (.workflow_run |
+                    (.id|posint and tostring==$run) and (.repository_id|posint and tostring==$repo) and
+                    (.head_repository_id|posint and tostring==$repo) and .head_branch=="main" and .head_sha==$sha))
         ' "$dir/artifacts" >/dev/null || refuse "live metadata conflicts with retained $name"
+        # Missing logs do not invalidate the already authenticated binding.
+        # If live bytes are readable, a malformed or disagreeing log does.
+        if download "$api/actions/jobs/$job_id/steps/$step/logs" "$dir/retained-live-log"; then
+            if ! live_binding=$(parse_binding "$dir/retained-live-log" "$name" "$job_id" "$attempt" "$step") ||
+                ! jq -en --argjson live "$live_binding" --argjson retained "$binding" '$live==$retained' >/dev/null; then
+                refuse "live binding conflicts with retained $name"
+            fi
+        fi
     else
         binding=$(read_binding "$kind" "$arch" "$job" "$attempt") || return
     fi

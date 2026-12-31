@@ -1180,6 +1180,24 @@ HOOK
     history_end git_denied
 }
 
+recovery_test_write_failure() {
+    local bin="$ORACLE/failed-write-bin"
+    export REAL_RECOVERY_CAT
+    REAL_RECOVERY_CAT=$(type -P cat) || return
+    mkdir -p "$bin" || return
+    cat > "$bin/cat" <<'SH'
+#!/usr/bin/env bash
+case "${RECOVERY_FAILED_RECORD-}/${1-}" in
+    attempted/*/.write.*/checkpoint|completion/*/.recovery.*/completion)
+        printf 'fixture: report write failed\n' >&2
+        exit 1 ;;
+esac
+exec "$REAL_RECOVERY_CAT" "$@"
+SH
+    chmod +x "$bin/cat" || return
+    export PATH="$bin:$PATH"
+}
+
 exhaust_recovery_reruns() {
     local run=$1 attempt minute
     for attempt in {2..51}; do

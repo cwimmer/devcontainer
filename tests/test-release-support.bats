@@ -1605,6 +1605,171 @@ setup() {
     recovery_published_identity
 }
 
+@test "a failed attempted report write never saves a pin or sends a mutation" {
+    recovery_history_A
+    history_finish
+    recovery_blocked_B
+    recovery_source 101
+    export ARCHIVE="$BATS_TEST_TMPDIR/owner" PIN="$BATS_TEST_TMPDIR/pin"
+    cli recover-release prepare 101 "$ARCHIVE" attempted "$PIN"
+    authorize_fixture "$PIN" attempted
+    recovery_test_write_failure
+    export RELEASE_REGISTRY_WRITE_TOKEN=fixture-token
+    local writes tags pins="$BATS_TEST_TMPDIR/.recovery-pins-101-attempted"
+    writes=$(wc -l < "$REG/manifest.writes")
+    tags=$("$REAL_GIT" --git-dir="$REMOTE" for-each-ref refs/tags)
+    RECOVERY_FAILED_RECORD=attempted run cli recover-release resume 101 "$ARCHIVE" attempted "$approved_sha" < "$APPROVAL"
+    assert_equal "$(wc -l < "$REG/manifest.writes")" "$writes"
+    assert_failure
+    assert_output --partial 'cannot save checkpoint and separate digest'
+    test -w "$pins"
+    test ! -e "$pins/01-attempted.json.sha256"
+    assert_equal "$("$REAL_GIT" --git-dir="$REMOTE" for-each-ref refs/tags)" "$tags"
+}
+
+@test "a failed completion report write never reports or pins a sealed recovery" {
+    recovery_history_A
+    history_finish
+    recovery_blocked_B
+    recovery_source 101
+    export ARCHIVE="$BATS_TEST_TMPDIR/owner" PIN="$BATS_TEST_TMPDIR/pin"
+    cli recover-release prepare 101 "$ARCHIVE" completion "$PIN"
+    authorize_fixture "$PIN" completion
+    recovery_test_write_failure
+    export RELEASE_REGISTRY_WRITE_TOKEN=fixture-token
+    local pins="$BATS_TEST_TMPDIR/.recovery-pins-101-completion"
+    RECOVERY_FAILED_RECORD=completion run cli recover-release resume 101 "$ARCHIVE" completion "$approved_sha" < "$APPROVAL"
+    assert_failure
+    assert_output --partial 'cannot retain completion proof'
+    assert_output --partial 'fixture: report write failed'
+    test -s "$pins/15-verified.json.sha256"
+    test -w "$pins"
+    test ! -e "$pins/completion.json.sha256"
+}
+
+@test "mid-promotion policy drift and a newly queued writer each stop the next send" {
+    recovery_history_A
+    history_finish
+    recovery_blocked_B
+    recovery_source 101
+    export ARCHIVE="$BATS_TEST_TMPDIR/owner" PIN="$BATS_TEST_TMPDIR/pin"
+    cli recover-release prepare 101 "$ARCHIVE" mid-send "$PIN"
+    authorize_fixture "$PIN" mid-send
+    export RELEASE_REGISTRY_WRITE_TOKEN=fixture-token
+    printf '%s\n' '[{"id":17,"source_type":"Repository","source":"cwimmer/devcontainer"}]' > "$FIXTURE_API/rulesets-after-send"
+    printf '%s\n' '{"id":17,"source_type":"Repository","source":"cwimmer/devcontainer","enforcement":"active","rules":[],"conditions":{}}' \
+        > "$FIXTURE_API/ruleset-17"
+    printf '%s\n' '{"total_count":1,"workflow_runs":[{"id":400,"status":"queued"}]}' > "$FIXTURE_API/queued-after-send"
+    local writes tags first second
+    writes=$(wc -l < "$REG/manifest.writes")
+    tags=$("$REAL_GIT" --git-dir="$REMOTE" for-each-ref refs/tags)
+    first=$(jq -er '.targets.registry[0].ref' "$ARCHIVE/mid-send/release.json")
+    second=$(jq -er '.targets.registry[1].ref' "$ARCHIVE/mid-send/release.json")
+    RECOVERY_DRIFT=policy RECOVERY_DRIFT_REF="$first" run cli recover-release resume 101 "$ARCHIVE" mid-send "$approved_sha" < "$APPROVAL"
+    assert_failure
+    assert_equal "$(wc -l < "$REG/manifest.writes")" "$((writes+1))"
+    assert_output --partial 'visible rules differ from reviewed tag policy'
+    assert_equal "$("$REAL_GIT" --git-dir="$REMOTE" for-each-ref refs/tags)" "$tags"
+    fresh_runner
+    RECOVERY_DRIFT=queue RECOVERY_DRIFT_REF="$second" run cli recover-release resume 101 "$ARCHIVE" mid-send "$approved_sha" < "$APPROVAL"
+    assert_failure
+    assert_output --partial 'competing workflow run (queued)'
+    assert_equal "$(wc -l < "$REG/manifest.writes")" "$((writes+2))"
+    assert_equal "$("$REAL_GIT" --git-dir="$REMOTE" for-each-ref refs/tags)" "$tags"
+}
+
+@test "retained native bindings survive unavailable logs with matching live metadata" {
+    recovery_history_A
+    history_finish
+    recovery_blocked_B
+    recovery_source 101
+    export ARCHIVE="$BATS_TEST_TMPDIR/owner" PIN="$BATS_TEST_TMPDIR/pin"
+    cli recover-release prepare 101 "$ARCHIVE" retained "$PIN"
+    authorize_fixture "$PIN" retained
+    local binding="$ARCHIVE/retained/artifacts/native-101-1-amd64/binding.json" job step writes
+    read -r job step < <(jq -er '[.job_id,.step_number]|@tsv' "$binding")
+    mv "$FIXTURE_API/log-$job-$step" "$ORACLE/expired-producer-log"
+    writes=$(wc -l < "$REG/manifest.writes")
+    jq -c --arg directory "$ARCHIVE/retained" --arg sha256 "$approved_sha" \
+        '.retained={$directory,$sha256}' "$RELEASE_RECOVERY_CONFIG" > "$ORACLE/config"
+    cat "$ORACLE/config" > "$RELEASE_RECOVERY_CONFIG"
+    fresh_runner
+    run cli recover-release inspect 101
+    assert_success
+    jq -e '.action=="prepare" and .version=="v1.5.1"' "$D/recovery.json"
+    # shellcheck disable=SC2016
+    artifact_edit artifacts-101 --argjson job "$job" \
+        '(.artifacts[]|select(.id==$job)).workflow_run.head_branch="other"'
+    run cli recover-release inspect 101
+    assert_failure
+    assert_output --partial 'live metadata conflicts with retained'
+    # shellcheck disable=SC2016
+    artifact_edit artifacts-101 --argjson job "$job" \
+        '(.artifacts[]|select(.id==$job)).workflow_run.head_branch="main"'
+    sed -E 's/sha256:[a-f0-9]{64}/sha256:0000000000000000000000000000000000000000000000000000000000000000/' \
+        "$ORACLE/expired-producer-log" > "$FIXTURE_API/log-$job-$step"
+    run cli recover-release inspect 101
+    assert_failure
+    assert_output --partial 'live binding conflicts with retained'
+    assert_equal "$(wc -l < "$REG/manifest.writes")" "$writes"
+}
+
+@test "local recovery refuses isolated before flags producer timestamp and retained archive substitutions" {
+    recovery_history_A
+    history_finish
+    recovery_blocked_B
+    recovery_source 101
+    export ARCHIVE="$BATS_TEST_TMPDIR/owner" PIN="$BATS_TEST_TMPDIR/pin"
+    cli recover-release prepare 101 "$ARCHIVE" substitutions "$PIN"
+    authorize_fixture "$PIN" substitutions
+    export RELEASE_REGISTRY_WRITE_TOKEN=fixture-token
+    local writes tags producer step fault earlier clean="$ORACLE/clean"
+    local artifact="$ARCHIVE/substitutions/artifacts/native-101-1-amd64"
+    read -r producer step < <(jq -er '[.job_id,.step_number]|@tsv' "$artifact/binding.json")
+    mkdir "$clean"
+    cp "$FIXTURE_API"/{artifacts-101,activity-first,jobs-101-1,"source-$producer","zip-$producer","log-$producer-$step"} "$clean/"
+    writes=$(wc -l < "$REG/manifest.writes")
+    tags=$("$REAL_GIT" --git-dir="$REMOTE" for-each-ref refs/tags)
+    earlier=$("$REAL_GIT" rev-parse "$A^")
+    for fault in before created deleted forced; do
+        # Rebind the altered live ZIP so envelope validation, rather than
+        # its byte-integrity check alone, has to reject the substitution.
+        # shellcheck disable=SC2016
+        artifact_edit "source-$producer" --arg fault "$fault" --arg before "$earlier" '
+            .event[$fault]=(if $fault=="before" then $before else true end)'
+        artifact_reseal native "$producer" "$producer" "$step"
+        run cli recover-release inspect 101
+        assert_failure
+        assert_output --partial 'invalid envelope identity or schema'
+        assert_equal "$(wc -l < "$REG/manifest.writes")" "$writes"
+        assert_equal "$("$REAL_GIT" --git-dir="$REMOTE" for-each-ref refs/tags)" "$tags"
+        cp "$clean"/{artifacts-101,"source-$producer","zip-$producer","log-$producer-$step"} "$FIXTURE_API/"
+    done
+    local expected
+    for fault in producer timestamp bytes; do
+        case $fault in
+            producer)
+                # shellcheck disable=SC2016
+                artifact_edit jobs-101-1 --argjson id "$producer" '(.jobs[]|select(.id==$id)).id+=90000'
+                expected='invalid retained binding' ;;
+            timestamp)
+                # shellcheck disable=SC2016
+                artifact_edit activity-first --arg after "$B" '(.[]|select(.after==$after)).timestamp="2026-12-30T15:54:02Z"'
+                expected='remote preconditions changed after review' ;;
+            bytes)
+                printf 'substitution' >> "$artifact/archive.zip"
+                expected='archive files, ID or original run do not match the manifest' ;;
+        esac
+        run cli recover-release resume 101 "$ARCHIVE" substitutions "$approved_sha" < "$APPROVAL"
+        assert_failure
+        assert_output --partial "$expected"
+        assert_equal "$(wc -l < "$REG/manifest.writes")" "$writes"
+        assert_equal "$("$REAL_GIT" --git-dir="$REMOTE" for-each-ref refs/tags)" "$tags"
+        cp "$clean"/{activity-first,jobs-101-1} "$FIXTURE_API/"
+        cp "$clean/zip-$producer" "$artifact/archive.zip"
+    done
+}
+
 @test "owner-approved Git-only recovery writes the original annotation after a denied push" {
     recovery_history_A
     export RECOVERY_CREDENTIAL_LOG="$BATS_TEST_TMPDIR/credential-trace"

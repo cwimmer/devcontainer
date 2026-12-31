@@ -66,15 +66,25 @@ emit() {
     cat "$FIXTURE_API/$1"
 }
 
+after_recovery_send() {
+    [[ ${RECOVERY_DRIFT-} == "$1" && -n ${RECOVERY_DRIFT_REF-} ]] &&
+        grep -Fxq -- "$RECOVERY_DRIFT_REF" "$REG/manifest.writes"
+}
+
 printf '%s\n' "$endpoint" >> "$GH_LOG"
 case $endpoint in
     "$api") emit repository ;;
-    "$api/rulesets?includes_parents=true&per_page=100") emit rulesets ;;
+    "$api/rulesets?includes_parents=true&per_page=100")
+        if after_recovery_send policy; then emit rulesets-after-send; else emit rulesets; fi ;;
     "$api/rulesets/17") emit ruleset-17 ;;
     "$api/actions/workflows/image-build.yaml/runs?status="*"&per_page=100")
         state=${endpoint#*status=}
         state=${state%&per_page=100}
         [[ $state =~ ^(queued|in_progress|requested|pending|waiting)$ ]] || exit 98
+        if [[ $state == queued ]] && after_recovery_send queue; then
+            emit queued-after-send
+            exit
+        fi
         printf 'HTTP/2.0 200 OK\r\nContent-Type: application/json\r\n\r\n'
         jq -sc --arg status "$state" 'map(select(.status==$status)) |
             {workflow_runs:.,total_count:length}' "$FIXTURE_API"/run-[0-9]*
