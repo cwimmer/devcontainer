@@ -140,7 +140,9 @@ decide() {
             (.blocker==null or (.blocker.reason|type=="string" and length>0)))
     ' "$destination/classification.json" > "$scratch/classification" || fail invalid_classification
     if jq -e '.blocker!=null' "$scratch/classification" >/dev/null; then
-        fail "$(jq -r '.blocker | "\(.reason): blocking push \(.after), run \(.run_id)"' "$scratch/classification")"
+        fail "$(jq -r '.blocker |
+            (if .reason=="possible_write" then "awaiting_publication: " else "" end) +
+            "\(.reason): blocking push \(.after), run \(.run_id)"' "$scratch/classification")"
     fi
     writes=$(jq -er --arg sha "$after" '.[$sha].writes' "$scratch/facts") || fail missing_original_fact
     disposition=$(jq -r '.disposition.kind // "new"' "$scratch/classification")

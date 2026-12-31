@@ -42,10 +42,3 @@ runs:
       env:
         ARCH: ${{ inputs.arch }}
       run: bash scripts/ci/registry.sh stage "$ARCH" "$RUNNER_TEMP/native"
-    - uses: actions/upload-artifact@v7.0.2
-      if: inputs.trusted == 'true'
-      with:
-        name: native-${{ github.run_id }}-${{ inputs.arch }}
-        path: ${{ runner.temp }}/native/records-${{ inputs.arch }}.json
-        if-no-files-found: error
-        overwrite: true

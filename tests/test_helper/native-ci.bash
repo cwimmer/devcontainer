@@ -35,6 +35,13 @@ registry_fixture() {
     export REG GITHUB_REF=refs/heads/main GITHUB_EVENT_NAME=push GITHUB_REPOSITORY=cwimmer/devcontainer
     REG=$(mktemp -d "$BATS_TEST_TMPDIR/registry.XXXX") || return
     mkdir "$REG/bin" "$REG/repos" || return
+    export GITHUB_WORKFLOW_REF=cwimmer/devcontainer/.github/workflows/image-build.yaml@refs/heads/main
+    if [[ ${GITHUB_EVENT_PATH-} != "$BATS_TEST_TMPDIR/"* ]]; then
+        export GITHUB_EVENT_PATH="$REG/event.json"
+        jq -cn --arg after "$GITHUB_SHA" '
+            {after:$after,before:("f"*40),ref:"refs/heads/main",repository:{full_name:"cwimmer/devcontainer"},
+             created:false,deleted:false,forced:false}' > "$GITHUB_EVENT_PATH" || return
+    fi
     for log in tags manifest.reads blob.reads manifest.writes blob.writes descriptor.lookups live.misses summary; do
         : > "$REG/$log" || return
     done
@@ -98,76 +105,9 @@ SH
     chmod +x "$REG/bin/oras"
 }
 
-copy_release_inputs() {
-    local from=$1 to=$2 arch
-    cp -R "$from/repos" "$to/" || return
-    for arch in amd64 arm64; do
-        cp "$from/records-$arch.json" "$to/" || return
-        mkdir "$to/$arch" || return
-        cp "$from/$arch/records-$arch.json" "$to/$arch/" || return
-    done
-}
-
-seed_release_inputs() (
-    local seed=$1 arch edition tag candidate
-    registry_fixture || return
-    for arch in amd64 arm64; do
-        family_fixture "$arch" || return
-        stage || return
-        cp "$OUT/records-$arch.json" "$REG/" || return
-    done
-    while read -r edition tag; do
-        jq -s --arg edition "$edition" '
-            (add | map(select(.image==$edition))) as $records |
-            {schemaVersion:2,mediaType:"application/vnd.oci.image.index.v1+json",
-             manifests:(($records | map(.manifest)) + [$records[].attestations[]]),
-             annotations:{"org.opencontainers.image.revision":"2222222222222222222222222222222222222222",
-                          "io.cwimmer.run-id":"80","io.cwimmer.run-number":"8"}}
-        ' "$REG"/records-{amd64,arm64}.json > "$REG/repos/devcontainer/$tag" || return
-    done <<'TAGS'
-base latest
-opencode1 opencode
-opencode2 opencode2
-TAGS
-    candidate=$(mktemp -d "$BATS_TEST_TMPDIR/release-seed.XXXXXX") || return
-    copy_release_inputs "$REG" "$candidate" || return
-    mv -T "$candidate" "$seed" || [[ -d $seed ]]
-)
-
-release_fixture() {
-    local seed="$BATS_FILE_TMPDIR/release-inputs"
-    registry_fixture || return
-    export GH_TOKEN=test HEAD_SHA=$GITHUB_SHA
-    cat > "$REG/bin/gh" <<'SH'
-#!/usr/bin/env bash
-[[ $* == "api repos/cwimmer/devcontainer/commits/main --jq .sha" ]] || exit 2
-if [[ -e $REG/first-head ]]; then
-    echo "${NEXT_SHA:-$HEAD_SHA}"
-else
-    touch "$REG/first-head"
-    echo "$HEAD_SHA"
-fi
-SH
-    chmod +x "$REG/bin/gh"
-    # The cached seed and every release case own independent copies.
-    [[ -d $seed ]] || seed_release_inputs "$seed" || return
-    copy_release_inputs "$seed" "$REG"
-}
-
-promote() { bash "$CI_SCRIPTS/release.sh" "$REG"; }
-
 edit_registry_index() {
     local file="$REG/repos/$1"
     jq "$2" "$file" > "$file.new" && mv "$file.new" "$file"
-}
-
-older_same_sha() {
-    local arch
-    mkdir "$REG/old"
-    for arch in amd64 arm64; do
-        jq 'map(.run_id="90"|.run_number="9")' "$REG/records-$arch.json" > "$REG/old/records-$arch.json"
-    done
-    GITHUB_RUN_ID=90 GITHUB_RUN_NUMBER=9 bash "$CI_SCRIPTS/release.sh" "$REG/old"
 }
 
 workflow_check() {
@@ -181,20 +121,23 @@ composite_check() (
       include "action-refs";
       "native-image" as $where |
       .runs.steps as $s |
-      if ($s[4]|require_action("docker/login-action"; $where)) and
-      ($s[6]|require_action("actions/upload-artifact"; $where)) and
+      if ($s[0]|require_action("docker/setup-buildx-action"; $where)) and
+      ($s[1]|require_action("crazy-max/ghaction-github-runtime"; $where)) and
+      ($s[3]|require_action("oras-project/setup-oras"; $where)) and
+      ($s[4]|require_action("docker/login-action"; $where)) and
       ($s|consistent_refs($where)) and
       $s[2].id=="build_native" and $s[2].env=={
         TRUSTED:"${{ inputs.trusted }}", FRESH:"${{ inputs.fresh }}",
         ARCH:"${{ inputs.arch }}", OUT:"${{ runner.temp }}/native"} and
-      ($s[2].run|contains("select-cache.sh \"$TRUSTED\" \"$FRESH\"")) and
-      ($s|length)==7 and all($s[]; (has("continue-on-error")|not)) and
+      $s[2].run=="mode=\"$(bash scripts/ci/select-cache.sh \"$TRUSTED\" \"$FRESH\")\"\nbash scripts/ci/native.sh \"$ARCH\" \"$OUT\" \"$mode\"\n" and
+      ($s|length)==6 and all($s[]; (has("continue-on-error")|not)) and
       all($s[:3][]; has("if")|not) and
       all($s[3:][]; .if=="inputs.trusted == 'true'") and
-      $s[5].run=="bash scripts/ci/registry.sh stage \"$ARCH\" \"$RUNNER_TEMP/native\"" and
-      $s[6].with.name=="native-${{ github.run_id }}-${{ inputs.arch }}" and
-      $s[6].with["if-no-files-found"]=="error"
-      then true else error("\($where): build, trusted staging or upload contract") end
+      $s[3].with=={version:"1.3.0"} and
+      $s[4].with=={registry:"ghcr.io",username:"${{ github.actor }}",password:"${{ github.token }}"} and
+      $s[5].env=={ARCH:"${{ inputs.arch }}"} and
+      $s[5].run=="bash scripts/ci/registry.sh stage \"$ARCH\" \"$RUNNER_TEMP/native\""
+      then true else error("\($where): build or trusted staging contract") end
 JQ
     )
     jq -e -L "$REPO_ROOT/tests/test_helper" "$contract" "$1"
@@ -225,7 +168,8 @@ composite_run() {
 
 # Interpret only the previously allowlisted expressions, without shell eval.
 gate() {
-    local job=$1 event=$2 ref=$3 source=$4 trusted=$5 build=$6 cancelled=$7 condition
+    local job=$1 event=$2 ref=$3 source=$4 trusted=$5 build=$6 cancelled=$7
+    local repo=${8:-cwimmer/devcontainer} ready=${9:-success} action=${10:-prepare} condition
     condition=$(jq -er --arg key "$job" '.jobs[$key].if' "$GATES") || return 1
     condition=${condition:4:${#condition}-7}
     condition=${condition//'!cancelled()'/'(.cancelled|not)'}
@@ -237,9 +181,9 @@ gate() {
     condition=${condition//'&&'/and}
     condition=${condition//"||"/or}
     jq -nr --arg ev "$event" --arg ref "$ref" --arg src "$source" --arg tr "$trusted" \
-        --arg b "$build" --argjson c "$cancelled" \
-        '{github:{event_name:$ev,ref:$ref},needs:{source:{result:$src},trusted:{result:$tr},
-          build:{result:$b}},cancelled:$c} | '"$condition"
+        --arg b "$build" --argjson c "$cancelled" --arg repository "$repo" --arg ready "$ready" --arg action "$action" \
+        '{github:{event_name:$ev,ref:$ref,$repository},needs:{source:{result:$src},trusted:{result:$tr},
+          build:{result:$b},publication_ready:{result:$ready,outputs:{$action}}},cancelled:$c} | '"$condition"
 }
 
 # Write actual bytes, then construct their descriptor. Mutations below therefore

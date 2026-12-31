@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 # The unselected matrix must be the only skipped dependency.
-if [[ $2 == refs/heads/main && ($1 == push || $1 == workflow_dispatch) ]]; then
+if [[ ${GITHUB_REPOSITORY-} == cwimmer/devcontainer && $2 == refs/heads/main && $1 == push ]]; then
     expected=success:skipped:success
 else
     expected=success:success:skipped

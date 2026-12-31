@@ -11,8 +11,83 @@ load 'test_helper/release'
 load_bats_helpers
 bats_require_minimum_version 1.5.0
 
+setup_file() {
+    release_tools || return
+    export RELEASE_WORKFLOW_PARSER
+    RELEASE_WORKFLOW_PARSER=$(bash "$REPO_ROOT/scripts/ci/workflow-parser.sh" check)
+}
+
 setup() {
-    release_setup
+    cd "$REPO_ROOT" || return
+    export RELEASE_TEST_ROOT="$BATS_TEST_TMPDIR" RELEASE_TEST_PATH="$PATH"
+}
+
+@test "interrupted minor then two patches all keep their releases through hosted steps" {
+    workflow_abc
+    run run_push A 02 lost:01
+    assert_failure
+    run run_push B 03
+    assert_failure
+    assert_output --partial awaiting_publication
+    run run_push A 04
+    assert_success
+    assert_output --partial v1.5.0
+    run run_push C 05
+    assert_failure
+    assert_output --partial "$B"
+    run run_push B 06
+    assert_success
+    assert_output --partial v1.5.1
+    run run_push C 07
+    assert_success
+    assert_output --partial v1.5.2
+    local version sha
+    while read -r version sha; do
+        assert_equal "$("$REAL_GIT" --git-dir="$REMOTE" rev-parse "$version^{}")" "$sha"
+    done <<< "$(printf 'v1.5.0 %s\nv1.5.1 %s\nv1.5.2 %s\n' "$A" "$B" "$C")"
+    cmp "$REG/repos/devcontainer-opencode1/latest" "$REG/repos/devcontainer/opencode"
+    cmp "$REG/repos/devcontainer-opencode2/latest" "$REG/repos/devcontainer/opencode2"
+    assert_equal "$(wc -l < "$ORACLE/git-sends")" 3
+}
+
+@test "reversed admission releases the queue slot without absorbing the waiting patch" {
+    workflow_abc
+    run run_push B 02
+    assert_failure
+    test ! -s "$REG/tags"
+    run run_push A 03
+    assert_success
+    assert_output --partial v1.5.0
+    run run_push C 04
+    assert_failure
+    assert_output --partial "$B"
+    run run_push B 05
+    assert_success
+    assert_output --partial v1.5.1
+    run run_push C 06
+    assert_success
+    assert_output --partial v1.5.2
+    assert_equal "$(wc -l < "$ORACLE/git-sends")" 3
+}
+
+@test "cancelled after binding folds the minor once and the original rerun writes nothing" {
+    workflow_abc
+    run run_push A 02 cancel
+    assert_failure
+    test ! -s "$REG/manifest.writes"
+    run run_push B 03
+    assert_success
+    assert_output --partial v1.5.0
+    jq -e --arg a "$A" '.request.predecessors | any(.after==$a and .outcome=="failed_checks")' \
+        "$FIXTURE_API/source-931008"
+    assert_equal "$("$REAL_GIT" --git-dir="$REMOTE" rev-parse 'v1.5.0^{}')" "$B"
+    assert_equal "$(wc -l < "$ORACLE/git-sends")" 1
+    assert_equal "$(wc -l < "$REG/tags")" 14
+    snapshot_mutations
+    run run_push A 04
+    assert_success
+    assert_output --partial already_included
+    assert_mutations_unchanged
 }
 
 @test "historical pre-arm cancellation requires complete uncontested evidence on a fresh successor" {
@@ -2149,22 +2224,107 @@ setup() {
     test ! -s "$REG/manifest.writes"
 }
 
-@test "lost acknowledgement at every destination resumes only outstanding writes" {
-    artifact_setup
-    local n
-    for n in {1..14} git; do (
-        scenario activate_major
-        publication_activation
-        run publish_until "$n" lost
+assert_workflow_interruptions() {
+    local n fault run first try
+    for n in "$@"; do (
+        workflow_activation
+        if [[ $n == 1 ]]; then workflow_native_arm; fi
+        cd "$BATS_TEST_TMPDIR" || return
+        run=$GITHUB_RUN_ID first=$GITHUB_RUN_ATTEMPT
+        if [[ $n == git ]]; then fault=git
+        elif [[ $n == 11 ]]; then fault=hard:11
+        else printf -v fault 'lost:%02d' "$n"; fi
+        run run_push A 02 "$fault"
         assert_failure
         assert_output --partial "$(if [[ $n == git ]]; then printf git_acknowledgement_lost; else printf 'registry write not verified'; fi)"
         fresh_runner
-        run retry_run
+        cd "$BATS_TEST_TMPDIR" || return
+        if [[ $n == git ]]; then snapshot_mutations; fi
+        if [[ $n =~ ^1[0-4]$ ]]; then
+            run run_push A 03
+            assert_success
+            assert_equal "$(wc -l < "$ORACLE/readiness-jobs")" 2
+            assert_equal "$(tail -1 "$ORACLE/readiness-actions")" resume
+            cmp "$ORACLE/original-snapshot" "$ORACLE/resumed-snapshot"
+        else
+            run retry_publisher A 03
+            assert_success
+            assert_equal "$(cat "$ORACLE/readiness-actions")" prepare
+            try=$((first+1))
+            cmp "$ORACLE/publisher-inputs-$run-$first" "$ORACLE/publisher-inputs-$run-$try"
+            if [[ $n == git ]]; then
+                assert_equal "$(tail -1 "$ORACLE/operations")" complete
+                assert_mutations_unchanged
+            fi
+        fi
         assert_success
+        if [[ $n != git ]]; then assert_equal "$(tail -1 "$ORACLE/operations")" resume; fi
+        cmp "$ORACLE/original-owner" "$ORACLE/resume-owner"
         assert_equal "$(wc -l < "$REG/tags")" 14
         assert_equal "$(sort -u "$REG/tags" | wc -l)" 14
-        assert_equal "$("$REAL_GIT" --git-dir="$REMOTE" rev-parse 'v1.0.0^{}')" "$after"
+        assert_equal "$("$REAL_GIT" --git-dir="$REMOTE" rev-parse refs/tags/v1.0.0)" "$(cat "$ORACLE/planned-oid")"
+        assert_equal "$("$REAL_GIT" --git-dir="$REMOTE" rev-parse 'v1.0.0^{}')" "$GITHUB_SHA"
     ); done
+}
+
+@test "publisher-only retry resumes registry-01 after native staging" {
+    assert_workflow_interruptions 1
+}
+
+@test "publisher-only retry resumes registry-02" {
+    assert_workflow_interruptions 2
+}
+
+@test "publisher-only retry resumes registry-03" {
+    assert_workflow_interruptions 3
+}
+
+@test "publisher-only retry resumes registry-04" {
+    assert_workflow_interruptions 4
+}
+
+@test "publisher-only retry resumes registry-05" {
+    assert_workflow_interruptions 5
+}
+
+@test "publisher-only retry resumes registry-06" {
+    assert_workflow_interruptions 6
+}
+
+@test "publisher-only retry resumes registry-07" {
+    assert_workflow_interruptions 7
+}
+
+@test "publisher-only retry resumes registry-08" {
+    assert_workflow_interruptions 8
+}
+
+@test "publisher-only retry resumes registry-09" {
+    assert_workflow_interruptions 9
+}
+
+@test "fresh readiness resumes registry-10" {
+    assert_workflow_interruptions 10
+}
+
+@test "fresh readiness resumes registry-11 after hard cancellation" {
+    assert_workflow_interruptions 11
+}
+
+@test "fresh readiness resumes registry-12" {
+    assert_workflow_interruptions 12
+}
+
+@test "fresh readiness resumes registry-13" {
+    assert_workflow_interruptions 13
+}
+
+@test "fresh readiness resumes registry-14" {
+    assert_workflow_interruptions 14
+}
+
+@test "publisher-only retry verifies lost Git acknowledgement without another upload or write" {
+    assert_workflow_interruptions git
 }
 
 @test "a previously verified alias restored to its prior digest stops recovery" {

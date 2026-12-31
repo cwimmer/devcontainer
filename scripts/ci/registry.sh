@@ -8,10 +8,15 @@ validate_editions
 phase=
 records_tmp=
 
-trusted_run() {
-    [[ $GITHUB_REPOSITORY == cwimmer/devcontainer && $GITHUB_REF == refs/heads/main &&
-        ($GITHUB_EVENT_NAME == push || $GITHUB_EVENT_NAME == workflow_dispatch) ]]
-}
+trusted_run() (
+    # shellcheck source=scripts/ci/release-evidence.sh
+    source "$here/release-evidence.sh"
+    if [[ ${GITHUB_WORKFLOW_REF-} != cwimmer/devcontainer/.github/workflows/image-build.yaml@refs/heads/main ]] ||
+        ! read_original_event >/dev/null; then
+        echo 'Registry staging requires the original ordinary main push' >&2
+        exit 2
+    fi
+)
 
 milliseconds() { awk '{printf "%.0f\n", $1*1000}' /proc/uptime; }
 begin_phase() {
@@ -157,6 +162,7 @@ upload_graph() {
 
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     trusted_run
+    if [[ $# == 1 && $1 == check ]]; then exit; fi
     if [[ $1 == verify ]]; then
         platform=$(jq -er .arch "$2")
         edition=$(jq -er .image "$2")

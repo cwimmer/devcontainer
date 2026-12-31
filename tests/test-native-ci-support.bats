@@ -29,11 +29,23 @@ setup() {
     export GITHUB_RUN_ID=100 GITHUB_RUN_NUMBER=10 GITHUB_SHA=0123456789012345678901234567890123456789
 }
 
+@test "release queue covers the whole trusted push and writer requires readiness" {
+    jq -e '
+        .concurrency.queue == "max" and .concurrency["cancel-in-progress"] == false and
+        (.jobs.release | has("concurrency") | not) and
+        .jobs.publication_ready.permissions == {actions:"read",contents:"read",packages:"read"} and
+        .jobs.release.needs == ["publication_ready"] and
+        .jobs.release.permissions == {actions:"read",contents:"write",packages:"write"} and
+        ([.jobs.release.steps[].name] | index("Admit publication") < index("armed"))
+    ' "$WORKFLOW_JSON"
+}
+
 @test "source exports only the verified svu archive with exact GitVersion" {
     cd "$BATS_TEST_TMPDIR" || return
     mkdir -p scripts/ci bin
     jq -er '.jobs.source.steps[4].run' "$WORKFLOW_JSON" > provision
     echo "[[ \$1 == setup ]]" > scripts/ci/workflow-parser.sh
+    cp "$CI_SCRIPTS/setup-svu.sh" scripts/ci/
     cat > svu <<'BASH'
 #!/bin/bash
 touch "$RUNNER_TEMP/invoked"
@@ -89,30 +101,6 @@ CASES
     assert_failure 5
 }
 
-@test "only the conditional main push preview may fail without blocking release" {
-    workflow_check "$WORKFLOW_JSON"
-    jq -e '.jobs.source.steps[7].run=="bash scripts/ci/preview-push.sh"' "$WORKFLOW_JSON"
-    local edit
-    for edit in \
-        'del(.jobs.source.steps[7])' 'del(.jobs.source.steps[7].if)' \
-        '.jobs.source.steps[7].if="always()"' \
-        '.jobs.source.steps[7].if |= sub("push";"pull_request")' \
-        '.jobs.source.steps[7].if |= sub("push";"workflow_dispatch")' \
-        '.jobs.source.steps[7].if |= sub("main";"other")' \
-        '.jobs.source.steps[7].if |= sub("checkout";"host_prerequisites")' \
-        '.jobs.source.steps[7].if |= sub("failure";"skipped")' \
-        '.jobs.source.steps[7].if |= sub("!cancelled";"always")' \
-        '.jobs.source.steps[7].run="true"' \
-        '.jobs.source.steps[7].env.VALIDATION_OUTCOME="success"' \
-        'del(.jobs.source.steps[7]["continue-on-error"])' \
-        'del(.jobs.source.steps[6].id)' '.jobs.source.permissions.contents="write"' \
-        '.jobs.source.steps[0].with.ref="main"' '.jobs.source.steps[0].with["persist-credentials"]=true' \
-        'del(.jobs.release.needs[0])'; do
-        run action_fixture workflow_check "$edit"
-        assert_failure 5
-    done
-}
-
 @test "source and both native lanes start independently; publication requires every validation" {
     run workflow_check "$WORKFLOW_JSON"
     assert_success
@@ -152,18 +140,17 @@ CASES
         '.jobs.native.permissions.packages="write"' \
         '.jobs.trusted.strategy.matrix.include[1].runner="ubuntu-24.04"' \
         '.jobs.release.if="always()"' 'del(.jobs.trusted.permissions.contents)' \
-        'del(.jobs.release.permissions.packages)' 'del(.jobs.release.steps[-1].env.GH_TOKEN)' \
+        'del(.jobs.release.permissions.packages)' 'del(.jobs.release.steps[4].env.GH_TOKEN)' \
+        '.jobs.publication_ready.permissions.packages="write"' \
         '.jobs.release.steps[0].with.ref="main"' 'del(.jobs.release.steps[0])' \
-        'del(.jobs.release.concurrency.queue)' \
-        '.jobs.release.concurrency.queue="single"' '.jobs.release.concurrency.group="other"' \
-        '.jobs.release.concurrency["cancel-in-progress"]=true' '.jobs.source.steps[4].if="false"' \
+        'del(.concurrency.queue)' '.concurrency.queue="single"' '.concurrency.group="other"' \
+        '.concurrency["cancel-in-progress"]=true' '.jobs.source.steps[4].if="false"' \
         'del(.jobs.source.steps[4])' '.jobs.source.steps[4]["continue-on-error"]=true' \
-        '.jobs.source.steps[4].run |= gsub("3.4.4";"")' \
-        '.jobs.source.steps[4].run |= sub("[a-f0-9]{64}";"")' \
+        '.jobs.source.steps[4].run |= sub("setup-svu.sh";"true")' \
         '.jobs.source.steps[1].id=[]' '.jobs.source.steps[5].run=[]' \
         '.jobs.release.if|=sub("!cancelled\\(\\) && ";"")' \
-        '.jobs.release.if|=sub("needs.source.result == .success. && ";"")' \
-        '.jobs.release.if|=sub(" && needs.build.result == .success.";"")' \
+        '.jobs.publication_ready.if|=sub("needs.source.result == .success. && ";"")' \
+        '.jobs.publication_ready.if|=sub(" && needs.build.result == .success.";"")' \
         '.jobs.release.if|=sub("&&";"||")'; do
         echo "# rejected workflow edit: $edit" >&3
         run action_fixture workflow_check "$edit"
@@ -173,20 +160,25 @@ CASES
     [[ -n $edit ]]
 }
 
-@test "both downloads can change version together" {
-    for tag in v99 v99.2.1; do
-        run action_fixture workflow_check "(.jobs.release.steps[1,2].uses)=\"actions/download-artifact@$tag\""
-        assert_success
+@test "workflow rejects missing authentication, competing proposal branches and early writes" {
+    local edit
+    for edit in \
+        'del(.jobs.trusted.steps[4])' '.jobs.trusted.steps[4].id="upload_resume"' \
+        '.jobs.trusted.steps[6].env.ARTIFACT_ID |= sub("upload_native";"verify_native")' \
+        '.jobs.trusted.steps[5].if="always()"' '.jobs.trusted.steps[4].with.overwrite=true' \
+        '.jobs.trusted.steps[4].with.path="/tmp/*.json"' '.jobs.trusted.steps[4].with["if-no-files-found"]="warn"' \
+        '.jobs.release.steps[4].run |= sub("prepare.sh admit";"prepare.sh ready")' \
+        'del(.jobs.release.steps[5].env.GH_TOKEN)' \
+        '.jobs.release.steps[8].if=.jobs.release.steps[5].if' \
+        '.jobs.release.steps[11].env.BINDING |= sub("bind_release";"bind_resume")' \
+        '.jobs.release.steps[11].run |= sub(" arm "; " write ")' \
+        '.jobs.release.steps[12].if="always()"' \
+        '.jobs.release.steps |= (.[0:12]+[.[13],.[12]]+.[14:])' \
+        '.jobs.release.steps[27].if="always()"' '.jobs.release.steps[29].if="always()"' \
+        '.jobs.release.steps[30].if=.jobs.release.steps[29].if'; do
+        run action_fixture workflow_check "$edit"
+        assert_failure 5
     done
-}
-
-@test "download validation includes malformed extras and mixed tags" {
-    run action_fixture workflow_check '.jobs.release.steps |= (.[0:3]+[{uses:"actions/download-artifact@main"}]+.[3:])'
-    assert_failure
-    assert_output --partial 'download-artifact'
-    run action_fixture workflow_check '.jobs.release.steps[1].uses="actions/download-artifact@v98" | .jobs.release.steps[2].uses="actions/download-artifact@v99"'
-    assert_failure
-    assert_output --partial 'release: actions/download-artifact has inconsistent tags'
 }
 
 @test "workflow checkout and Updatecli setup accept stable future tags" {
@@ -199,12 +191,12 @@ CASES
     done
 }
 
-@test "composite login and upload accept stable future tags" {
+@test "composite login and visible uploads accept stable future tags" {
     local tag
     for tag in v99 v99.2.1; do
         run action_fixture composite_check ".runs.steps[4].uses=\"docker/login-action@$tag\""
         assert_success
-        run action_fixture composite_check ".runs.steps[6].uses=\"actions/upload-artifact@$tag\""
+        run action_fixture workflow_check "(.jobs[].steps[] | select(.uses? | strings | startswith(\"actions/upload-artifact@\")) | .uses)=\"actions/upload-artifact@$tag\""
         assert_success
     done
 }
@@ -226,48 +218,42 @@ CASES
     done <<'CASES'
 workflow_check|.jobs.build.steps[0].uses="fork/checkout@v6"|build: expected actions/checkout
 workflow_check|.jobs.source.steps[2].uses="updatecli/updatecli-action@main"|source: updatecli/updatecli-action has invalid tag
-workflow_check|.jobs.release.steps[1].uses="actions/download-artifact@v8@v9"|release: actions/download-artifact has invalid tag
-workflow_check|.jobs.release.steps[2].uses="actions/download-artifact@v8\n"|release: actions/download-artifact has invalid tag
+workflow_check|.jobs.release.steps[6].uses="actions/upload-artifact@v8@v9"|release: actions/upload-artifact has invalid tag
+workflow_check|.jobs.release.steps[9].uses="actions/upload-artifact@v8\n"|release: actions/upload-artifact has invalid tag
 composite_check|.runs.steps[4].uses="docker/login-action@v8-rc.1"|native-image: docker/login-action has invalid tag
-composite_check|.runs.steps[6].uses="actions/upload-artifact"|native-image: actions/upload-artifact has invalid tag
 workflow_check|.jobs.source.steps[2].with.version="v99"|source: updatecli/updatecli-action has incorrect with.version
-CASES
-}
-
-@test "download validation distinguishes count and artifact input failures" {
-    local edit reason
-    while IFS='|' read -r edit reason; do
-        run action_fixture workflow_check "$edit"
-        assert_failure
-        assert_output --partial "release: actions/download-artifact $reason"
-    done <<'CASES'
-del(.jobs.release.steps[2])|expected 2 steps, found 1
-.jobs.release.steps += [.jobs.release.steps[1]]|expected 2 steps, found 3
-.jobs.release.steps[2].with=[]|requires an object for with inputs
-.jobs.release.steps[2].with.name=.jobs.release.steps[1].with.name|has incorrect with.name
-.jobs.release.steps[2].with.path="other"|has incorrect with.path
-.jobs.release.steps[2].with.pattern="other"|has unexpected with inputs
 CASES
 }
 
 @test "only selected matrix may satisfy build; actual cancellation-aware release guard" {
     workflow_check "$WORKFLOW_JSON"
     export GATES="$WORKFLOW_JSON"
-    local ref=refs/heads/main event result native trusted expected
-    for event in push workflow_dispatch pull_request workflow_dispatch; do
-        if [[ $event == pull_request ]]; then ref=refs/heads/feature; fi
+    local ref event result native trusted expected repo action
+    while read -r event ref repo; do
+        export GITHUB_REPOSITORY=$repo
         expected=false native=success trusted=skipped
-        if [[ $ref == refs/heads/main ]]; then expected=true native=skipped trusted=success; fi
-        assert_equal "$(gate trusted "$event" "$ref" success success success false)" "$expected"
-        assert_equal "$(gate native "$event" "$ref" success success success false)" "$([[ $expected == true ]] && echo false || echo true)"
+        if [[ $event/$ref/$repo == push/refs/heads/main/cwimmer/devcontainer ]]; then
+            expected=true native=skipped trusted=success
+        fi
+        assert_equal "$(gate trusted "$event" "$ref" success success success false "$repo")" "$expected"
+        assert_equal "$(gate native "$event" "$ref" success success success false "$repo")" "$([[ $expected == true ]] && echo false || echo true)"
         bash "$CI_SCRIPTS/aggregate.sh" "$event" "$ref" success "$native" "$trusted"
-        assert_equal "$(gate release "$event" "$ref" success success success false)" "$expected"
-        assert_equal "$(gate release "$event" "$ref" success success success true)" false
+        assert_equal "$(gate publication_ready "$event" "$ref" success success success false "$repo")" "$expected"
+        assert_equal "$(gate publication_ready "$event" "$ref" success success success true "$repo")" false
+        for action in prepare resume replay included blocked; do
+            if [[ $action == prepare || $action == resume ]]; then
+                assert_equal "$(gate release "$event" "$ref" success success success false "$repo" success "$action")" "$expected"
+            else
+                assert_equal "$(gate release "$event" "$ref" success success success false "$repo" success "$action")" false
+            fi
+        done
+        assert_equal "$(gate release "$event" "$ref" success success success true "$repo")" false
         for result in failure skipped cancelled; do
             assert_equal "$(gate build "$event" "$ref" "$result" "$trusted" failure false)" true
-            assert_equal "$(gate release "$event" "$ref" "$result" success success false)" false
-            assert_equal "$(gate release "$event" "$ref" success "$result" success false)" false
-            assert_equal "$(gate release "$event" "$ref" success success "$result" false)" false
+            assert_equal "$(gate publication_ready "$event" "$ref" "$result" success success false "$repo")" false
+            assert_equal "$(gate publication_ready "$event" "$ref" success "$result" success false "$repo")" false
+            assert_equal "$(gate publication_ready "$event" "$ref" success success "$result" false "$repo")" false
+            assert_equal "$(gate release "$event" "$ref" success success success false "$repo" "$result")" false
             run bash "$CI_SCRIPTS/aggregate.sh" "$event" "$ref" "$result" "$native" "$trusted"
             assert_failure
             run bash "$CI_SCRIPTS/aggregate.sh" "$event" "$ref" success skipped "$result"
@@ -277,8 +263,15 @@ CASES
         done
         run bash "$CI_SCRIPTS/aggregate.sh" "$event" "$ref" success success success
         assert_failure
-    done
-    assert_equal "$(gate release schedule refs/heads/main success success success false)" false
+    done <<'EVENTS'
+push refs/heads/main cwimmer/devcontainer
+push refs/heads/main someone/devcontainer
+push refs/tags/v1.0.0 cwimmer/devcontainer
+workflow_dispatch refs/heads/main cwimmer/devcontainer
+pull_request refs/pull/123/merge cwimmer/devcontainer
+workflow_dispatch refs/heads/feature cwimmer/devcontainer
+schedule refs/heads/main cwimmer/devcontainer
+EVENTS
 }
 
 @test "composite selects production Buildx flags from trust and fresh inputs" {
@@ -304,11 +297,12 @@ CASES
     assert_failure
 }
 
-@test "only trusted composite runs can stage and upload records after verification" {
+@test "only trusted composite runs can stage; uploads are forbidden inside the composite" {
     local edit
     run composite_check "$COMPOSITE_JSON"
     assert_success
     for edit in 'del(.runs.steps[4].if)' '.runs.steps[2].env.TRUSTED="true"' \
+        '.runs.steps += [{uses:"actions/upload-artifact@v7"}]' \
         '.runs.steps[2].run|=sub("TRUSTED";"FRESH")' 'del(.runs.steps[2])'; do
         run action_fixture composite_check "$edit"
         assert_failure
@@ -401,7 +395,15 @@ set -eu
 echo install >> "$XDG_CACHE_HOME/events"
 [[ ${FAIL_PIP:-} != 1 ]]
 p=${0%/*}/yq
-printf '%s\n' '#!/bin/bash' 'if [[ $1 == --version ]]; then echo "yq 3.4.3"; else echo '\''{"on":"push","enabled":false}'\''; fi' > "$p"
+cat > "$p" <<'PARSER'
+#!/bin/bash
+if [[ $1 == --version ]]; then
+    echo "yq 3.4.3"
+else
+    [[ $1 == . && $(cat) == $'on: push\nenabled: false' ]] || exit 1
+    echo '{"on":"push","enabled":false}'
+fi
+PARSER
 chmod +x "$p"
 SH
     chmod +x "$bin"/python3*
@@ -702,14 +704,20 @@ DESTINATIONS
 @test "untrusted events never write" {
     registry_fixture
     family_fixture amd64
-    for GITHUB_EVENT_NAME in pull_request pull_request_target; do
+    for GITHUB_EVENT_NAME in pull_request pull_request_target workflow_dispatch; do
         run stage
         assert_failure
     done
-    export GITHUB_EVENT_NAME=workflow_dispatch
-    export GITHUB_REF=refs/heads/topic
-    run stage
-    assert_failure
+    export GITHUB_EVENT_NAME=push
+    local payload="$REG/payload" edit
+    cp "$GITHUB_EVENT_PATH" "$payload"
+    for edit in '.forced=true' '.deleted=true' '.created=true' 'del(.deleted)' \
+        '.created="false"' '.repository.full_name="someone/devcontainer"' '.ref="refs/tags/v1.0.0"' \
+        '.after=.before'; do
+        jq "$edit" "$payload" > "$GITHUB_EVENT_PATH"
+        run stage
+        assert_failure
+    done
     [[ ! -s $REG/manifest.writes && ! -s $REG/blob.writes ]]
 }
 
@@ -809,333 +817,4 @@ CASES
     edit_stage_record opencode2 '.image="latest"'
     run bash "$CI_SCRIPTS/registry.sh" verify "$file" "$ledger"
     assert_failure
-}
-
-@test "six records or zero tags; corrupted content prevents all promotion" {
-    release_fixture
-    local records=$REG/records-amd64.json digest
-    for edit in '.[0].run_id="old"' '.[1].sha="foreign"' 'del(.[0])' '.+=[.[0]]' \
-        '.[1].repository="foreign"' '.[1].image="opencode2"' '.[0].run_number="wrong"' \
-        '.[2].arch="arm64"' '.[1].manifest.platform.os="windows"' \
-        '.[2].manifest.digest="sha256:wrong"' '.[2].config.size+=1' \
-        '.[0].attestations=[]' '.[1].attestations=.[0].attestations' \
-        '.[1].layers[0].size+=1' '.[1].image="opencode2" | .[2].image="opencode1"'; do
-        jq "$edit" "$REG/amd64/records-amd64.json" > "$records"
-        run promote
-        assert_failure
-        [[ ! -s $REG/tags ]]
-    done
-    cp "$REG/amd64/records-amd64.json" "$records"
-    : > "$GITHUB_STEP_SUMMARY"
-    GH_TOKEN='' run promote
-    assert_failure
-    grep -F 'Release failed in release_preflight' "$GITHUB_STEP_SUMMARY"
-    grep -F '| ghcr.io/cwimmer/devcontainer:latest | pending |' "$GITHUB_STEP_SUMMARY"
-    CORRUPT="ghcr.io/cwimmer/devcontainer@$(jq -r '.[2].manifest.digest' "$records")" run promote
-    assert_failure
-    [[ ! -s $REG/tags ]]
-    digest=$(jq -er '.[]|select(.image=="opencode2")|.attestations[0].digest' "$REG/records-arm64.json")
-    rm "$REG/repos/devcontainer-opencode2/$digest"
-    run promote
-    assert_failure
-    [[ ! -s $REG/tags ]]
-}
-
-@test "co-located complete child graphs cannot legitimize swapped editions" {
-    release_fixture
-    a=$REG/repos/devcontainer-opencode1
-    b=$REG/repos/devcontainer-opencode2
-    cp "$a"/sha256:* "$b/"
-    cp "$b"/sha256:* "$a/"
-    for arch in amd64 arm64; do
-        jq 'map(if .image=="opencode1" then .image="opencode2"
-                elif .image=="opencode2" then .image="opencode1" else . end)' \
-            "$REG/$arch/records-$arch.json" > "$REG/records-$arch.json"
-    done
-    run promote
-    assert_failure
-    assert_output --partial 'edition mismatch'
-    [[ ! -s $REG/tags ]]
-    run grep -E ':(latest|opencode|opencode2)$' "$REG/manifest.writes"
-    assert_failure 1
-    for arch in amd64 arm64; do
-        cp "$REG/$arch/records-$arch.json" "$REG/"
-    done
-    run promote
-    assert_success
-    assert_equal "$(wc -l < "$REG/tags")" 5
-    cmp "$a/latest" "$REG/repos/devcontainer/opencode"
-    cmp "$b/latest" "$REG/repos/devcontainer/opencode2"
-}
-
-@test "migration preflight protects every existing path" {
-    local fault
-    for fault in missing-legacy duplicate-linux missing-arm64 denied-primary; do
-        release_fixture
-        case $fault in
-            missing-legacy) rm "$REG/repos/devcontainer/opencode" ;;
-            duplicate-linux) edit_registry_index devcontainer/latest '.manifests += [.manifests[0]]' ;;
-            missing-arm64) edit_registry_index devcontainer/opencode2 \
-                '.manifests |= map(select(.platform.architecture!="arm64"))' ;;
-            denied-primary) export DENY=ghcr.io/cwimmer/devcontainer-opencode2:latest ;;
-        esac
-        run promote
-        assert_failure
-        [[ ! -s $REG/tags && ! -s $REG/manifest.writes ]]
-    done
-
-    release_fixture
-    # shellcheck disable=SC2016 # jq reads the fixture SHA from its environment.
-    edit_registry_index devcontainer/opencode2 \
-        '.annotations["org.opencontainers.image.revision"]=$ENV.GITHUB_SHA |
-         .annotations["io.cwimmer.run-number"]="11"'
-    run promote
-    assert_success
-    [[ ! -s $REG/tags && ! -s $REG/manifest.writes ]]
-}
-
-@test "migration preflight rejects a trailing newline in a same-SHA run number" {
-    release_fixture
-    # shellcheck disable=SC2016 # jq reads the fixture SHA from its environment.
-    edit_registry_index devcontainer/opencode2 \
-        '.annotations["org.opencontainers.image.revision"]=$ENV.GITHUB_SHA |
-         .annotations["io.cwimmer.run-number"]="9\n"'
-    run promote
-    assert_failure
-    assert_output --partial 'invalid run number on existing index'
-    [[ ! -s $REG/tags && ! -s $REG/manifest.writes ]]
-}
-
-@test "migration preflight rejects a trailing newline in an index descriptor digest" {
-    release_fixture
-    edit_registry_index devcontainer/opencode2 '.manifests[0].digest += "\n"'
-    run promote
-    assert_failure
-    assert_output --partial 'expected an OCI index with one Linux manifest per platform'
-    [[ ! -s $REG/tags && ! -s $REG/manifest.writes ]]
-}
-
-@test "new primary tags accept ORAS 1.3.0 absence and reject ambiguous errors" {
-    release_fixture
-    local ref=ghcr.io/cwimmer/devcontainer-opencode2:latest reply
-    local missing="Error response from registry: failed to fetch the content of \"$ref\": $ref: not found"
-    override_oras_reply manifest fetch "$ref"
-    for reply in 'Error response from registry: denied: not found' \
-        "Error response from registry: failed to fetch the content of \"$ref\": another: not found" \
-        'Error response from registry: denied: MANIFEST_UNKNOWN'; do
-        LOOKUP_STATUS=1 LOOKUP_REPLY="$reply" run promote
-        assert_failure
-        [[ ! -s $REG/manifest.writes ]]
-    done
-    LOOKUP_STATUS=1 LOOKUP_REPLY="$missing" LOOKUP_STDOUT=unexpected run promote
-    assert_failure
-    [[ ! -s $REG/manifest.writes ]]
-    # Let the double read back the real bytes once the write lands.
-    LOOKUP_STATUS=1 LOOKUP_REPLY="$missing" OVERRIDE_UNTIL_WRITE="$ref" run promote
-    assert_success
-    assert_equal "$(wc -l < "$REG/tags")" 5
-}
-
-@test "main moving during preflight stops promotion before the first tag" {
-    release_fixture
-    NEXT_SHA=1111111111111111111111111111111111111111 run promote
-    assert_success
-    [[ -e $REG/first-head && ! -s $REG/tags ]]
-
-    rm "$REG/first-head"
-    : > "$GITHUB_STEP_SUMMARY"
-    NEXT_SHA=invalid run promote
-    assert_failure
-    run grep -F 'Release failed in release_preflight' "$GITHUB_STEP_SUMMARY"
-    assert_success
-    refute_output --partial 'ghcr.io/'
-    [[ ! -s $REG/tags ]]
-}
-
-@test "current release survives both queue orders and a stale retry after a partial write" {
-    local older=1111111111111111111111111111111111111111 order tag before n path
-    local root=ghcr.io/cwimmer/devcontainer
-    for order in stale-first current-first; do
-        release_fixture
-        if [[ $order == stale-first ]]; then
-            HEAD_SHA=$older run promote
-            assert_success
-            [[ ! -s $REG/tags ]]
-        fi
-        before=$(sha256sum "$REG"/repos/devcontainer/{latest,opencode,opencode2})
-        FAIL_TAG="$root-opencode2:latest" run promote
-        assert_failure 2
-        assert_equal "$(cat "$REG/tags")" "$root-opencode1:latest"
-        assert_equal "$(sha256sum "$REG"/repos/devcontainer/{latest,opencode,opencode2})" "$before"
-        [[ ! -e $REG/repos/devcontainer-opencode2/latest ]]
-        if [[ $order == current-first ]]; then
-            GITHUB_SHA=$older run promote
-            assert_success
-        fi
-        run older_same_sha
-        assert_success
-        assert_equal "$(cat "$REG/tags")" "$root-opencode1:latest"
-        : > "$REG/blob.reads"
-        : > "$GITHUB_STEP_SUMMARY"
-        run promote
-        assert_success
-        assert_equal "$(cat "$REG/tags")" "$(printf '%s\n' "$root-opencode1:latest" \
-            "$root-opencode2:latest" "$root:latest" "$root:opencode" "$root:opencode2")"
-        for n in 1 2; do
-            tag=opencode; [[ $n == 1 ]] || tag=opencode2
-            cmp "$REG/repos/devcontainer-opencode$n/latest" "$REG/repos/devcontainer/$tag"
-        done
-        [[ -s $REG/blob.reads && -z $(sort "$REG/blob.reads" | uniq -d) ]]
-        grep -q release_verification "$GITHUB_STEP_SUMMARY"
-        for path in devcontainer/{latest,opencode,opencode2} devcontainer-opencode{1,2}/latest; do
-            jq -e '(.manifests|length)==4 and
-              ([.manifests[]|select(.platform.os=="linux")|.platform.architecture]==["amd64","arm64"]) and
-              .annotations["org.opencontainers.image.revision"]==$ENV.GITHUB_SHA and
-              .annotations["io.cwimmer.run-id"]==$ENV.GITHUB_RUN_ID and
-              .annotations["io.cwimmer.run-number"]==$ENV.GITHUB_RUN_NUMBER' "$REG/repos/$path"
-        done
-    done
-
-    # Once complete, a retry must verify existing tags without rewriting them.
-    : > "$REG/tags"
-    run promote
-    assert_success
-    [[ ! -s $REG/tags ]]
-    CORRUPT="$root:latest" run promote
-    assert_failure
-}
-
-@test "lost acknowledgement retries from retained records without rewriting" {
-    release_fixture
-    ref=ghcr.io/cwimmer/devcontainer-opencode2:latest
-    before=$(sha256sum "$REG"/records-*.json)
-    LOSE_REPLY="$ref" run promote
-    assert_failure
-    grep -F "$ref" "$GITHUB_STEP_SUMMARY" | grep -F uncertain
-    grep -F 'ghcr.io/cwimmer/devcontainer:opencode2' "$GITHUB_STEP_SUMMARY" | grep -F pending
-    assert_equal "$(wc -l < "$REG/tags")" 2
-    run promote
-    assert_success
-    assert_equal "$(sha256sum "$REG"/records-*.json)" "$before"
-    assert_equal "$(grep -Fxc "$ref" "$REG/tags")" 1
-    assert_equal "$(wc -l < "$REG/tags")" 5
-}
-
-@test "failed immediate readback reports every tag and retry requires staged content" {
-    release_fixture
-    local ref=ghcr.io/cwimmer/devcontainer-opencode1:latest before hash path writes digest
-    before=$(sha256sum "$REG"/repos/devcontainer/{latest,opencode,opencode2})
-    FAIL_READ_AFTER_WRITE="$ref" run promote
-    assert_failure
-    assert_output --partial 'read after tag write failed'
-    assert_equal "$(cat "$REG/tags")" "$ref"
-    assert_equal "$(cat "$REG/manifest.writes")" "$ref"
-    assert_equal "$(sha256sum "$REG"/repos/devcontainer/{latest,opencode,opencode2})" "$before"
-    hash=$(sha256sum < "$REG/repos/devcontainer-opencode1/latest")
-    grep -Fx "| $ref | uncertain | sha256:${hash%% *} | — |" "$GITHUB_STEP_SUMMARY"
-    grep -E '^\| ghcr\.io/cwimmer/devcontainer-opencode2:latest \| pending \| sha256:[0-9a-f]{64} \| — \|$' "$GITHUB_STEP_SUMMARY"
-    for path in latest opencode opencode2; do
-        hash=$(sha256sum < "$REG/repos/devcontainer/$path")
-        grep -E "^\| ghcr\.io/cwimmer/devcontainer:$path \| pending \| sha256:[0-9a-f]{64} \| sha256:${hash%% *} \|$" \
-            "$GITHUB_STEP_SUMMARY"
-    done
-
-    writes=$(sha256sum "$REG/tags" "$REG/manifest.writes" "$REG/blob.writes")
-    digest=$(jq -er '.[]|select(.image=="opencode2")|.config.digest' "$REG/records-amd64.json")
-    path="$REG/repos/devcontainer-opencode2/$digest"
-    mv "$path" "$REG/removed-config"
-    : > "$GITHUB_STEP_SUMMARY"
-    run promote
-    assert_failure
-    grep -F release_preflight "$GITHUB_STEP_SUMMARY" |
-        grep -F 'ghcr.io/cwimmer/devcontainer-opencode2:latest' | grep -F "$digest"
-    assert_equal "$(sha256sum "$REG/tags" "$REG/manifest.writes" "$REG/blob.writes")" "$writes"
-
-    mv "$REG/removed-config" "$path"
-    : > "$GITHUB_STEP_SUMMARY"
-    run promote
-    assert_success
-    assert_equal "$(grep -Fxc "$ref" "$REG/tags")" 1
-    assert_equal "$(wc -l < "$REG/tags")" 5
-    hash=$(sha256sum < "$REG/repos/devcontainer-opencode1/latest")
-    grep -F "| $ref | unchanged | sha256:${hash%% *} | sha256:${hash%% *} |" "$GITHUB_STEP_SUMMARY"
-    hash=$(sha256sum < "$REG/repos/devcontainer-opencode2/latest")
-    grep -F "| ghcr.io/cwimmer/devcontainer-opencode2:latest | changed and verified | sha256:${hash%% *} | sha256:${hash%% *} |" \
-        "$GITHUB_STEP_SUMMARY"
-}
-
-@test "final live verification detects a shared layer lost only in v2" {
-    release_fixture
-    d=$(jq -r '.[] | select(.image=="base") | .layers[0].digest' "$REG/records-amd64.json")
-    repo=ghcr.io/cwimmer/devcontainer-opencode2
-    target=$repo@$d
-    before=$(sha256sum "$REG"/records-*.json)
-    MISSING_LIVE="$target" run promote
-    assert_failure
-    assert_equal "$(wc -l < "$REG/tags")" 5
-    for p in devcontainer devcontainer-opencode1 devcontainer-opencode2; do
-        grep -Fx "ghcr.io/cwimmer/$p@$d" "$REG/blob.reads"
-    done
-    assert_equal "$(cat "$REG/live.misses")" "$target"
-    grep -F release_verification "$GITHUB_STEP_SUMMARY" | grep -F "$repo:latest" | grep -F "$d"
-    grep -F "$repo:latest" "$GITHUB_STEP_SUMMARY" | grep -F uncertain
-    run grep -F 'ghcr.io/cwimmer/devcontainer:opencode2' "$GITHUB_STEP_SUMMARY"
-    assert_success
-    refute_output --partial uncertain
-    hash=$(sha256sum < "$REG/repos/devcontainer-opencode2/latest")
-    assert_equal "$(grep -F '| uncertain |' "$GITHUB_STEP_SUMMARY")" \
-        "| $repo:latest | uncertain | sha256:${hash%% *} | sha256:${hash%% *} |"
-    writes=$(sha256sum "$REG/tags" "$REG/manifest.writes" "$REG/blob.writes")
-    : > "$REG/descriptor.lookups"
-    : > "$GITHUB_STEP_SUMMARY"
-    run promote
-    assert_success
-    grep -Fx "$target" "$REG/descriptor.lookups"
-    assert_equal "$(sha256sum "$REG"/records-*.json)" "$before"
-    assert_equal "$(sha256sum "$REG/tags" "$REG/manifest.writes" "$REG/blob.writes")" "$writes"
-}
-
-@test "final live verification marks all legacy package references sharing a missing layer" {
-    release_fixture
-    local repo=ghcr.io/cwimmer/devcontainer digest target before writes tag hash
-    digest=$(jq -er '.[] | select(.image=="base") | .layers[0].digest' "$REG/records-amd64.json")
-    target=$repo@$digest
-    before=$(sha256sum "$REG"/records-*.json)
-    MISSING_LIVE="$target" run promote
-    assert_failure
-    assert_equal "$(wc -l < "$REG/tags")" 5
-    assert_equal "$(cat "$REG/live.misses")" "$target"
-    grep -Fx "Release failed in release_verification for $repo:latest at $digest." "$GITHUB_STEP_SUMMARY"
-    for tag in latest opencode opencode2; do
-        hash=$(sha256sum < "$REG/repos/devcontainer/$tag")
-        grep -Fx "| $repo:$tag | uncertain | sha256:${hash%% *} | sha256:${hash%% *} |" "$GITHUB_STEP_SUMMARY"
-    done
-    for tag in opencode1 opencode2; do
-        hash=$(sha256sum < "$REG/repos/devcontainer-$tag/latest")
-        grep -Fx "| $repo-$tag:latest | changed and verified | sha256:${hash%% *} | sha256:${hash%% *} |" \
-            "$GITHUB_STEP_SUMMARY"
-    done
-
-    writes=$(sha256sum "$REG/tags" "$REG/manifest.writes" "$REG/blob.writes")
-    : > "$REG/descriptor.lookups"
-    : > "$GITHUB_STEP_SUMMARY"
-    run promote
-    assert_success
-    grep -Fx "$target" "$REG/descriptor.lookups"
-    assert_equal "$(grep -Fc '| unchanged |' "$GITHUB_STEP_SUMMARY")" 5
-    assert_equal "$(sha256sum "$REG"/records-*.json)" "$before"
-    assert_equal "$(sha256sum "$REG/tags" "$REG/manifest.writes" "$REG/blob.writes")" "$writes"
-}
-
-@test "final live verification isolates a missing child config in the legacy package" {
-    release_fixture
-    local repo=ghcr.io/cwimmer/devcontainer digest hash
-    digest=$(jq -er '.[] | select(.image=="opencode2") | .config.digest' "$REG/records-arm64.json")
-    MISSING_LIVE="$repo@$digest" run promote
-    assert_failure
-    grep -Fx "Release failed in release_verification for $repo:opencode2 at $digest." "$GITHUB_STEP_SUMMARY"
-    hash=$(sha256sum < "$REG/repos/devcontainer/opencode2")
-    assert_equal "$(grep -F '| uncertain |' "$GITHUB_STEP_SUMMARY")" \
-        "| $repo:opencode2 | uncertain | sha256:${hash%% *} | sha256:${hash%% *} |"
-    assert_equal "$(grep -Fc '| changed and verified |' "$GITHUB_STEP_SUMMARY")" 4
 }

@@ -18,6 +18,14 @@ name: Build Multi-Architecture Container Image
 permissions:
   contents: read
 
+concurrency:
+  group: >-
+    ${{ github.repository == 'cwimmer/devcontainer' &&
+    github.ref == 'refs/heads/main' && github.event_name == 'push' &&
+    'main-image-release' || github.run_id }}
+  queue: max
+  cancel-in-progress: false
+
 jobs:
   source:
     runs-on: ubuntu-24.04
@@ -59,18 +67,7 @@ jobs:
       - name: Set up host workflow parser and svu
         run: |
           bash scripts/ci/workflow-parser.sh setup
-          bin="$RUNNER_TEMP/svu"
-          mkdir "$bin"
-          archive="$bin/svu_3.4.4_linux_amd64.tar.gz"
-          url=https://github.com/caarlos0/svu/releases/download/v3.4.4
-          curl -fsSL -o "$archive" "$url/${archive##*/}"
-          sha=f113776c1c4c2a2a3c6e27991efaa8071aafc1ec5644fa77ff809ec69aacd5da
-          echo "$sha  $archive" | sha256sum -c -
-          tar -xzf "$archive" -C "$bin" svu
-          version=$("$bin/svu" --version)
-          actual=$(awk '$1=="GitVersion:" {print $2}' <<<"$version")
-          [[ $actual == 3.4.4 ]]
-          echo "$bin" >> "$GITHUB_PATH"
+          bash scripts/ci/setup-svu.sh
 
       - name: Run all pre-commit checks
         run: env -u SKIP pre-commit run --all-files
@@ -86,23 +83,10 @@ jobs:
           CREATED: ${{ github.event.created }}
         run: bash scripts/ci/validate-push.sh "$BEFORE" "$AFTER" "$CREATED"
 
-      - name: Preview image version
-        if: >-
-          ${{ !cancelled() && github.event_name == 'push' &&
-          github.ref == 'refs/heads/main' &&
-          steps.checkout.outcome == 'success' &&
-          (steps.validate_push.outcome == 'success' ||
-          steps.validate_push.outcome == 'failure') }}
-        continue-on-error: true
-        env:
-          VALIDATION_OUTCOME: ${{ steps.validate_push.outcome }}
-        run: bash scripts/ci/preview-push.sh
-
   native:
     if: >-
-      ${{ !(github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' ||
-      github.event_name == 'workflow_dispatch')) }}
+      ${{ !(github.repository == 'cwimmer/devcontainer' &&
+      github.ref == 'refs/heads/main' && github.event_name == 'push') }}
     strategy:
       fail-fast: false
       matrix:
@@ -125,10 +109,10 @@ jobs:
 
   trusted:
     if: >-
-      ${{ github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' ||
-      github.event_name == 'workflow_dispatch') }}
+      ${{ github.repository == 'cwimmer/devcontainer' &&
+      github.ref == 'refs/heads/main' && github.event_name == 'push' }}
     permissions:
+      actions: read
       contents: read
       packages: write
     strategy:
@@ -145,11 +129,56 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: ./.github/actions/native-image
+      - name: Validate staging push
+        run: bash scripts/ci/registry.sh check
+      - name: Build and stage native images
+        id: stage_native
+        uses: ./.github/actions/native-image
         with:
           arch: ${{ matrix.arch }}
           trusted: 'true'
-          fresh: ${{ github.event_name == 'workflow_dispatch' && inputs.fresh }}
+          fresh: 'false'
+      - name: Prepare native records
+        id: prepare_native
+        if: ${{ success() && steps.stage_native.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NATIVE_ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -m 700 -- "$RUNNER_TEMP/native-artifact"
+          bash scripts/ci/release-artifacts.sh native \
+            "$RUNNER_TEMP/native-artifact" \
+            "$NATIVE_ARCH" "$RUNNER_TEMP/native/records-$NATIVE_ARCH.json"
+      - name: Upload native
+        id: upload_native
+        if: ${{ success() && steps.prepare_native.outcome == 'success' }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: >-
+            native-${{github.run_id}}-${{github.run_attempt}}-${{matrix.arch}}
+          path: ${{ runner.temp }}/native-artifact/native.json
+          if-no-files-found: error
+          overwrite: false
+      - name: Verify native upload
+        id: verify_native
+        if: ${{ success() && steps.upload_native.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NATIVE_ARCH: ${{ matrix.arch }}
+          ARTIFACT_ID: ${{ steps.upload_native.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.upload_native.outputs.artifact-digest }}
+        run: >-
+          bash scripts/ci/release-artifacts.sh verify
+          "$RUNNER_TEMP/native-artifact"
+          "native-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$NATIVE_ARCH"
+          "$ARTIFACT_ID" "$ARTIFACT_DIGEST"
+      - name: Bind native
+        if: ${{ success() && steps.verify_native.outcome == 'success' }}
+        env:
+          NATIVE_ARCH: ${{ matrix.arch }}
+          ARTIFACT_ID: ${{ steps.upload_native.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.upload_native.outputs.artifact-digest }}
+        run: bash scripts/ci/release-artifacts.sh bind native
 
   build:
     name: build
@@ -168,48 +197,280 @@ jobs:
         run: >-
           bash scripts/ci/aggregate.sh "$GITHUB_EVENT_NAME" "$GITHUB_REF"
           "$SOURCE" "$NATIVE" "$TRUSTED"
-  release:
+  publication_ready:
     runs-on: ubuntu-24.04
     needs: [source, trusted, build]
     if: >-
-      ${{ !cancelled() &&
-      github.ref == 'refs/heads/main' &&
-      (github.event_name == 'push' ||
-      github.event_name == 'workflow_dispatch') &&
+      ${{ !cancelled() && github.repository == 'cwimmer/devcontainer' &&
+      github.ref == 'refs/heads/main' && github.event_name == 'push' &&
       needs.source.result == 'success' &&
       needs.trusted.result == 'success' &&
       needs.build.result == 'success' }}
     permissions:
+      actions: read
       contents: read
-      packages: write
-    concurrency:
-      group: native-image-release
-      queue: max
-      cancel-in-progress: false
+      packages: read
+    env:
+      RELEASE_ACTIVATION: ${{ vars.RELEASE_ACTIVATION }}
+      RELEASE_TAG_POLICY_SHA256: ${{ vars.RELEASE_TAG_POLICY_SHA256 }}
+    outputs:
+      action: ${{ steps.ready.outputs.action }}
+      admission_b64: ${{ steps.ready.outputs.admission_b64 }}
+      admission_sha256: ${{ steps.ready.outputs.admission_sha256 }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          name: native-${{ github.run_id }}-amd64
-          path: ${{ runner.temp }}/records
-      - uses: actions/download-artifact@v8.0.2
-        with:
-          name: native-${{ github.run_id }}-arm64
-          path: ${{ runner.temp }}/records
+      - run: bash scripts/ci/setup-svu.sh
       - uses: oras-project/setup-oras@v2.0.5
         with:
           version: 1.3.0
-      - run: gh --version
       - uses: docker/login-action@v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      - name: Promote verified indexes
+      - name: Check publication readiness
+        id: ready
         env:
           GH_TOKEN: ${{ github.token }}
-          RECORDS_DIR: ${{ runner.temp }}/records
-        run: bash scripts/ci/release.sh "$RECORDS_DIR"
+        run: |
+          mkdir -m 700 -- "$RUNNER_TEMP/release"
+          bash scripts/ci/release-prepare.sh ready "$RUNNER_TEMP/release"
+      - name: Report read-only decision
+        if: >-
+          ${{ steps.ready.outputs.action == 'replay' ||
+          steps.ready.outputs.action == 'included' }}
+        run: bash scripts/ci/release-publish.sh report "$RUNNER_TEMP/release"
+
+  release:
+    runs-on: ubuntu-24.04
+    needs: [publication_ready]
+    if: >-
+      ${{ !cancelled() && github.repository == 'cwimmer/devcontainer' &&
+      github.ref == 'refs/heads/main' && github.event_name == 'push' &&
+      needs.publication_ready.result == 'success' &&
+      (needs.publication_ready.outputs.action == 'prepare' ||
+      needs.publication_ready.outputs.action == 'resume') }}
+    permissions:
+      actions: read
+      contents: write
+      packages: write
+    env:
+      RELEASE_ACTIVATION: ${{ vars.RELEASE_ACTIVATION }}
+      RELEASE_TAG_POLICY_SHA256: ${{ vars.RELEASE_TAG_POLICY_SHA256 }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: bash scripts/ci/setup-svu.sh
+      - uses: oras-project/setup-oras@v2.0.5
+        with:
+          version: 1.3.0
+      - uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Admit publication
+        id: admit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          READY_ACTION: ${{ needs.publication_ready.outputs.action }}
+          ADMISSION_B64: ${{ needs.publication_ready.outputs.admission_b64 }}
+          ADMISSION_SHA256: >-
+            ${{ needs.publication_ready.outputs.admission_sha256 }}
+        run: |
+          mkdir -m 700 -- "$RUNNER_TEMP/release"
+          bash scripts/ci/release-prepare.sh ready "$RUNNER_TEMP/release"
+          bash scripts/ci/release-prepare.sh admit "$RUNNER_TEMP/release"
+      - name: Freeze release
+        id: freeze
+        if: >-
+          ${{ success() && steps.admit.outcome == 'success' &&
+          steps.admit.outputs.operation == 'prepare' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/release-prepare.sh freeze "$RUNNER_TEMP/release"
+      - name: Upload release
+        id: upload_release
+        if: ${{ success() && steps.freeze.outcome == 'success' }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release/release.json
+          if-no-files-found: error
+          overwrite: false
+      - name: Bind release
+        id: bind_release
+        if: ${{ success() && steps.upload_release.outcome == 'success' }}
+        env:
+          ARTIFACT_ID: ${{ steps.upload_release.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.upload_release.outputs.artifact-digest }}
+        run: bash scripts/ci/release-artifacts.sh bind release
+      - name: Prepare resume
+        id: resume
+        if: >-
+          ${{ success() && steps.admit.outcome == 'success' &&
+          steps.admit.outputs.operation == 'resume' }}
+        run: bash scripts/ci/release-prepare.sh resume "$RUNNER_TEMP/release"
+      - name: Upload resume
+        id: upload_resume
+        if: ${{ success() && steps.resume.outcome == 'success' }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: resume-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release/resume.json
+          if-no-files-found: error
+          overwrite: false
+      - name: Bind resume
+        id: bind_resume
+        if: ${{ success() && steps.upload_resume.outcome == 'success' }}
+        env:
+          ARTIFACT_ID: ${{ steps.upload_resume.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.upload_resume.outputs.artifact-digest }}
+        run: bash scripts/ci/release-artifacts.sh bind resume
+      - name: armed
+        id: armed
+        if: >-
+          ${{ success() && steps.admit.outcome == 'success' &&
+          ((steps.admit.outputs.operation == 'prepare' &&
+          steps.bind_release.outcome == 'success') ||
+          (steps.admit.outputs.operation == 'resume' &&
+          steps.bind_resume.outcome == 'success')) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: >-
+            ${{ steps.admit.outputs.operation == 'prepare' &&
+            steps.upload_release.outputs.artifact-id ||
+            steps.upload_resume.outputs.artifact-id }}
+          ARTIFACT_DIGEST: >-
+            ${{ steps.admit.outputs.operation == 'prepare' &&
+            steps.upload_release.outputs.artifact-digest ||
+            steps.upload_resume.outputs.artifact-digest }}
+          BIND_OUTCOME: >-
+            ${{ steps.admit.outputs.operation == 'prepare' &&
+            steps.bind_release.outcome || steps.bind_resume.outcome }}
+          BINDING: >-
+            ${{ steps.admit.outputs.operation == 'prepare' &&
+            steps.bind_release.outputs.binding ||
+            steps.bind_resume.outputs.binding }}
+        run: bash scripts/ci/release-publish.sh arm "$RUNNER_TEMP/release"
+      - name: registry-01
+        id: registry-01
+        if: ${{ success() && steps.armed.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/release-publish.sh write "$RUNNER_TEMP/release" 1
+      - name: registry-02
+        id: registry-02
+        if: ${{ success() && steps.registry-01.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/release-publish.sh write "$RUNNER_TEMP/release" 2
+      - name: registry-03
+        id: registry-03
+        if: ${{ success() && steps.registry-02.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/release-publish.sh write "$RUNNER_TEMP/release" 3
+      - name: registry-04
+        id: registry-04
+        if: ${{ success() && steps.registry-03.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/release-publish.sh write "$RUNNER_TEMP/release" 4
+      - name: registry-05
+        id: registry-05
+        if: ${{ success() && steps.registry-04.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/release-publish.sh write "$RUNNER_TEMP/release" 5
+      - name: registry-06
+        id: registry-06
+        if: ${{ success() && steps.registry-05.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/release-publish.sh write "$RUNNER_TEMP/release" 6
+      - name: registry-07
+        id: registry-07
+        if: ${{ success() && steps.registry-06.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/release-publish.sh write "$RUNNER_TEMP/release" 7
+      - name: registry-08
+        id: registry-08
+        if: ${{ success() && steps.registry-07.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/release-publish.sh write "$RUNNER_TEMP/release" 8
+      - name: registry-09
+        id: registry-09
+        if: ${{ success() && steps.registry-08.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/release-publish.sh write "$RUNNER_TEMP/release" 9
+      - name: registry-10
+        id: registry-10
+        if: ${{ success() && steps.registry-09.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/release-publish.sh write "$RUNNER_TEMP/release" 10
+      - name: registry-11
+        id: registry-11
+        if: ${{ success() && steps.registry-10.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/release-publish.sh write "$RUNNER_TEMP/release" 11
+      - name: registry-12
+        id: registry-12
+        if: ${{ success() && steps.registry-11.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/release-publish.sh write "$RUNNER_TEMP/release" 12
+      - name: registry-13
+        id: registry-13
+        if: ${{ success() && steps.registry-12.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/release-publish.sh write "$RUNNER_TEMP/release" 13
+      - name: registry-14
+        id: registry-14
+        if: ${{ success() && steps.registry-13.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/release-publish.sh write "$RUNNER_TEMP/release" 14
+      - name: git-final
+        if: ${{ success() && steps.registry-14.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci/release-publish.sh git "$RUNNER_TEMP/release"
+      - name: Collect outcome
+        id: collect_outcome
+        if: >-
+          ${{ always() && steps.admit.outcome == 'success' &&
+          (steps.admit.outputs.operation == 'prepare' ||
+          steps.admit.outputs.operation == 'resume') }}
+        run: bash scripts/ci/release-publish.sh outcome "$RUNNER_TEMP/release"
+      - name: Upload outcome
+        id: upload_outcome
+        if: ${{ always() && steps.collect_outcome.outcome == 'success' }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: outcome-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release/outcome.json
+          if-no-files-found: error
+          overwrite: false
+      - name: Bind outcome
+        if: ${{ always() && steps.upload_outcome.outcome == 'success' }}
+        env:
+          ARTIFACT_ID: ${{ steps.upload_outcome.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.upload_outcome.outputs.artifact-digest }}
+        run: bash scripts/ci/release-artifacts.sh bind outcome
+      - name: Report publication
+        if: ${{ always() && steps.admit.outcome == 'success' }}
+        run: bash scripts/ci/release-publish.sh report "$RUNNER_TEMP/release"

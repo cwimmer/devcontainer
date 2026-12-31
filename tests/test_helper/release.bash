@@ -1,10 +1,9 @@
 # The loaded history fixture populates shell variables used here.
 # shellcheck disable=SC2154
 
-release_setup() {
+release_tools() {
     local tool executable
     cd "$REPO_ROOT" || return
-    export RELEASE_TEST_ROOT="$BATS_TEST_TMPDIR" RELEASE_TEST_PATH="$PATH"
     for tool in git go svu; do
         executable=$(type -P "$tool") || return
         if [[ $executable == */shims/"$tool" ]]; then
@@ -13,6 +12,8 @@ release_setup() {
         [[ $executable == /* && -x $executable ]] || return 1
         export "REAL_${tool^^}=$executable"
     done
+    runner_server_go "$REAL_GO" build -o "$BATS_FILE_TMPDIR/release-zip" \
+        "$REPO_ROOT/tests/test_helper/release-zip.go"
 }
 
 release_git_adapter() {
@@ -78,6 +79,9 @@ if [[ $1 == -c && -n ${RECOVERY_CREDENTIAL_LOG-} ]]; then
         *) exit 98 ;;
     esac
 fi
+if [[ $1 == -c && -n ${ORACLE-} ]]; then
+    printf '%s\n' "$7" >> "$ORACLE/git-sends"
+fi
 if [[ $1 == -c && ${GIT_LOSE_REPLY-} == true ]]; then
     env GIT_ALLOW_PROTOCOL=file "$REAL_GIT" "${args[@]}"
     exit 1
@@ -101,9 +105,6 @@ scenario() {
     unset RELEASE_ACTIVATION START_SHA GITHUB_RUN_ID GITHUB_RUN_NUMBER GITHUB_RUN_ATTEMPT
     unset RELEASE_TAG_POLICY_SHA256
     unset A B PRIOR_SHA
-    if [[ -n ${ZIP_HELPER-} && ! -x $ZIP_HELPER ]]; then
-        runner_server_go "$REAL_GO" build -o "$ZIP_HELPER" "$REPO_ROOT/tests/test_helper/release-zip.go" || return
-    fi
     new_history
     if [[ $CASE_NAME == prepare_* || $CASE_NAME == activate_major ||
         $CASE_NAME == inert_subject || $CASE_NAME == distinct_clocks ]]; then
@@ -699,9 +700,8 @@ cli() {
 }
 
 artifact_setup() {
-    # Subshell cases share the original directory and compiler output, but
-    # each gets an independent HOME, repository and API response directory.
-    ZIP_HELPER="$RELEASE_TEST_ROOT/release-zip"
+    # Only the compiled tool is shared. All output stays in the test case.
+    ZIP_HELPER="$BATS_FILE_TMPDIR/release-zip"
 }
 
 artifact_edit() {
@@ -1415,7 +1415,7 @@ fresh_runner() {
     # Remove the runner; GitHub API and bare Git, and registry data are
     # emulated services at separate paths. Regenerate the local adapters.
     [[ $old == "$RELEASE_TEST_ROOT"/case.* ]] || return 1
-    rm -rf -- "${old:?}/repo" "${old:?}/home" "${old:?}/evidence"
+    rm -rf -- "${old:?}/repo" "${old:?}/home" "${old:?}/evidence" "${old:?}/workflow"
     rm -f -- "$old/event" "$old/request" "$old/cli" "$old/gh" "$old/git-transports"
     export HOME="$old/home" D="$old/evidence" CI_SCRIPTS="$old/repo/scripts/ci"
     export XDG_CONFIG_HOME="$HOME/.config" GH_CONFIG_DIR="$HOME/gh" GIT_CONFIG_NOSYSTEM=1
@@ -1561,7 +1561,7 @@ history_begin() {
     fi
     fresh_runner "$run" || return
     try=$GITHUB_RUN_ATTEMPT
-    history_job=$((run*100+try*10))
+    history_job=$((run%1000000*100+try*10))
     history_time="2026-12-30T16:$minute"
     export GITHUB_OUTPUT="$D/outputs"
     if [[ $mode == retained ]]; then return 0; fi
@@ -1782,4 +1782,315 @@ history_rejection() {
     mv "$FIXTURE_API/log-9210-38" "$FIXTURE_API/log-9210-75" || return
     history_end started || return
     artifact_edit jobs-92-1 '(.jobs[].steps[]|select(.name|endswith(" outcome"))).conclusion="success"'
+}
+
+# Execute only shell steps from the independently allowlisted workflow.
+# GitHub supplies jobs, isolated runners, inputs, outputs, ZIPs, and logs;
+# the fixture projects those observables onto the existing offline services.
+workflow_fixture() {
+    export ORACLE="$FIXTURE_API/workflow-oracle" WORKFLOW_JSON="$FIXTURE_API/workflow.json" GATES
+    GATES=$WORKFLOW_JSON
+    mkdir "$ORACLE" || return
+    "$RELEASE_WORKFLOW_PARSER" . "$REPO_ROOT/.github/workflows/image-build.yaml" > "$WORKFLOW_JSON" &&
+        workflow_check "$WORKFLOW_JSON" >/dev/null
+}
+
+workflow_guard() {
+    local condition=$1 steps=$2 state=$3
+    if [[ -z $condition ]]; then [[ $state == success ]]; return; fi
+    condition=${condition:4:${#condition}-7}
+    if [[ $condition != *'()'* && $state != success ]]; then return 1; fi
+    # shellcheck disable=SC2016 # jq expands its own state.
+    condition=${condition//'success()'/'($state=="success")'}
+    condition=${condition//'always()'/true}
+    condition=${condition//steps./.steps.}
+    condition=${condition//\'/\"}
+    condition=${condition//'&&'/and}
+    condition=${condition//"||"/or}
+    condition=$(sed -E 's/\.steps\.(registry-[0-9]+)/.steps["\1"]/g' <<< "$condition") || return
+    jq -en --argjson steps "$steps" --arg state "$state" '{ $steps } | '"$condition" >/dev/null
+}
+
+workflow_value() {
+    local value=${1:4:${#1}-7} steps=$2 alternatives
+    case $value in
+        github.token) printf 'fixture-token\n' ;;
+        matrix.arch) printf '%s\n' "$NATIVE_ARCH" ;;
+        needs.publication_ready.outputs.*)
+            sed -n "s/^${value##*.}=//p" "$ready_outputs" ;;
+        steps.*)
+            alternatives=${value#*" && "}
+            if [[ $alternatives != "$value" ]]; then
+                if [[ $(jq -r '.admit.outputs.operation' <<< "$steps") == prepare ]]; then
+                    value=${alternatives%%" || "*}
+                    if [[ $(jq -r 'getpath($path|split(".")) // ""' --arg path "$value" <<< "{\"steps\":$steps}") == '' ]]; then
+                        value=${alternatives##*" || "}
+                    fi
+                else
+                    value=${alternatives##*" || "}
+                fi
+            fi
+            jq -r 'getpath($path|split(".")) // ""' --arg path "$value" <<< "{\"steps\":$steps}" ;;
+        *) return 2 ;;
+    esac
+}
+
+# The upload action receives resolved Actions expressions.
+# shellcheck disable=SC2016
+workflow_upload() {
+    local step=$1 id=$2 name path digest
+    name=$(jq -er .with.name <<< "$step") || return
+    path=$(jq -er .with.path <<< "$step") || return
+    name=${name//'${{github.run_id}}'/$GITHUB_RUN_ID}
+    name=${name//'${{github.run_attempt}}'/$GITHUB_RUN_ATTEMPT}
+    name=${name//'${{matrix.arch}}'/${NATIVE_ARCH-}}
+    name=${name//'${{ github.run_id }}'/$GITHUB_RUN_ID}
+    name=${name//'${{ github.run_attempt }}'/$GITHUB_RUN_ATTEMPT}
+    name=${name//'${{ matrix.arch }}'/${NATIVE_ARCH-}}
+    path=${path//'${{ runner.temp }}'/$RUNNER_TEMP}
+    [[ -f $path && ! -e $FIXTURE_API/zip-$id ]] || return 1
+    cp "$path" "$FIXTURE_API/source-$id" || return
+    "$ZIP_HELPER" "$FIXTURE_API/zip-$id" "${path##*/}" "$FIXTURE_API/source-$id" || return
+    digest=$(inventory_fixture_digest "$FIXTURE_API/zip-$id") || return
+    artifact_edit "artifacts-$GITHUB_RUN_ID" --argjson id "$id" --arg name "$name" --arg digest "$digest" \
+        --argjson run "$GITHUB_RUN_ID" --arg sha "$GITHUB_SHA" '
+        if any(.artifacts[]; .name==$name) then error("replaceable upload") else
+            .artifacts += [{$id,$name,$digest,expired:false,
+                workflow_run:{id:$run,repository_id:895132679,head_repository_id:895132679,
+                    head_branch:"main",head_sha:$sha}}] | .total_count=(.artifacts|length)
+        end' || return
+    printf '%s\n' "$name $id $digest" >> "$ORACLE/uploads" || return
+    printf 'artifact-id=%s\nartifact-digest=%s\n' "$id" "${digest#sha256:}" > "$GITHUB_OUTPUT"
+}
+
+workflow_steps() {
+    local lane=$1 job_id=$2 start=$3 fault=${4-} step id name number code index condition value key
+    local state=success outcome outputs='{}' observed='[]' response="$RUNNER_TEMP/step-outputs"
+    local log ref
+    local -a declared steps
+    mapfile -t steps < <(jq -c --arg lane "$lane" '.jobs[$lane].steps[]' "$WORKFLOW_JSON")
+    for index in "${!steps[@]}"; do
+        step=${steps[index]}
+        id=$(jq -r '.id // ""' <<< "$step") || return
+        name=$(jq -r '.name // .uses // .run' <<< "$step") || return
+        condition=$(jq -r '.if // ""' <<< "$step") || return
+        number=$((index+2))
+        log="$RUNNER_TEMP/step-log"
+        if [[ $name == armed && $fault == cancel ]]; then state=cancelled; fi
+        outcome=skipped
+        : > "$response"
+        if ((index < start)); then
+            outcome=success
+        elif [[ $state != cancelled ]] && workflow_guard "$condition" "$outputs" "$state"; then
+            outcome=success code=0
+            local -a step_env=(-u GH_TOKEN -u ARTIFACT_ID -u ARTIFACT_DIGEST -u BIND_OUTCOME -u BINDING)
+            mapfile -t declared < <(jq -r '(.env // {}) | keys[]' <<< "$step")
+            for key in "${declared[@]}"; do
+                value=$(jq -er --arg key "$key" '.env[$key]' <<< "$step") || return
+                value=$(workflow_value "$value" "$outputs") || return
+                step_env+=("$key=$value")
+            done
+            local -a fault_env=()
+            if [[ $name == registry-* && $fault == *:"${name#registry-}" ]]; then
+                ref=$(jq -er --argjson n "$((10#${name#registry-}))" '.data.targets.registry[$n-1].ref' "$D/armed.json") || return
+                fault_env+=("LOSE_REPLY=$ref")
+            elif [[ $name == git-final && $fault == git ]]; then
+                fault_env+=(GIT_LOSE_REPLY=true)
+            fi
+            if [[ $name == 'Upload '* ]]; then
+                GITHUB_OUTPUT=$response workflow_upload "$step" "$((job_id*100+number))" || code=$?
+            else
+                jq -er .run <<< "$step" > "$RUNNER_TEMP/command" || return
+                printf '%s\t%s\t%s\n' "$lane" "$job_id" "$name" >> "$ORACLE/commands"
+                env "${step_env[@]}" "${fault_env[@]}" GITHUB_OUTPUT="$response" \
+                    bash -e "$RUNNER_TEMP/command" > "$log" 2>&1 || code=$?
+                cat "$log"
+                if [[ $name == 'Bind '* ]]; then
+                    cp "$log" "$FIXTURE_API/log-$job_id-$number" || return
+                fi
+            fi
+            if ((code!=0)); then
+                outcome=failure state=failure
+                if [[ $name == registry-* && $fault == hard:* ]]; then state=cancelled; fi
+            fi
+            if [[ $name == 'Admit publication' && $outcome == success ]]; then
+                jq -er .operation "$D/admitted.json" >> "$ORACLE/operations" || return
+                if [[ -f $D/owner.json ]]; then
+                    jq -c '{id,digest}' "$D/owner.json" > "$ORACLE/resume-owner" || return
+                    jq -cS '.data.migration' "$D/owner.json" > "$ORACLE/resumed-snapshot" || return
+                fi
+            fi
+            if [[ $name == armed && $outcome == success && ! -f $ORACLE/original-owner ]]; then
+                jq -c '{id,digest}' "$D/armed.json" > "$ORACLE/original-owner" || return
+                jq -cS '.data.migration' "$D/armed.json" > "$ORACLE/original-snapshot" || return
+                jq -er '.data.targets.git.desired' "$D/armed.json" > "$ORACLE/planned-oid" || return
+            fi
+        fi
+        outputs=$(jq -c --arg id "$id" --arg outcome "$outcome" --rawfile response "$response" '
+            if $id=="" then . else .[$id]={$outcome,outputs:($response|split("\n") |
+                map(select(length>0)|capture("^(?<key>[^=]+)=(?<value>.*)$"))|from_entries)} end
+        ' <<< "$outputs") || return
+        observed=$(jq -c --arg name "$name" --argjson number "$number" --arg conclusion "$outcome" \
+            '. + [{$name,$number,status:"completed",$conclusion}]' <<< "$observed") || return
+    done
+    # shellcheck disable=SC2016
+    artifact_edit "jobs-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --argjson job "$job_id" \
+        --arg conclusion "$state" --argjson steps "$observed" '
+        (.jobs[]|select(.id==$job)) += {status:"completed",$conclusion,$steps}' || return
+    workflow_result=$state
+    workflow_outputs=$outputs
+}
+
+workflow_runner() {
+    export RUNNER_TEMP="$BATS_TEST_TMPDIR/workflow"
+    mkdir -p "$RUNNER_TEMP"
+}
+
+workflow_terminal() {
+    local state=$1 run=$GITHUB_RUN_ID try=$GITHUB_RUN_ATTEMPT
+    fixture_clock "$run" "$try" "$history_time:15Z" "$history_time:50Z" || return
+    local file
+    for file in "run-$run" "attempt-$run-$try"; do
+        # shellcheck disable=SC2016
+        artifact_edit "$file" --arg conclusion "$state" '. + {status:"completed",$conclusion}' || return
+    done
+    jq '{total_count:1,workflow_runs:[.]}' "$FIXTURE_API/run-$run" > "$FIXTURE_API/list-$GITHUB_SHA"
+}
+
+workflow_publisher() {
+    local prerequisite=$1 fault=${2-} ready_outputs="$FIXTURE_API/ready-outputs-$GITHUB_RUN_ID-$1"
+    history_begin_writer "$prerequisite" || return
+    workflow_runner || return
+    local action
+    action=$(sed -n 's/^action=//p' "$ready_outputs") || return
+    [[ $(gate release push refs/heads/main success success success false cwimmer/devcontainer success "$action") == true ]] || return 1
+    cp "$ready_outputs" "$ORACLE/publisher-inputs-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" || return
+    export D="$RUNNER_TEMP/release"
+    workflow_steps release "$history_job" 4 "$fault" || return
+    workflow_terminal "$workflow_result" || return
+    [[ $workflow_result == success ]]
+}
+
+run_push() {
+    local label=$1 minute=$2 fault=${3-} run try mode=first gate_outputs
+    run=$(<"$ORACLE/run-$label")
+    if [[ $(jq -er .status "$FIXTURE_API/run-$run") == completed ]]; then mode=gate; fi
+    if [[ -f $ORACLE/queued-$run ]]; then
+        mv "$ORACLE/queued-$run" "$FIXTURE_API/jobs-$run-1" || return
+        artifact_edit "run-$run" '.status="in_progress"' || return
+        cp "$FIXTURE_API/run-$run" "$FIXTURE_API/attempt-$run-1" || return
+        jq '{total_count:1,workflow_runs:[.]}' "$FIXTURE_API/run-$run" \
+            > "$FIXTURE_API/list-$(jq -r .head_sha "$FIXTURE_API/run-$run")" || return
+    fi
+    history_begin "$run" "$minute" "$mode" || return
+    try=$GITHUB_RUN_ATTEMPT
+    workflow_runner || return
+    export D="$RUNNER_TEMP/release"
+    [[ $(gate publication_ready push refs/heads/main success success success false) == true ]] || return 1
+    printf '%s\n' "$((history_job+1))" >> "$ORACLE/readiness-jobs"
+    workflow_steps publication_ready "$((history_job+1))" 4 || return
+    if [[ $workflow_result != success ]]; then
+        workflow_terminal "$workflow_result" || return
+        return 1
+    fi
+    gate_outputs="$FIXTURE_API/ready-outputs-$run-$try"
+    jq -r '.ready.outputs | to_entries[] | "\(.key)=\(.value)"' <<< "$workflow_outputs" > "$gate_outputs" || return
+    local action
+    action=$(sed -n 's/^action=//p' "$gate_outputs")
+    printf '%s\n' "$action" >> "$ORACLE/readiness-actions"
+    cp "$D/facts.json" "$ORACLE/fresh-gate-facts.json" || return
+    printf '%s\n' "$try" > "$ORACLE/readiness-attempt-$label"
+    if [[ $action == replay || $action == included ]]; then
+        workflow_terminal success
+        return
+    fi
+    workflow_publisher "$try" "$fault"
+}
+
+retry_publisher() {
+    local label=$1 minute=$2 run prerequisite
+    run=$(<"$ORACLE/run-$label")
+    prerequisite=$(<"$ORACLE/readiness-attempt-$label")
+    history_begin "$run" "$minute" retained || return
+    workflow_publisher "$prerequisite" "${3-}"
+}
+
+snapshot_mutations() {
+    mutation_snapshot > "$ORACLE/mutations"
+}
+
+mutation_snapshot() {
+    local path
+    for path in "$ORACLE/git-sends" "$ORACLE/uploads" "$ORACLE/builds" "$REG/manifest.writes"; do
+        if [[ -e $path ]]; then sha256sum "$path"; else printf 'absent %s\n' "$path"; fi
+    done
+}
+
+assert_mutations_unchanged() {
+    mutation_snapshot > "$ORACLE/observed-mutations" &&
+        cmp "$ORACLE/mutations" "$ORACLE/observed-mutations"
+}
+
+workflow_activation() {
+    artifact_setup
+    scenario activate_major || return
+    workflow_fixture || return
+    fixture_run "$activation_before" 71 6 1 completed || return
+    fixture_job 71 1 710 release success || return
+    artifact_edit run-71 '.conclusion="success"' || return
+    artifact_edit attempt-71-1 '.conclusion="success"' || return
+    jq '{total_count:1,workflow_runs:[.]}' "$FIXTURE_API/run-71" > "$FIXTURE_API/list-$activation_before" || return
+    artifact_edit "jobs-$GITHUB_RUN_ID-2" '.jobs |= map(select(.name|IN("publication_ready","release")|not)) |
+        .total_count=(.jobs|length)' || return
+    printf '%s\n' "$GITHUB_RUN_ID" > "$ORACLE/run-A"
+    : > "$REG/manifest.writes"
+}
+
+workflow_native_arm() {
+    local job=815 composite
+    composite=$("$RELEASE_WORKFLOW_PARSER" . "$REPO_ROOT/.github/actions/native-image/action.yml") || return
+    composite_check <(printf '%s\n' "$composite") >/dev/null || return
+    workflow_runner || return
+    export NATIVE_ARCH=arm64
+    # OCI build results were staged by the seed; run the checked-in staging
+    # step again on that real graph, then exercise all visible producer steps.
+    cp -a "$REG/arm64" "$RUNNER_TEMP/native" || return
+    jq -er '.jobs.trusted.steps[1].run' "$WORKFLOW_JSON" > "$RUNNER_TEMP/staging-check" || return
+    bash -e "$RUNNER_TEMP/staging-check" || return
+    jq -er '.runs.steps[]|select(.name=="Stage verified content without release tags")|.run' \
+        <<< "$composite" > "$RUNNER_TEMP/staging" || return
+    ARCH=$NATIVE_ARCH bash -e "$RUNNER_TEMP/staging" || return
+    printf '%s\n' "$NATIVE_ARCH" >> "$ORACLE/builds"
+    # shellcheck disable=SC2016
+    artifact_edit "jobs-$GITHUB_RUN_ID-2" --argjson job "$job" '
+        (.jobs[]|select(.id==$job)) += {status:"in_progress",conclusion:null}' || return
+    artifact_edit "artifacts-$GITHUB_RUN_ID" '.artifacts|=map(select(.id!=202)) |
+        .total_count=(.artifacts|length)' || return
+    local D="$RUNNER_TEMP/native-artifact"
+    export D
+    workflow_steps trusted "$job" 3 || return
+    [[ $workflow_result == success ]]
+}
+
+workflow_abc() {
+    history_seed_142 || return
+    workflow_fixture || return
+    : > "$REG/manifest.writes"
+    history_push 92 minor || return
+    A=$after
+    history_push 93 patch || return
+    B=$after
+    history_push 94 patch || return
+    export C=$after
+    printf '92\n' > "$ORACLE/run-A"
+    printf '93\n' > "$ORACLE/run-B"
+    printf '94\n' > "$ORACLE/run-C"
+    local run
+    for run in 92 93 94; do
+        mv "$FIXTURE_API/jobs-$run-1" "$ORACLE/queued-$run" || return
+        fixture_run "$(jq -er .head_sha "$FIXTURE_API/run-$run")" "$run" "$((run-82))" 1 queued || return
+    done
+    # BATS runs each push in a subshell that removes the previous checkout.
+    # Keep the caller in a directory that survives those replacements.
+    cd "$BATS_TEST_TMPDIR" || return
 }
