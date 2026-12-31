@@ -68,10 +68,15 @@ Docker operations and network responses are mocked for source-level scenarios.
 The OpenCode suite checks the Make targets' Docker argument order, including
 that v2 verification runs after its builds and uses the inspected local image ID.
 The full-validation suite runs the serial and parallel `test_all` graph with
-recording stubs, checking the source gate, shared base, both variants, and
+recording stubs, checking the source and integration gates, shared base, both variants, and
 failure propagation.
 `make test_source` checks the BATS cache and runs the source BATS suites
-without real image operations or live discovery. Runtime BATS checks live under `tests/runtime`.
+without real image operations or live discovery. `make test_integration`
+uses the same offline runner for Native CI simulations, installed hook and
+push-range scenarios, and the publication smoke test in `tests/integration`.
+Direct commit-message validator checks stay in `test_source`.
+`test_all` runs it after pre-commit and before starting image builds.
+Runtime BATS checks live under `tests/runtime`.
 Runner.Server's source fixtures and built-base BATS case share a Bash/jq package
 gate. The image case checks the installed package before building and running
 the Go probe, so a bad installation is rejected without launching the apphost.
@@ -87,7 +92,8 @@ checks.
 In the image workflow, the read-only `source` job and native AMD64 and ARM64
 builds start independently. `source` clears `SKIP` and runs pre-commit on all
 tracked files. The configured hooks run the source suite once and lint
-matching files.
+matching files. The job runs `make test_integration` separately after the
+push validation step, which is skipped for non-push events.
 
 The [message validator](../../scripts/validate-commit-message.sh) relies on
 Git to identify and normalize trailers. It maps `BREAKING CHANGE:` to
@@ -165,9 +171,12 @@ build or release gates.
 - `tests/test-full-validation-support.bats` — offline source gate and shared Make image graph
 - `tests/test_helper/aggregate-updatecli.bash` — offline aggregate upgrade fixtures
 - `tests/test-devcontainer-support.bats` — devcontainer configuration, storage mount, and feature lock checks
-- `tests/test-validation-hooks-support.bats` — local source hook and staged content checks
+- `tests/test-validation-hooks-support.bats` — direct validator checks
+- `tests/integration/test-validation-hooks.bats` — installed hooks and push ranges
+- `tests/integration/test-release.bats` — successful offline release
 - `tests/test-container-startup-support.bats` — startup stages and checkout ownership checks
-- `tests/run-source-tests.sh` — source-only gate
+- `tests/run-source-tests.sh` — offline source and integration selections
+- `tests/integration/test-native-ci.bats` — simulated build and registry operations
 - `tests/run-image-tests.sh` — built-image BATS gate
 - `tests/runtime/test-base-runtime.bats` — prerequisites, installed tools and Runner.Server checks
 - `tests/test-runner-server-support.bats` — offline fixtures for the shared package gate

@@ -24,7 +24,8 @@ confidence: high
 | `scripts/ci/` | Native image builds, OCI identity checks, registry staging, and release promotion |
 | [Edition mapping](../../scripts/ci/editions.sh) | Edition IDs, recipes, primary and legacy destinations, and promotion order |
 | `updatecli.d/` | Native tool-version discovery and pin-update manifests |
-| `tests/` | BATS source and runtime tests and their Bash and Go helpers |
+| `tests/` | BATS source, offline integration and image runtime tests with Bash and Go helpers |
+| `tests/integration/` | Native CI, installed hooks, push histories and release publication via `make test_integration` |
 | `tests/runtime/` | Base image checks and the [OpenSSH algorithm tests](../../tests/runtime/test-ssh-pqc.bats) skipped pending [RM-027](roadmap.md#rm-027) |
 | `docs/` | Design records, requests, plans, and the repository wiki |
 | `superpowers` | Git submodule pointing to `obra/superpowers`; its files are maintained in that separate repository |
@@ -74,7 +75,7 @@ The image and version-management relationships are summarized in
 - `scripts/bats-tools.sh` — BATS setup and independent cache and installation checks
 - `scripts/ci/workflow-parser.sh` — separate workflow parser setup and check
 - `tests/run-bats.sh` — focused source-test wrapper
-- `tests/run-source-tests.sh` — offline host BATS source gate
+- `tests/run-source-tests.sh` — separate offline source and integration selections
 - `tests/run-image-tests.sh` — discovers `tests/runtime/*.bats` in the built base image
 - `tests/runtime/test-base-runtime.bats` — prerequisites, BATS and helpers, gh package pin, file identification, Python tools, Updatecli, yq and Runner.Server
 - `tests/runtime/test-ssh-pqc.bats` — OpenSSH key exchange and signature algorithm checks
@@ -88,7 +89,9 @@ The image and version-management relationships are summarized in
 - `scripts/image-prerequisites.sh` — shared startup and runtime prerequisite gate
 - `scripts/pre-commit-version.sh` — Dockerfile pin reader for startup and CI
 - `tests/test-container-startup-support.bats` — disposable-checkout startup scenarios
-- `tests/test-validation-hooks-support.bats` — staged-change and commit-gate scenarios using real Git and pre-commit
+- `tests/test-validation-hooks-support.bats` — direct validator and parser checks
+- `tests/integration/test-validation-hooks.bats` — staged changes, installed hooks and push histories
+- `tests/integration/test-release.bats` — publication smoke test
 - `scripts/update-devcontainer.sh` — deterministic remote update-and-test driver
 - `tests/test-remote-update-support.bats` — offline remote sequence and failure propagation
 - `tests/test-bats-support.bats` — BATS wiring, standalone setup and independent focused runner selection
@@ -106,7 +109,8 @@ The image and version-management relationships are summarized in
 - `tests/test_helper/image-build.bash` — shared image fixture, expected calls, and jq trace comparison
 - `tests/test_helper/image-docker.bash` — Docker recorder for OpenCode and full-validation BATS
 - `tests/test_helper/native-workflow.jq` — CI workflow semantic assertions
-- `tests/test-native-ci-support.bats` — native build, verification and release scenarios
+- `tests/test-native-ci-support.bats` — workflow, tooling and edition contracts
+- `tests/integration/test-native-ci.bats` — OCI identity, native build and registry simulations
 - `docs/requests/additional-tools.md` — example project request record
 - `docs/superpowers/specs/2026-10-15-opencode-v2-devcontainer-design.md` — v2 devcontainer design record
 - `docs/superpowers/plans/2026-10-15-opencode-v2-devcontainer.md` — corresponding implementation plan

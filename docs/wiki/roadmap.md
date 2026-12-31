@@ -257,11 +257,11 @@ missing tools block the commit. No write reaches the developer's repository.
 
 **Later policy:** The [docs-only hook decision](../superpowers/specs/2026-12-21-docs-only-source-hook-design.md)
 superseded the deletion-only requirement. Pre-commit filters deletions before
-matching. The [current suite](../../tests/test-validation-hooks-support.bats)
+matching. The [current integration suite](../../tests/integration/test-validation-hooks.bats)
 checks the skip and retains staged-content protection for matching paths.
 
 **Delivery:** Verified on local `main` on 2026-12-19 at `45c7995`, including
-implementation commit `1c68ef4`. The [BATS suite](../../tests/test-validation-hooks-support.bats)
+implementation commit `1c68ef4`. The [BATS suite](https://github.com/cwimmer/devcontainer/blob/45c7995814289b241f78922f008d82fe05e889ea/tests/test-validation-hooks-support.bats)
 replaces `tests/test_validation_hooks.py`. The [source runner](../../tests/run-source-tests.sh)
 and [selection tests](https://github.com/cwimmer/devcontainer/blob/45c7995814289b241f78922f008d82fe05e889ea/tests/test_validation_contracts.py) included the new
 suite at that revision. See the [contributor guide](../../CONTRIBUTING.md#source-testing),
@@ -1000,7 +1000,7 @@ The [image workflow](../../.github/workflows/image-build.yaml) runs
 once and run yamllint, ShellCheck and actionlint. The
 [aggregate check](../../scripts/ci/aggregate.sh) and release guard require
 source success. Local verification passed all 160 source tests, including
-the [hook](../../tests/test-validation-hooks-support.bats) and
+the [hook](../../tests/integration/test-validation-hooks.bats) and
 [workflow](../../tests/test-native-ci-support.bats) failure cases.
 
 [Run 96](https://github.com/cwimmer/devcontainer/actions/runs/52514324080)
@@ -1382,7 +1382,7 @@ remain to be determined.
 - `tests/test_helper/opencode2-updatecli.bash` — OpenCode2 asdf lookup
 - `tests/test-devcontainer-support.bats` — live configuration and lock scenarios
 - `tests/test_helper/devcontainer-contract.jq` — live configuration and lock expectations
-- `tests/test-validation-hooks-support.bats` — disposable-repository commit protection
+- `tests/integration/test-validation-hooks.bats` — disposable-repository commit protection
 - `tests/test-container-startup-support.bats` — startup stages and isolated checkout scenarios
 - `tests/runtime/test-base-runtime.bats` — built-base prerequisite, tool, and Runner.Server checks
 - `tests/runtime/test-ssh-pqc.bats` — RM-027 algorithm checks and current skip

@@ -19,8 +19,8 @@ Full validation clears inherited pre-commit skips and never publishes.
 The focused OpenCode source suite checks the six targets and the standalone
 v2 verifier with a Bash recorder, including the last attempted Docker call
 after an injected failure. The full-validation suite reuses the recorder to
-check that serial and parallel `test_all` gate Docker work on source success
-and share the base checks between the variants.
+check that serial and parallel `test_all` wait for pre-commit and then
+`make test_integration` before Docker starts. Both variants share the base checks.
 
 ## Upgrade pinned tools
 
@@ -128,7 +128,7 @@ can miss the repository-wide annotations in `REUSE.toml`.
 - `tests/test_helper/aggregate-updatecli.bash` — offline aggregate fixtures
 - `scripts/update-devcontainer.sh` — remote update and mandatory full validation
 - `tests/test-remote-update-support.bats` — offline remote sequence and failure propagation
-- `tests/run-source-tests.sh` — shared source gate
+- `tests/run-source-tests.sh` — offline source and integration selections
 - `.pre-commit-config.yaml` — file and message stages
 - `scripts/ci/validate-push.sh` — ordinary push preflight and event range
 - `scripts/ci/release-prepare.sh` — readiness and admission

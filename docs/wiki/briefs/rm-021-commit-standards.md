@@ -1,7 +1,7 @@
 ---
 title: RM-021 — Commit standards and enforcement
 type: operations
-updated: 2026-12-28
+updated: 2026-12-31
 confidence: high
 ---
 
@@ -117,7 +117,8 @@ After verification, name [RM-022](../roadmap.md#rm-022) as next and stop.
 - `.pre-commit-config.yaml` — existing local source hook and path filters.
 - `Makefile` — hook installation, startup and full validation commands.
 - `.github/workflows/image-build.yaml` — current checkout and publication conditions.
-- `tests/test-validation-hooks-support.bats` — isolated Git commits and source-hook extraction.
+- `tests/test-validation-hooks-support.bats` — direct message validation.
+- `tests/integration/test-validation-hooks.bats` — isolated Git commits and installed hooks.
 - `tests/test-container-startup-support.bats` — repeated startup, hooks and checkout isolation.
 - `tests/test_helper/native-workflow.jq` — assertions on CI steps and job dependencies.
 - `tests/test-native-ci-support.bats` — release eligibility and failure scenarios.

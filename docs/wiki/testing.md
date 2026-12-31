@@ -37,6 +37,33 @@ real version APIs.
 Unmocked Docker/curl/wget calls are denied and logged; even swallowed failures
 fail the outer runner.
 
+## Offline integration tests
+
+`make test_integration` passes `--integration` to the same runner and runs:
+
+- [Native CI](../../tests/integration/test-native-ci.bats): OCI identity,
+  simulated native builds, registry staging and readback.
+- [Validation hooks](../../tests/integration/test-validation-hooks.bats):
+  installed Git hooks, staged changes and historical push ranges.
+- [Release](../../tests/integration/test-release.bats): one successful
+  publication to a local registry fixture and a disposable Git remote.
+
+`make test_source` and local pre-commit retain the workflow, tooling,
+edition and direct commit-message validator checks. Neither runs these
+integration suites. The installed `commit-msg` hook still validates each
+commit, including documentation changes.
+
+`make test_all` runs pre-commit, then integration tests, then image builds.
+A failed integration test stops local builds even under parallel Make.
+Hosted CI runs `make test_integration` in `source` after file and applicable
+push checks. Native jobs can still start independently; publication requires
+the `source` job to succeed.
+
+Register new integration suites in the runner's `--integration` selection.
+The runner tests compare each selection with its directory's BATS files.
+
+## Source suite coverage
+
 The Updatecli suite records all 23 Make routes and exercises native updates
 for 22 pins against local fixtures. Actions uses manifest discovery only.
 Tests compare entire fixture trees, including unrelated edits and backups.
@@ -85,7 +112,7 @@ The yamllint, ShellCheck and actionlint hooks each check matching staged
 files independently of the source hook. Only yamllint excludes
 `.github/workflows/reuse.yaml`. That workflow runs the standalone REUSE
 compliance check on pushes and pull requests. Pre-commit
-supplies staged/unstaged isolation. The BATS hook suite uses real Git,
+supplies staged/unstaged isolation. The hook integration suite uses real Git,
 pre-commit, and Make in offline, disposable repositories. It checks config,
 docs, mixed commits, symlinks, gitlinks, all-files runs and Make's argument
 list. It leaves deleted-file filtering to pre-commit, rejects missing tools, and
@@ -114,12 +141,13 @@ The disposable hook test adds a local file check on an unchanged tracked
 file, supplies `SKIP` for both hooks and verifies that either can fail the
 run. Its small Makefile prevents recursive source runs.
 
-The [hook suite](../../tests/test-validation-hooks-support.bats) compares
-the [validator](../../scripts/validate-commit-message.sh), real `commit-msg`
-and [push driver](../../scripts/ci/validate-push.sh) on the same messages.
-It checks byte preservation, unchanged HEAD on rejection, trailer config
-isolation, merge parents, bypassed bad commits, follow-up ranges and history
-failures. All-files runs exclude `commit-message`.
+The [source checks](../../tests/test-validation-hooks-support.bats) call the
+[validator](../../scripts/validate-commit-message.sh) directly and check
+trailer configuration isolation. The hook integration suite runs the same
+messages through the installed `commit-msg` hook and
+[push driver](../../scripts/ci/validate-push.sh). It checks byte preservation,
+unchanged HEAD on rejection, merge parents, bypassed bad commits, follow-up
+ranges and history failures. All-files runs exclude `commit-message`.
 
 The suite also exposes a file failure and an invalid middle SHA together
 and checks aggregate failure despite successful trusted builds. The
@@ -132,7 +160,7 @@ The [preview suite](../../tests/test-version-preview-support.bats) needs
 locally provisioned `svu` 3.4.4. See the [offline example](../../CONTRIBUTING.md#image-version-preview).
 Disposable histories exercise real increments, merge ancestry, incomplete
 inventories, recovery and replay. The suite compares repository and home
-snapshots and checks for prohibited commands. The release suite uses
+snapshots and checks for prohibited commands. The release integration suite uses
 local Git repositories, simulated GitHub and registry responses, and
 fixture credentials. It needs no live GitHub token.
 
@@ -191,11 +219,11 @@ Make and Git arguments and working directories, verifying that each failed stage
 stops later work. Its recorded `test_all` call establishes invocation only.
 CI requires file checks, push message validation on pushes, and both
 architectures before tagging. The
-native CI suite checks the workflow gates, immutable image graph, cache
-choices, readback and partial retry offline. It parses the workflow and
-composite once and validates mutations in private JSON files. Registry
+Native CI source suite parses the workflow and composite once and validates
+mutations in private JSON files. The integration suite checks the image graph,
+cache choices, staging and readback offline. Registry
 fixtures isolate object and tag visibility per package and test recovery
-using the same records, including a lost write response. Hosted runner
+using local records. Hosted runner
 timings, queue behavior and GHCR publication need separate evidence.
 
 ## Source suite acceptance
@@ -371,9 +399,9 @@ RM-022's existing-package evidence applies to its predecessor run.
 
 ## RM-024 local verification
 
-The source suite exercises the workflow steps with disposable runners,
-including interruptions at all 14 registry targets and Git completion.
-Local validation is restricted to `make test_source`. Image builds,
+The current release smoke test verifies a successful publication to 14
+registry names and the final Git tag in disposable fixtures. The earlier
+interruption and recovery cases are no longer in the release suite. Image builds,
 runtime checks, hosted authorization and live publication remain unverified
 for this change.
 
@@ -386,7 +414,7 @@ for this change.
 - `scripts/ci/version-preview.sh` — offline command
 - `scripts/ci/release-history.sh` — inventory and baseline
 - `scripts/ci/release-prepare.sh` — readiness and admission
-- `tests/test-release-support.bats` — offline push and recovery scenarios
+- `tests/integration/test-release.bats` — offline publication smoke test
 - `tests/test_helper/release.bash` — simulated services and disposable runners
 - `tests/test-version-preview-support.bats` — version, retry and write checks
 - `tests/test_helper/version-preview.bash` — disposable histories and command guards
@@ -397,8 +425,8 @@ for this change.
 - `.pre-commit-config.yaml` — file and message stages
 - `scripts/validate-commit-message.sh` — shared policy and diagnostics
 - `scripts/ci/validate-push.sh` — push history checks
-- `tests/test_helper/commit-hooks.bash` — offline extraction of local hooks
-- `tests/run-source-tests.sh` — source suite selection, offline BATS cache check and external guards
+- `tests/test_helper/commit-hooks.bash` — offline hook extraction, isolated environment and shared message cases
+- `tests/run-source-tests.sh` — source and integration selection, offline BATS cache check and external guards
 - `tests/run-bats.sh` — focused source wrapper
 - `tests/run-image-tests.sh` — image-only BATS runner
 - `tests/runtime/test-base-runtime.bats` — installed tools, selected runner and downstream CLI checks
@@ -435,8 +463,10 @@ for this change.
 - `tests/test_helper/devcontainer-contract.jq` — configuration and lock expectations
 - `tests/test-source-runner-support.bats` — offline source selection, failure, Make and external guard scenarios
 - `tests/test_helper/source-runner.bash` — disposable runner checkout and recording shell stubs
-- `tests/test-validation-hooks-support.bats` — disposable-repository commit isolation and Make arguments
-- `tests/test-native-ci-support.bats` — native CI and release behavior
+- `tests/test-validation-hooks-support.bats` — direct commit-message validation
+- `tests/integration/test-validation-hooks.bats` — installed hooks, Make arguments and push histories
+- `tests/test-native-ci-support.bats` — workflow, tooling and edition checks
+- `tests/integration/test-native-ci.bats` — native build, identity and registry simulations
 - `tests/test_helper/native-workflow.jq` — source and publication gates
 - `tests/test_helper/native-ci.bash` — OCI and workflow fixtures
 - `tests/test_helper/native-docker.bash` — offline native command recorder
@@ -460,6 +490,9 @@ for this change.
 
 ## Confidence / gaps
 
+- The integration split has local BATS coverage for suite selection, workflow
+  order and Make failure handling. The 2026-12-27 timings predate the split.
+  Neither the offline tests nor those timings establish current hosted results.
 - RM-022: GitHub job results, the owner-supplied rendered summary, and
   independent anonymous index reads establish distinct outcomes for the
   cited push. Registry tags can move.

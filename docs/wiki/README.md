@@ -9,7 +9,7 @@ code; each page's **Source map** links back to it.
 - [repo-map](repo-map.md) — directory, guide, and module map
 - [architecture](architecture.md) — image variants, version flow, and data flow
 - [configuration](configuration.md) — image pins, devcontainer settings, and OpenCode setup
-- [testing](testing.md) — source, local image, hosted run and registry evidence
+- [testing](testing.md) — source, offline integration, local image, hosted run and registry evidence
 - [operations](operations.md) — build, upgrade, startup, push recovery and image migration
 - [open-questions](open-questions.md) — verification boundaries, source drift, and unresolved status
 - [roadmap](roadmap.md) — planned changes and owner decisions

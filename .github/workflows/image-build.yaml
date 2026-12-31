@@ -83,6 +83,9 @@ jobs:
           CREATED: ${{ github.event.created }}
         run: bash scripts/ci/validate-push.sh "$BEFORE" "$AFTER" "$CREATED"
 
+      - name: Run offline integration tests
+        run: make test_integration
+
   native:
     if: >-
       ${{ !(github.repository == 'cwimmer/devcontainer' &&

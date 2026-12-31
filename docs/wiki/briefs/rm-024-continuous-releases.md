@@ -112,7 +112,7 @@ After verification, name [RM-025](../roadmap.md#rm-025) as next and stop.
 - `scripts/ci/release-publish.sh` — ordered writes and verification.
 - `scripts/ci/release-evidence.sh` — original push and attempt evidence.
 - `tests/test-native-ci-support.bats` — workflow gates and content failures.
-- `tests/test-release-support.bats` — interrupted publication and retry coverage.
+- `tests/integration/test-release.bats` — successful publication smoke test.
 - `tests/test_helper/release.bash` — simulated workflow and services.
 - `tests/test_helper/native-oras.bash` — simulated registry failures.
 - `tests/test_helper/native-workflow.jq` — job permissions, dependencies, checkout and queue assertions.

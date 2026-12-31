@@ -400,6 +400,14 @@ env -u SKIP pre-commit run --all-files
 
 This runs only the file stage. Use the separate message and range checks above.
 
+Run `make test_integration` for the offline suites in
+[`tests/integration`](tests/integration). They exercise native builds and
+registry staging, installed hooks and push histories in disposable Git
+repositories, and a successful release with simulated services. They use
+the same BATS cache and external-command guards as `make test_source`.
+Local pre-commit skips this suite. The hosted `source` job runs it separately
+after file checks and any push validation.
+
 `make test_source` runs the source BATS suites, including source contracts
 and mocked updater/Docker orchestration. It needs no Python test venv and
 never builds, pulls, or runs images. For full
@@ -419,6 +427,7 @@ bash tests/run-bats.sh tests/test-updatecli-support.bats
 # Equivalent to the former combined OpenCode suite
 bash tests/run-bats.sh tests/test-opencode-support.bats tests/test-updatecli-support.bats
 bash tests/run-bats.sh tests/test-devcontainer-support.bats
+# Direct commit-message validation; installed hooks run in make test_integration
 bash tests/run-bats.sh tests/test-validation-hooks-support.bats
 bash tests/run-bats.sh tests/test-version-preview-support.bats
 bash tests/run-bats.sh tests/test-container-startup-support.bats
@@ -432,7 +441,7 @@ bash tests/run-bats.sh tests/test-bats-support.bats tests/test-source-runner-sup
 `run-bats.sh` accepts explicit source-suite filenames, not runtime files or
 arbitrary BATS options. BATS remains the integration runner: keep command
 orchestration and readable scenarios in BATS, and use jq for JSON checks such
-as the repository devcontainer config and feature lock. The hook suite uses
+as the repository devcontainer config and feature lock. The hook integration suite uses
 real Git, pre-commit, and Make in offline, disposable repositories to check
 staged content and preservation of rejected changes. It verifies that
 config-only and mixed commits run `make test_source` once without filenames
@@ -451,15 +460,14 @@ records each attempted call as a JSONL argument array and rejects unrecognized
 calls. The suite compares the ordered trace with jq to check image identity,
 native platform selection, and where commands stop after a failure. The
 full-validation suite runs real serial and parallel `make test_all` in a
-disposable checkout with recording pre-commit and Docker stubs. It checks that
-source success gates all Docker work, the shared base runs once, and both
+disposable checkout with recording stubs. It checks that pre-commit and
+integration tests pass before Docker starts, the shared base runs once, and both
 variants build and verify. It also checks image references and failure
 propagation. Follow the [testing philosophy](AGENTS.md#testing-philosophy) for
-new checks. The native CI suite uses `tests/test_helper/native-workflow.jq`,
-local fixtures and command recorders to check workflow policy, OCI identity,
-release gates and recovery. Each simulated release gets private registry
-data and tag history. Hosted queues and live publication require separate
-verification. The Runner.Server suite exercises the same Bash/jq
+new checks. The Native CI source suite uses `tests/test_helper/native-workflow.jq`
+to check workflow policy, integration routing and release gates. The release
+smoke test uses private registry data and tag history. Hosted queues and live
+publication require separate verification. The Runner.Server suite exercises the same Bash/jq
 package checks as the base image, using offline x64 and arm64 fixtures. It also
 uses the installed Go compiler to test the startup and shutdown probe with
 disposable processes and loopback HTTP. The retry test checks the responses
@@ -550,7 +558,7 @@ child. The v2 build uses `--pull` for its parent, and its runtime verifier
 checks the pinned version on the inspected local image ID.
 
 On a capable isolated Docker host, run `make test_all` and `make -j3 test_all`.
-Each runs all configured file checks, including the source suite, builds all
+Each runs all configured file checks, then `make test_integration`, builds all
 three editions for `linux/amd64` and `linux/arm64`, and runtime-tests the
 host-native images. Record the host architecture; the other platform is only
 built locally.

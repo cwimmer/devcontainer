@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline source checks. Container startup provisions dependencies separately.
+# Offline source or integration checks. Startup provisions dependencies separately.
 set -euo pipefail
 # Keep outer Make options and command-line overrides out of disposable fixtures.
 unset MAKEFLAGS MFLAGS MAKELEVEL MAKEOVERRIDES GNUMAKEFLAGS MAKEFILES
@@ -16,12 +16,17 @@ files=(
     "$repo/tests/test-full-validation-support.bats"
     "$repo/tests/test-runner-server-support.bats"
     "$repo/tests/test-native-ci-support.bats"
-    "$repo/tests/test-release-support.bats"
     "$repo/tests/test-source-runner-support.bats"
 )
-if (( $# )); then
+if [[ $# == 1 && $1 == --integration ]]; then
+    files=(
+        "$repo/tests/integration/test-native-ci.bats"
+        "$repo/tests/integration/test-validation-hooks.bats"
+        "$repo/tests/integration/test-release.bats"
+    )
+elif (( $# )); then
     if [[ "$1" != --bats || $# -lt 2 ]]; then
-        echo "usage: run-source-tests.sh [--bats SOURCE_FILE ...]" >&2
+        echo "usage: run-source-tests.sh [--integration | --bats SOURCE_FILE ...]" >&2
         exit 2
     fi
     shift

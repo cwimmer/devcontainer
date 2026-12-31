@@ -38,9 +38,9 @@ SH
     cat > "$IMAGE_REPO/tests/run-source-tests.sh" <<'SH'
 #!/usr/bin/env bash
 set -eu
-printf '%s\n' '["recursive-source-run"]' >> "$IMAGE_LOG"
-printf 'unexpected recursive source run\n' >&2
-exit 26
+[[ $# == 1 && $1 == --integration ]] || exit 26
+printf '%s\n' '["integration"]' >> "$IMAGE_LOG"
+exit "${INTEGRATION_STATUS:-0}"
 SH
     chmod +x -- "$IMAGE_REPO/tests/run-source-tests.sh"
 }
@@ -64,6 +64,7 @@ assert_full_trace() {
     {
         image_call pre-commit run --all-files
         image_call pre-commit-ok
+        image_call integration
         expected_builder_calls
         expected_base_calls "$platform"
     } > "$common"
@@ -75,7 +76,7 @@ assert_full_trace() {
     # shellcheck disable=SC2016 # jq variables are supplied by --arg and --slurpfile.
     jq -c -s --slurpfile common "$common" --slurpfile v1 "$v1" --slurpfile v2 "$v2" \
         --arg failed "$failed_lane" --argjson attempted "$attempted" '
-        if $failed == "base" then $common[:($attempted + 2)][]
+        if $failed == "base" then $common[:($attempted + 3)][]
         elif .[:($common | length)] != $common then
             error("incorrect common prefix: \( .[:($common | length)] | tojson )")
         else
@@ -130,6 +131,15 @@ assert_source_failure() {
 @test "full Make parallel blocks Docker after source failure" {
     run run_full_make parallel aarch64 SOURCE_STATUS=23
     assert_source_failure
+}
+
+@test "full Make stops before Docker when integration fails" {
+    run run_full_make parallel x86_64 INTEGRATION_STATUS=27
+    assert_failure
+    assert_output --partial 'Error 27'
+    local expected="$BATS_TEST_TMPDIR/integration.jsonl"
+    printf '%s\n' '["pre-commit","run","--all-files"]' '["pre-commit-ok"]' '["integration"]' > "$expected"
+    assert_image_trace "$expected"
 }
 
 @test "full Make propagates build runtime and verifier failures" {

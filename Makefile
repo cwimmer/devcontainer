@@ -139,9 +139,14 @@ setup_tests:
 test_source:
 	bash tests/run-source-tests.sh
 
+.PHONY: test_integration
+test_integration:
+	bash tests/run-source-tests.sh --integration
+
 .PHONY: test_all
 test_all:
 	env -u SKIP pre-commit run --all-files
+	$(MAKE) test_integration
 	$(MAKE) test_opencode test_opencode2
 
 .PHONY: upgrade-terraform

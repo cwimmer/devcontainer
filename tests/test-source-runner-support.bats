@@ -27,6 +27,18 @@ setup() {
         $'BATS_LIB_PATH is unset\nDEVCONTAINER_BATS_LIB_PATH is unset'
 }
 
+@test "integration mode selects only the offline integration inventory" {
+    local suite
+    local -a expected=()
+    for suite in "$REPO_ROOT"/tests/integration/*.bats; do
+        expected+=("$runner_checkout/tests/integration/${suite##*/}")
+    done
+    run run_source_runner run-source-tests.sh --integration
+    assert_success
+    assert_runner_events check bats
+    assert_runner_bats_args --unordered "${expected[@]}"
+}
+
 assert_rejected_selection() {
     local diagnostic="$1"
     shift
@@ -49,13 +61,19 @@ assert_rejected_selection() {
     assert_rejected_selection "unknown source suite: $outside_suite" run-bats.sh "$outside_suite"
     assert_rejected_selection 'usage:' run-source-tests.sh --bats
     assert_rejected_selection 'usage:' run-source-tests.sh --bogus
+    local suite
+    for suite in "$REPO_ROOT"/tests/integration/*.bats; do
+        assert_rejected_selection 'unknown source suite:' run-bats.sh "tests/integration/${suite##*/}"
+    done
+    assert_rejected_selection 'unknown source suite:' run-bats.sh tests/test-release-support.bats
+    assert_rejected_selection 'usage:' run-source-tests.sh --integration extra
 }
 
-@test "focused source runner selects the release suite by its checkout path" {
-    run run_source_runner run-bats.sh tests/test-release-support.bats
+@test "focused source runner selects only the direct message validator checks" {
+    run run_source_runner run-bats.sh tests/test-validation-hooks-support.bats
     assert_success
     assert_runner_events check bats
-    assert_runner_bats_args "$runner_checkout/tests/test-release-support.bats"
+    assert_runner_bats_args "$runner_checkout/tests/test-validation-hooks-support.bats"
 }
 
 @test "source runner stops at the first failing stage" {

@@ -79,7 +79,7 @@ check(([..|objects|select(has("queue"))]|length)==1 and
 check(all(.jobs|to_entries[]; .key as $job | .value.steps | consistent_refs($job)); "job action references") |
 check([.jobs[].steps[]] | consistent_refs("workflow"); "workflow action references") |
 check(.jobs.source |
-  del(.steps)=={"runs-on":"ubuntu-24.04"} and (.steps|length)==7 and
+  del(.steps)=={"runs-on":"ubuntu-24.04"} and (.steps|length)==8 and
   (.steps[0] | checkout("source";{id:"checkout",name:"Checkout repository",with:{
     "fetch-depth":("github.event_name == 'push' && '0' || '1'"|expr)}})) and
   (.steps[1] | keys==["id","name","run"] and .id=="host_prerequisites" and
@@ -93,7 +93,8 @@ check(.jobs.source |
     {name:"Run all pre-commit checks",run:"env -u SKIP pre-commit run --all-files"},
     step("Validate pushed commit messages";"validate_push";validate;
       {BEFORE:("github.event.before"|expr),AFTER:("github.event.after"|expr),CREATED:("github.event.created"|expr)};
-      "bash scripts/ci/validate-push.sh \"$BEFORE\" \"$AFTER\" \"$CREATED\"")]; "source order") |
+      "bash scripts/ci/validate-push.sh \"$BEFORE\" \"$AFTER\" \"$CREATED\""),
+    {name:"Run offline integration tests",run:"make test_integration"}]; "source order") |
 check(.jobs.native | matrix and .if==("!(\($eligible))"|expr) and (has("permissions")|not) and
   (.steps[0]|checkout("native";{})) and (.steps|length)==2 and
   .steps[1]=={uses:"./.github/actions/native-image",with:{arch:("matrix.arch"|expr),trusted:"false",fresh:native_fresh}};
