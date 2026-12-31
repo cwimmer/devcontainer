@@ -219,6 +219,15 @@ release_api_fixture() {
         incomplete_jobs)
             jq '.total_count=2' "$FIXTURE_API/jobs-$GITHUB_RUN_ID-2" > "$FIXTURE_API/modified" || return
             mv "$FIXTURE_API/modified" "$FIXTURE_API/jobs-$GITHUB_RUN_ID-2" ;;
+        active_job_in_completed_attempt|active_step_in_completed_job)
+            local target="$FIXTURE_API/jobs-$GITHUB_RUN_ID-1" filter
+            case $CASE_NAME in
+                active_job_in_completed_attempt) filter='.jobs[0]' ;;
+                active_step_in_completed_job) filter='.jobs[0].steps[0]' ;;
+            esac
+            jq "$filter += {status:\"in_progress\",conclusion:null}" "$target" \
+                > "$FIXTURE_API/modified" || return
+            mv "$FIXTURE_API/modified" "$target" ;;
         duplicate_job)
             jq '.jobs[0].id=9007199254749981' "$FIXTURE_API/jobs-$GITHUB_RUN_ID-2" \
                 > "$FIXTURE_API/modified" || return

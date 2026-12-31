@@ -100,9 +100,10 @@ next_token() {
 
 read_pages() {
     local path=$1 query=$2 member=$3 output=$4
-    local endpoint="$api/$path?$query" next token key=page page=1 size seen=0 count total=''
+    local endpoint="$api/$path?$query" links next last token key=page page=1 size seen=0 count total=''
+    local current_token=1 last_token='' advertised_last
     local -A cursors=()
-    if [[ $member == activity ]]; then key=after; fi
+    if [[ $member == activity ]]; then key=after current_token=''; fi
     : > "$output"
     while :; do
         api_read "$endpoint" || refuse "cannot read $member page $page"
@@ -121,23 +122,41 @@ read_pages() {
             total=$count
         fi
 
-        next=$(jq -Rrs '
-            if .=="" then "" else
-                [split("\n")[] | select(length>0) | split(",")[]] as $fields |
-                [$fields[] |
-                    capture("^ *<(?<url>[^<>[:space:]]+)>; rel=\"(?<rel>next|prev|first|last)\" *$")] as $links |
-                if ($links|length)!=($fields|length) or
-                   ($links|unique_by(.rel)|length)!=($links|length)
-                then error("invalid Link") else $links[] | select(.rel=="next") | .url end
-            end
+        # Each Link field has a trailing newline from awk. Preserve empty
+        # field values so an explicit blank Link cannot look like no header.
+        links=$(jq -Rcs --argjson page "$page" '
+            [split("\n")[:-1][] |
+                if .=="" then error("blank Link") else split(",")[] end] as $fields |
+            [$fields[] |
+                capture("^[ \t]*<(?<url>[^<>[:space:]]+)>; rel=\"(?<rel>next|prev|first|last)\"[ \t]*$")] as $links |
+            if ($links|length)!=($fields|length) or
+               ($links|unique_by(.rel)|length)!=($links|length) or
+               ($page==1 and any($links[]; .rel=="prev"))
+            then error("invalid Link") else $links|map({key:.rel,value:.url})|from_entries end
         ' "$dir/link" 2>/dev/null) || refuse "invalid $member pagination Link"
-        if [[ -z $next ]]; then break; fi
+        next=$(jq -r '.next // empty' <<< "$links")
+        last=$(jq -r '.last // empty' <<< "$links")
+        if [[ -n $last ]]; then
+            advertised_last=$(next_token "$last" "$path" "$query" "$key") ||
+                refuse "invalid $member pagination Link for last page"
+            [[ -z $last_token || $last_token == "$advertised_last" ]] ||
+                refuse "contradictory $member pagination Link for last page"
+            last_token=$advertised_last
+        fi
+        if [[ -z $next ]]; then
+            [[ -z $last_token || $current_token == "$last_token" ]] ||
+                refuse "contradictory $member pagination Link: last page not reached"
+            break
+        fi
+        [[ $current_token != "$last_token" || -z $last_token ]] ||
+            refuse "contradictory $member pagination Link: continuation after last page"
         (( size > 0 )) || refuse "missing pagination page $page for $member"
         token=$(next_token "$next" "$path" "$query" "$key") || refuse "invalid $member pagination cursor"
         [[ ! -v 'cursors[$token]' ]] || refuse "repeated $member pagination cursor"
         cursors["$token"]=1
         page=$((page+1))
         [[ $key != page || $token == "$page" ]] || refuse "nonconsecutive $member pagination page"
+        current_token=$token
         endpoint=${next#https://api.github.com/}
     done
     [[ -z $total || $total == "$seen" ]] || refuse "incomplete $member pagination"
@@ -219,12 +238,14 @@ collect_run() {
         read_pages "actions/runs/$id/attempts/$attempt/jobs" 'per_page=100' jobs "$dir/jobs"
         jq -esc --arg id "$id" --arg sha "$sha" --argjson attempt "$attempt" --argjson queued "$queued" \
             --slurpfile meta "$dir/attempt" "$json_defs"'
+            def compatible_with($parent): state and ($parent.status!="completed" or .status=="completed");
             select((length>0 or $queued) and (unique_by(.id|tostring)|length)==length and
-                all(.[]; (.id|posint) and (.run_id|posint and tostring==$id) and
-                    .head_sha==$sha and .run_attempt==$attempt and state and
+                all(.[]; . as $job | (.id|posint) and (.run_id|posint and tostring==$id) and
+                    .head_sha==$sha and .run_attempt==$attempt and compatible_with($meta[0]) and
                     (.name|type=="string" and length>0) and
                     (.steps|type=="array" and (unique_by(.number)|length)==length and
-                        all(.[]; (.number|posint) and (.name|type=="string" and length>0) and state)))) |
+                        all(.[]; (.number|posint) and (.name|type=="string" and length>0) and
+                            compatible_with($job))))) |
             $meta[0] + {jobs:map({id,name,status,conclusion,steps:(.steps|map({name,number,status,conclusion}))})}
         ' "$dir/jobs" >> "$dir/attempts" 2>/dev/null || refuse "invalid or missing jobs for attempt $attempt"
     done

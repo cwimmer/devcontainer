@@ -9,9 +9,11 @@ api=repos/cwimmer/devcontainer
 canonical=repositories/895132679
 activity='activity?direction=desc&per_page=100&ref=refs%2Fheads%2Fmain'
 link=
+link_header=
 emit() {
     printf 'HTTP/2.0 200 OK\r\nContent-Type: application/json\r\n'
     if [[ -n $link ]]; then printf 'Link: <%s>; rel="next"\r\n' "$link"; fi
+    if [[ -n $link_header ]]; then printf '%s\r\n' "$link_header"; fi
     printf '\r\n'
     cat "$FIXTURE_API/$1"
 }
@@ -21,6 +23,10 @@ case $endpoint in
     "$api") emit repository ;;
     "$api/$activity")
         link="https://api.github.com/$canonical/$activity&after=fixture%3D"
+        case $CASE_NAME in
+            blank_activity_link) link=; link_header='Link: ' ;;
+            activity_last_without_next) link_header="Link: <$link>; rel=\"last\""; link= ;;
+        esac
         emit activity-first
         ;;
     "$canonical/$activity&after=fixture%3D")
@@ -36,11 +42,13 @@ case $endpoint in
     "$api/actions/runs/$GITHUB_RUN_ID/attempts/2/jobs?per_page=100")
         if [[ $CASE_NAME == two_pages ]]; then
             link="https://api.github.com/$canonical/actions/runs/$GITHUB_RUN_ID/attempts/2/jobs?per_page=100&page=2"
+            link_header="Link: <$link>; rel=\"last\""
         fi
         emit "jobs-$GITHUB_RUN_ID-2"
         ;;
     "$canonical/actions/runs/$GITHUB_RUN_ID/attempts/2/jobs?per_page=100&page=2")
         [[ $CASE_NAME == two_pages ]] || exit 98
+        link_header="Link: <https://api.github.com/$canonical/actions/runs/$GITHUB_RUN_ID/attempts/2/jobs?per_page=100&page=1>; rel=\"prev\""
         emit "jobs-$GITHUB_RUN_ID-2-next"
         ;;
     *)

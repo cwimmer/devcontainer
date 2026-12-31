@@ -150,3 +150,43 @@ setup() {
         ' "$D/evidence.json"
     )
 }
+
+@test "a blank Link cannot terminate an otherwise sufficient Activity page" {
+    (
+        scenario blank_activity_link
+        run cli release-evidence collect "$activation_after"
+        assert_failure 2
+        assert_output --partial 'activity pagination Link'
+        test ! -e "$D/evidence.json"
+    )
+}
+
+@test "an Activity Link to a later last page requires a continuation" {
+    (
+        scenario activity_last_without_next
+        run cli release-evidence collect "$activation_after"
+        assert_failure 2
+        assert_output --partial 'activity pagination Link'
+        test ! -e "$D/evidence.json"
+    )
+}
+
+@test "completed attempts cannot contain active jobs" {
+    (
+        scenario active_job_in_completed_attempt
+        run cli release-evidence collect
+        assert_failure 2
+        assert_output --partial 'invalid or missing jobs for attempt 1'
+        test ! -e "$D/evidence.json"
+    )
+}
+
+@test "completed jobs cannot contain active steps" {
+    (
+        scenario active_step_in_completed_job
+        run cli release-evidence collect
+        assert_failure 2
+        assert_output --partial 'invalid or missing jobs for attempt 1'
+        test ! -e "$D/evidence.json"
+    )
+}
