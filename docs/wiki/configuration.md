@@ -45,12 +45,11 @@ references and the migration status.
 
 ## Release configuration
 
-`publication_ready` and `release` use repository variables
-`RELEASE_ACTIVATION` (the original before/after pair) and
-`RELEASE_TAG_POLICY_SHA256` (reviewed ruleset digest). See the
-[owner procedure](../../CONTRIBUTING.md#release-activation-and-recovery).
-These values require separate approval. Offline tests supply simulated
-service credentials and require no GitHub token.
+The workflow needs no Actions repository variables. The first push supplies
+its endpoints; later pushes recover them from the verified `v1.0.0` release.
+Readiness and publication inspect live rulesets. The separate
+[local recovery procedure](../../CONTRIBUTING.md#exclusive-local-recovery)
+uses an owner-reviewed configuration. Offline tests use fixture credentials.
 
 ## Devcontainer and OpenCode
 
@@ -124,7 +123,8 @@ for the checkout workflow.
 - `scripts/image-prerequisites.sh` — image prerequisite checks
 - `scripts/pre-commit-version.sh` — shared pre-commit pin reader
 - `.github/workflows/image-build.yaml` — provisioning and release variables
-- `scripts/ci/release-evidence.sh` — activation and reviewed policy
+- `scripts/ci/release-history.sh` — first push and completed release identity
+- `scripts/ci/release-evidence.sh` — push evidence and live policy
 - `tests/test_helper/release.bash` — offline service credentials
 - `CONTRIBUTING.md` — recovery configuration
 - `scripts/bats-tools.sh` — source BATS pin and cache configuration

@@ -213,9 +213,6 @@ jobs:
       actions: read
       contents: read
       packages: read
-    env:
-      RELEASE_ACTIVATION: ${{ vars.RELEASE_ACTIVATION }}
-      RELEASE_TAG_POLICY_SHA256: ${{ vars.RELEASE_TAG_POLICY_SHA256 }}
     outputs:
       action: ${{ steps.ready.outputs.action }}
       admission_b64: ${{ steps.ready.outputs.admission_b64 }}
@@ -261,9 +258,6 @@ jobs:
       actions: read
       contents: write
       packages: write
-    env:
-      RELEASE_ACTIVATION: ${{ vars.RELEASE_ACTIVATION }}
-      RELEASE_TAG_POLICY_SHA256: ${{ vars.RELEASE_TAG_POLICY_SHA256 }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:

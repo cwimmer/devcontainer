@@ -1,5 +1,35 @@
 #!/usr/bin/env bash
 
+# The first push supplies its own endpoints, including on reruns. Once
+# published, the verified annotated tag and three exact indexes anchor
+# subsequent pushes. Never let a missing tag turn a later push into v1.0.0.
+release_activation() {
+    local inventory=$1 pair before prior
+    if [[ ${GITHUB_ACTIONS-} != true && -n ${RELEASE_ACTIVATION-} ]]; then
+        # Exclusive local recovery retains its independently approved pair.
+        pair=$RELEASE_ACTIVATION
+    else
+        pair=$(jq -ce '
+            [.completed[][] | select(.tag=="v1.0.0") | {before,after:.sha}] |
+            if length==1 then .[0] elif length==0 then {} else error("ambiguous activation") end
+        ' "$inventory") || return 1
+        if [[ $pair == '{}' ]]; then
+            pair=$(jq -ce '{before,after}' "${GITHUB_EVENT_PATH:?}") || return 1
+            before=$(jq -er '.before | strings | select(test("^[a-f0-9]{40}\\z"))' <<< "$pair") || return 1
+            prior=$(git log -1 --full-history --format=%H "$before" -- scripts/ci/release-publish.sh) || return 1
+            if [[ -n $prior ]]; then
+                echo 'Missing verified v1.0.0; resolve the original release push first' >&2
+                return 1
+            fi
+        fi
+    fi
+    jq -ces '
+        def endpoint: type=="string" and test("^[a-f0-9]{40}\\z") and .!="0"*40;
+        select(length==1) | .[0] |
+        select(.=={before,after} and (.before|endpoint) and (.after|endpoint) and .before!=.after)
+    ' <<< "$pair"
+}
+
 # Compare direct IDs before peeling: two annotations of the same commit
 # need not describe the same release. Broken refs can warn and exit zero.
 verify_inventory() {

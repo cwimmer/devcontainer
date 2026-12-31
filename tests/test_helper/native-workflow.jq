@@ -28,8 +28,6 @@ def native_fresh: "github.event_name == 'workflow_dispatch' && inputs.fresh"|exp
 def matrix:
   del(.steps,.if,.permissions)=={"runs-on":("matrix.runner"|expr),strategy:{"fail-fast":false,matrix:{include:[
     {arch:"amd64",runner:"ubuntu-24.04"},{arch:"arm64",runner:"ubuntu-24.04-arm"}]}}};
-def release_env: {RELEASE_ACTIVATION:("vars.RELEASE_ACTIVATION"|expr),
-  RELEASE_TAG_POLICY_SHA256:("vars.RELEASE_TAG_POLICY_SHA256"|expr)};
 def setup($where):
   (.[0] | checkout($where;{with:{"fetch-depth":0}})) and
   .[1]=={run:"bash scripts/ci/setup-svu.sh"} and
@@ -121,7 +119,7 @@ check(.jobs.build | del(.steps)=={name:"build","runs-on":"ubuntu-24.04",
 check(.jobs.publication_ready |
   del(.steps)=={"runs-on":"ubuntu-24.04",needs:["source","trusted","build"],
     if:("!cancelled() && \($eligible) && \(prereq("source")) && \(prereq("trusted")) && \(prereq("build"))"|expr),
-    permissions:{actions:"read",contents:"read",packages:"read"},env:release_env,
+    permissions:{actions:"read",contents:"read",packages:"read"},
     outputs:(reduce ("action","admission_b64","admission_sha256") as $k ({}; .[$k]=("steps.ready.outputs.\($k)"|expr)))} and
   (.steps|setup("publication_ready")) and .steps[4:]==[
     step("Check publication readiness";"ready";null;token;begin),
@@ -130,7 +128,7 @@ check(.jobs.publication_ready |
 check(.jobs.release |
   del(.steps)=={"runs-on":"ubuntu-24.04",needs:["publication_ready"],
     if:("!cancelled() && \($eligible) && \(prereq("publication_ready")) && (\(ready_field("action")) == 'prepare' || \(ready_field("action")) == 'resume')"|expr),
-    permissions:{actions:"read",contents:"write",packages:"write"},env:release_env} and
+    permissions:{actions:"read",contents:"write",packages:"write"}} and
   (.steps|setup("release")) and
   .steps[4]==step("Admit publication";"admit";null;token+{
     READY_ACTION:(ready_field("action")|expr),ADMISSION_B64:(ready_field("admission_b64")|expr),

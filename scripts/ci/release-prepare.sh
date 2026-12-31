@@ -52,10 +52,8 @@ load_context() {
     local live advertised
     [[ ${GITHUB_WORKFLOW_REF-} == "cwimmer/devcontainer/$workflow_path@refs/heads/main" ]] || fail wrong_workflow
     live=$(read_push_context read_original_event) || fail invalid_original_event
-    jq -ces "$prepare_defs"'
-        select(length==1) | .[0] |
-        select(.=={before,after} and (.before|sha) and (.after|sha) and .before!=.after)
-    ' <<< "${RELEASE_ACTIVATION-}" > "$scratch/activation" || fail invalid_activation_pair
+    read_push_context release_activation "$destination/inventory.json" > "$scratch/activation" ||
+        fail invalid_activation_pair
     jq -ces --argjson live "$live" --slurpfile activation "$scratch/activation" "$prepare_defs"'
         select(length==1) | .[0] |
         select(.event==$live and .activation==$activation[0] and (.head|sha) and

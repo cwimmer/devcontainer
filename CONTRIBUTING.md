@@ -287,17 +287,17 @@ run mandatory validation. Failure blocks publication.
 
 ## Release activation and recovery
 
-Activation requires separate owner authorization after [RM-023 closure](docs/wiki/roadmap.md#rm-023).
-Review the exact ordinary push and verify the Git and GHCR inventories,
-package grants and tag creation rights first. The repository variable
-`RELEASE_ACTIVATION` contains JSON `{"before":"<old SHA>","after":"<new SHA>"}`
-with full lowercase IDs. Keep this original pair across later pushes.
-`RELEASE_TAG_POLICY_SHA256` pins the owner-reviewed visible rulesets:
-include inherited rules, order details by numeric ID, remove `_links` and
-`current_user_can_bypass`, then hash the bytes of `jq -csS .` including
-the final newline. See `authority` in `scripts/ci/release-evidence.sh`.
-Confirm the grant independently. On denial or policy drift, stop for owner
-review. Never move a tag or weaken a rule to finish a release.
+The first ordinary `main` push that introduces the publisher runs the
+workflow from its new tip. GitHub supplies the push's `before` and `after`
+SHAs, including on reruns. No Actions repository variables are required.
+After `v1.0.0` completes, its annotated Git tag and verified exact indexes
+establish the original pair. If the publisher was already present in the
+old tip's history and that completion is missing, recover the original run.
+
+Verify package grants and tag creation rights before rollout. The workflow
+reads live repository and inherited rulesets. It permits tag update and
+deletion protections and stops on other active tag rules because it cannot
+assume bypass rights. Never move a tag or weaken a rule to finish a release.
 
 1. In Actions, locate the **push** run for the original `main` SHA and
    verify the before/after pair against repository Activity. Record its
@@ -328,7 +328,10 @@ for read access, Git, jq with decimal ID support, ORAS and pinned
 `D`, archive root `ARCHIVE`, reports `RELEASE_RECOVERY_REPORT_DIR` and
 the owner configuration directory separate. Export `RELEASE_RECOVERY_CONFIG`
 pointing to a private JSON file containing `repository` (`cwimmer/devcontainer`),
-`activation` (the approved pair) and `tag_policy_sha256`. A previously
+`activation` (the first push's endpoints) and `tag_policy_sha256`. For this
+local recovery pin, order the reviewed ruleset details by numeric ID, remove
+`_links` and `current_user_can_bypass`, and hash the bytes of `jq -csS .`
+including the final newline. A previously
 verified archive can be identified by `retained.directory` and its
 independently pinned `retained.sha256`. Choose a fresh archive ID and a
 new `PIN` file in a private directory outside the archive and scratch.

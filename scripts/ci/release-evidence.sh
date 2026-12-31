@@ -316,10 +316,7 @@ collect() (
     fi
     read -r before after < <(jq -r '[.before,.after] | @tsv' "$dir/event")
     context=$after
-    jq -ces "$json_defs"'
-        select(length==1) | .[0] |
-        select(.=={before,after} and (.before|sha) and (.after|sha) and .before!=.after)
-    ' <<< "${RELEASE_ACTIVATION-}" > "$dir/activation" 2>/dev/null || refuse 'invalid RELEASE_ACTIVATION pair'
+    release_activation "$destination/inventory.json" > "$dir/activation" || refuse 'invalid activation pair'
     read -r activation_before activation_after < <(jq -r '[.before,.after] | @tsv' "$dir/activation")
     start=${2-$activation_before}
     [[ $start =~ ^[a-f0-9]{40}$ ]] || refuse 'invalid discovery boundary'
@@ -484,10 +481,7 @@ authority() (
     [[ -z $target_tree || $target_tree == "040000 tree "* ]] &&
         [[ -z $main_tree || $main_tree == "040000 tree "* ]] || refuse 'invalid workflow tree'
 
-    # The owner establishes effective grant evidence separately at rollout.
-    # An empty public listing alone is not proof of a grant. Only the exact
-    # visible rules reviewed alongside that grant are accepted here.
-    [[ ${RELEASE_TAG_POLICY_SHA256-} =~ ^[0-9a-f]{64}$ ]] || refuse 'missing reviewed tag policy'
+    # Check live policy before publication and again at Git finalization.
     dir=$(mktemp -d -- "$destination/.authority.XXXXXX") || refuse 'cannot create authority scratch'
     trap 'rm -rf -- "$dir"' EXIT
     repo_id=$(read_repository_id) || refuse 'cannot authenticate authority repository'
@@ -518,9 +512,17 @@ authority() (
             refuse "cannot verify ruleset $id"
         fi
     done < "$dir/rules"
-    jq -csS . "$dir/details" > "$dir/policy"
-    policy=$(sha256sum < "$dir/policy") || refuse 'cannot hash tag policy'
-    [[ ${policy%% *} == "$RELEASE_TAG_POLICY_SHA256" ]] || refuse 'visible rules differ from reviewed tag policy'
+    if [[ ${GITHUB_ACTIONS-} != true && -n ${RELEASE_TAG_POLICY_SHA256-} ]]; then
+        jq -csS . "$dir/details" > "$dir/policy"
+        policy=$(sha256sum < "$dir/policy") || refuse 'cannot hash tag policy'
+        [[ ${policy%% *} == "$RELEASE_TAG_POLICY_SHA256" ]] || refuse 'visible rules differ from reviewed tag policy'
+    else
+        # Protection against moving or deleting tags permits creation.
+        # Do not assume the workflow token can bypass other tag rules.
+        jq -es 'all(.[]; .enforcement!="active" or .target=="branch" or
+            (.target=="tag" and all(.rules[]; .type=="update" or .type=="deletion")))' \
+            "$dir/details" >/dev/null || refuse 'cannot establish permission to create release tags'
+    fi
     [[ $(advertise) == "$head" ]] || refuse 'main changed during authority check'
     if [[ $target_tree != "$main_tree" ]]; then
         printf 'Git tag authority: historical workflow tree differs from main (push %s, run %s)\n' \

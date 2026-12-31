@@ -396,9 +396,9 @@ discovery_boundary() {
     local cutoff_candidate=false
     before=$(jq -er "$json_defs"'.before | select(sha)' "${GITHUB_EVENT_PATH:?}") ||
         refuse 'invalid original push before'
-    read -r activation_before activation_after < <(jq -er "$json_defs"'
-        select(.=={before,after} and (.before|sha) and (.after|sha)) | [.before,.after]|@tsv
-    ' <<< "${RELEASE_ACTIVATION-}") || refuse 'invalid activation pair'
+    read -r activation_before activation_after < <(
+        release_activation "$destination/inventory.json" | jq -er '[.before,.after]|@tsv'
+    ) || refuse 'invalid activation pair'
     jq -r '
         .completed | if all(.[];length==1) then
             [.[][]] | sort_by(.tag|ltrimstr("v")|split(".")|map([length,.])) |
