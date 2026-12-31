@@ -1070,8 +1070,8 @@ fixture_prepare_admission() {
     local identity admission
     cli release-prepare render || return
     identity=$(sha256sum < "$D/identity.json") || return
-    jq -cnS --argjson run_id "$GITHUB_RUN_ID" --arg identity_sha256 "${identity%% *}" '
-      {schema:1,readiness_job_id:801,readiness_attempt:1,$run_id,action:"prepare",$identity_sha256,owner:null}
+    jq -cnS --argjson run_id "$GITHUB_RUN_ID" --argjson readiness_job_id "${1:-801}" --arg identity_sha256 "${identity%% *}" '
+      {schema:1,$readiness_job_id,readiness_attempt:1,$run_id,action:"prepare",$identity_sha256,owner:null}
     ' > "$D/admission.json" || return
     admission=$(sha256sum < "$D/admission.json") || return
     jq -c --arg admission_sha256 "${admission%% *}" '
@@ -1222,14 +1222,14 @@ publish_until() {
 }
 
 fresh_runner() {
-    local old=$BATS_TEST_TMPDIR run=$GITHUB_RUN_ID
-    cp "$GITHUB_EVENT_PATH" "$FIXTURE_API/event-$run" || return
+    local old=$BATS_TEST_TMPDIR run=${1:-$GITHUB_RUN_ID}
+    cp "$GITHUB_EVENT_PATH" "$FIXTURE_API/event-$GITHUB_RUN_ID" || return
     printf '%s\n' "$RELEASE_ACTIVATION" > "$FIXTURE_API/activation"
     cd "$REPO_ROOT" || return
     export PATH="$RELEASE_TEST_PATH"
     unset HOME XDG_CONFIG_HOME GH_CONFIG_DIR GITHUB_EVENT_PATH GITHUB_STEP_SUMMARY GITHUB_OUTPUT
     unset READY_ACTION ADMISSION_B64 ADMISSION_SHA256 ARTIFACT_ID ARTIFACT_DIGEST GH_TOKEN
-    unset DELAY_PUT REJECT_PUT LOSE_REPLY GIT_LOSE_REPLY D CI_SCRIPTS OUT layout
+    unset DELAY_PUT REJECT_PUT LOSE_REPLY GIT_LOSE_REPLY DENY D CI_SCRIPTS OUT layout
     # Remove the runner; GitHub API and bare Git, and registry data are
     # emulated services at separate paths. Regenerate the local adapters.
     [[ $old == "$RELEASE_TEST_ROOT"/case.* ]] || return 1
@@ -1240,6 +1240,8 @@ fresh_runner() {
     export GH_TOKEN=fixture-token GITHUB_ACTOR=fixture
     export GITHUB_EVENT_PATH="$old/event"
     cp "$FIXTURE_API/event-$run" "$GITHUB_EVENT_PATH" || return
+    GITHUB_RUN_ID=$run
+    GITHUB_RUN_NUMBER=$(jq -er .run_number "$FIXTURE_API/run-$run") || return
     RELEASE_ACTIVATION=$(<"$FIXTURE_API/activation")
     GITHUB_SHA=$(jq -r .after "$GITHUB_EVENT_PATH") || return
     GITHUB_RUN_ATTEMPT=$(jq -r .run_attempt "$FIXTURE_API/run-$run") || return
@@ -1319,4 +1321,261 @@ retry_completed_publisher() {
                status:"in_progress",conclusion:null,steps:[]}) | .total_count=(.jobs|length)' \
         "$FIXTURE_API/jobs-$run-2" > "$FIXTURE_API/jobs-$run-3" || return
     cli release-prepare ready && cli release-prepare admit
+}
+
+# Historical pushes use 91 (seed), 92 (minor A), 93 (patch B). IDs for
+# jobs and archives are unique across runs, including publisher-only retries.
+history_push() {
+    local run=$1 bump=$2 arch number=$(($1-82))
+    git config user.name Fixture && git config user.email fixture@example.invalid || return
+    push_batch "$bump" || return
+    GIT_ALLOW_PROTOCOL='file' "$REAL_GIT" push -q "$REMOTE" "$after:refs/heads/main" || return
+    fixture_activity "$((1000+run))" "$before" "$after" "2026-12-30T15:53:0${run:1}Z" |
+        jq -cs --slurpfile old "$FIXTURE_API/activity-first" '.+$old[0]' > "$D/activity" || return
+    mv "$D/activity" "$FIXTURE_API/activity-first" || return
+    fixture_run "$after" "$run" "$number" 1 in_progress || return
+    jq --arg before "$before" --arg after "$after" '.+{$before,$after}' \
+        "$GITHUB_EVENT_PATH" > "$FIXTURE_API/event-$run" || return
+    printf '%s\n' '{"total_count":0,"artifacts":[]}' > "$FIXTURE_API/artifacts-$run"
+    artifact_edit "jobs-$run-1" '.jobs[0].name="source"' || return
+    (
+        export GITHUB_RUN_ID=$run GITHUB_RUN_NUMBER=$number
+        jq '{event:"push",repository:.repository.full_name,ref,before,after,created,deleted,forced}' \
+            "$FIXTURE_API/event-$run" > "$D/push-event" || exit
+        local id=$((run*100))
+        for arch in amd64 arm64; do
+            id=$((id+1))
+            artifact_job native "$run" 1 "$id" success "$arch" || exit
+            artifact_zip native 1 "$id" "$id" "$arch" || exit
+            # shellcheck disable=SC2016
+            artifact_edit "source-$id" '. as $p | .records |= map(. + {sha:$p.event.after,
+                run_id:($p.run_id|tostring),run_number:($p.run_number|tostring)})' || exit
+            artifact_reseal native "$id" "$id" 23 || exit
+        done
+        fixture_job "$run" 1 "${run}03" build success
+    )
+}
+
+history_begin() {
+    local run=$1 minute=$2 mode=${3:-gate} try
+    if [[ $mode != first ]]; then
+        artifact_edit "run-$run" '.run_attempt+=1 | .status="in_progress" | .conclusion=null' || return
+        try=$(jq -er .run_attempt "$FIXTURE_API/run-$run") || return
+        cp "$FIXTURE_API/run-$run" "$FIXTURE_API/attempt-$run-$try" || return
+        jq '{total_count:1,workflow_runs:[.]}' "$FIXTURE_API/run-$run" > "$FIXTURE_API/list-$(jq -r .head_sha "$FIXTURE_API/run-$run")" || return
+        jq --argjson try "$try" '.jobs=[.jobs[0] | .run_attempt=$try] | .total_count=1' \
+            "$FIXTURE_API/jobs-$run-1" > "$FIXTURE_API/jobs-$run-$try" || return
+    fi
+    fresh_runner "$run" || return
+    try=$GITHUB_RUN_ATTEMPT
+    history_job=$((run*100+try*10))
+    history_time="2026-12-30T16:$minute"
+    export GITHUB_OUTPUT="$D/outputs"
+    if [[ $mode == retained ]]; then return 0; fi
+    fixture_job "$run" "$try" "$((history_job+1))" publication_ready success || return
+    artifact_edit "jobs-$run-$try" '.jobs |= map(select(.run_attempt==1 or .name!="source")) |
+        .total_count=(.jobs|length) | .jobs[-1]+={status:"in_progress",conclusion:null}' || return
+    fixture_clock "$run" "$try" "$history_time:00Z" "$history_time:10Z"
+}
+
+history_start() {
+    history_begin "$@" || return
+    if [[ ${3-} == retained ]]; then
+        history_writer "$4"
+        return
+    fi
+    cli release-prepare ready || return
+    cp "$GITHUB_OUTPUT" "$FIXTURE_API/ready-outputs-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+}
+
+history_begin_writer() {
+    local run=$GITHUB_RUN_ID try=$GITHUB_RUN_ATTEMPT
+    local outputs="$FIXTURE_API/ready-outputs-$run-${1:-$try}"
+    fresh_runner || return
+    export GITHUB_OUTPUT="$D/writer-outputs"
+    export READY_ACTION ADMISSION_B64 ADMISSION_SHA256
+    READY_ACTION=$(sed -n 's/^action=//p' "$outputs")
+    ADMISSION_B64=$(sed -n 's/^admission_b64=//p' "$outputs")
+    ADMISSION_SHA256=$(sed -n 's/^admission_sha256=//p' "$outputs")
+    fixture_job "$run" "$try" "$history_job" release success || return
+    artifact_edit "jobs-$run-$try" '.jobs |= map(select(.run_attempt==1 or .name!="source")) |
+        .total_count=(.jobs|length) |
+        (.jobs[]|select(.name=="publication_ready")) += {status:"completed",conclusion:"success"} |
+        .jobs[-1]+={status:"in_progress",conclusion:null,steps:[]}' || return
+    fixture_clock "$run" "$try" "$history_time:00Z" "$history_time:15Z"
+}
+
+history_writer() {
+    history_begin_writer "$@" || return
+    cli release-prepare ready && cli release-prepare admit
+}
+
+history_upload() {
+    local kind=release try=$GITHUB_RUN_ATTEMPT bind=13
+    if [[ $(jq -r .operation "$D/admitted.json") == resume ]]; then
+        kind=resume bind=19
+        cli release-prepare resume || return
+    else
+        cli release-prepare freeze || return
+    fi
+    export ARTIFACT_ID=$history_job ARTIFACT_DIGEST
+    artifact_zip "$kind" "$try" "$history_job" "$ARTIFACT_ID" || return
+    cp "$D/$kind.json" "$FIXTURE_API/source-$ARTIFACT_ID" || return
+    artifact_reseal "$kind" "$ARTIFACT_ID" "$history_job" "$((try*10+bind))" || return
+    ARTIFACT_DIGEST=$(inventory_fixture_digest "$FIXTURE_API/zip-$ARTIFACT_ID") || return
+    cli release-artifacts verify "$kind-$GITHUB_RUN_ID-$try" "$ARTIFACT_ID" "$ARTIFACT_DIGEST" || return
+    bash "$CI_SCRIPTS/release-artifacts.sh" bind "$kind" > "$FIXTURE_API/log-$history_job-$((try*10+bind))" || return
+    # shellcheck disable=SC2016
+    artifact_edit "jobs-$GITHUB_RUN_ID-$try" --arg kind "$kind" --argjson n "$((try*10+bind))" '
+        (.jobs[]|select(.name=="release")).steps = (
+            ["Admit publication",(if $kind=="release" then "Freeze release" else "Prepare resume" end),
+             "Upload "+$kind,"Bind "+$kind] | to_entries |
+            map({name:.value,number:($n-([(if $kind=="release" then 7 else 13 end),5,3,0][.key])),
+                status:"completed",conclusion:"success"}))'
+}
+
+history_end() {
+    local stage=$1 run=$GITHUB_RUN_ID try=$GITHUB_RUN_ATTEMPT path conclusion=failure
+    case $stage in
+        complete*|included) conclusion=success ;;
+        cancel*) conclusion=cancelled ;;
+    esac
+    # shellcheck disable=SC2016
+    artifact_edit "jobs-$run-$try" --arg stage "$stage" --arg conclusion "$conclusion" \
+        --argjson base "$((try*10))" '
+        def step($n;$result): {name:.,number:($base+$n),status:"completed",conclusion:$result};
+        def chain($kind;$producer;$n):
+            (if $stage=="denied" or $kind!=(if $stage|endswith("_resume") then "resume" else "release" end)
+             then "skipped" else "success" end) as $result |
+            [($producer|step($n;$result)),("Upload "+$kind|step($n+2;$result)),("Bind "+$kind|step($n+5;$result))];
+        (.jobs[]|select(.name=="publication_ready")) += {status:"completed",
+            conclusion:(if $stage=="blocked" then "failure" else "success" end)} |
+        (.jobs[]|select(.name=="release")) += {status:"completed",$conclusion,steps:(
+            [("Admit publication"|step(6;if $stage=="denied" then "failure" else "success" end))] +
+            chain("release";"Freeze release";8) + chain("resume";"Prepare resume";14) +
+            [("armed"|step(20;if $stage|IN("cancel","cancel_resume","denied") then "skipped" else "success" end))] +
+            [range(1;16) as $i | (if $i==15 then "git-final" else "registry-\(if $i<10 then "0" else "" end)\($i)" end) |
+                step(30+$i;if $stage|startswith("complete") then "success"
+                    elif $stage=="partial" and $i==1 then "success"
+                    elif $stage=="started" and $i==1 then "failure" else "skipped" end)] +
+            [("Collect outcome"|step(60;"skipped")),("Upload outcome"|step(62;"skipped")),("Bind outcome"|step(65;"skipped"))]
+        )}' || return
+    fixture_clock "$run" "$try" "$history_time:00Z" "$history_time:50Z" || return
+    for path in "run-$run" "attempt-$run-$try"; do
+        # shellcheck disable=SC2016
+        artifact_edit "$path" --arg conclusion "$conclusion" '.status="completed" | .conclusion=$conclusion' || return
+    done
+    jq '{total_count:1,workflow_runs:[.]}' "$FIXTURE_API/run-$run" > "$FIXTURE_API/list-$GITHUB_SHA"
+}
+
+history_seed_tags() {
+    local edition ref path
+    while read -r edition ref; do
+        path=${ref##*/}
+        cp "$D/prepared/$edition" "$REG/repos/${path/:/\/}" || return
+    done < <(jq -r '.targets.registry[]|[.edition,.ref]|@tsv' "$D/release.json")
+    ref=$(jq -er .targets.git.ref "$D/release.json") || return
+    git update-ref "$ref" "$(git mktag < "$D/prepared/tag")" &&
+        git push https://github.com/cwimmer/devcontainer.git "$ref" && history_end complete
+}
+
+history_seed_142() {
+    artifact_setup
+    scenario activate_major || return
+    publication_activation || return
+    history_time=2026-12-30T16:00
+    history_seed_tags || return
+    history_push 91 minor || return
+    history_start 91 01 first || return
+    history_writer || return
+    # Compact the intervening historical versions into one seeded baseline.
+    sed -i 's/v1\.1\.0/v1.4.2/g' "$D"/{decision,result}.json || return
+    fixture_prepare_admission 9111 || return
+    history_upload && history_seed_tags
+}
+
+history_142() {
+    history_seed_142 || return
+    history_push 92 minor || return
+    A=$after
+    history_start 92 02 first || return
+    history_writer && history_upload
+}
+
+successor_ready() {
+    history_push 93 patch || return
+    B=$after
+    history_start 93 03 first
+}
+
+history_finish() {
+    local n
+    cli release-publish arm || return
+    for n in {1..14}; do cli release-publish write "$n" || return; done
+    cli release-publish git || return
+    if [[ -f $D/resume.json ]]; then history_end complete_resume; else history_end complete; fi
+}
+
+# Branch the same authenticated service history at A. Every observation is
+# made by a newly cloned B runner; no decisions or progress survive.
+history_fault() {
+    local fault=$1 job=jobs-92-1 path GITHUB_RUN_ID=92
+    case $fault in
+        missing_first|truncated_tail)
+            local step=registry-01
+            if [[ $fault == truncated_tail ]]; then step=git-final; fi
+            # shellcheck disable=SC2016
+            artifact_edit "$job" --arg name "$step" '(.jobs[].steps)|=map(select(.name!=$name))' ;;
+        started_first)
+            artifact_edit "$job" '(.jobs[].steps[]|select(.name=="armed")).conclusion="success" |
+                (.jobs[].steps[]|select(.name=="registry-01")).conclusion="cancelled"' ;;
+        missing_release_binding) rm "$FIXTURE_API/log-9210-23" ;;
+        unexplained_alias) cp "$REG/repos/devcontainer/v1.0.0" "$REG/repos/devcontainer/latest" ;;
+        active_writer)
+            artifact_edit "$job" '(.jobs[]|select(.name=="release"))+={status:"in_progress",conclusion:null,completed_at:null}' || return
+            for path in run-92 attempt-92-1; do
+                artifact_edit "$path" '.status="in_progress"|.conclusion=null' || return
+            done
+            jq '{total_count:1,workflow_runs:[.]}' "$FIXTURE_API/run-92" > "$FIXTURE_API/list-$A" ;;
+        denied|blocked_predecessor)
+            artifact_edit artifacts-92 '.artifacts|=map(select(.id!=9210))|.total_count=2' || return
+            if [[ $fault == denied ]]; then
+                artifact_edit "$job" '(.jobs[]|select(.name=="release")|.steps) |= map(
+                    .conclusion=(if .name=="Admit publication" then "failure" else "skipped" end))'
+            else
+                artifact_edit "$job" '(.jobs[]|select(.name=="publication_ready")).conclusion="failure" |
+                    (.jobs[]|select(.name=="release"))+={conclusion:"skipped",steps:[]}'
+            fi ;;
+        missing_upload) rm "$FIXTURE_API/zip-9212" ;;
+        forged_receipt)
+            artifact_edit source-9212 '.request.response_sha256=("0"*64)' &&
+                artifact_reseal outcome 9212 9210 75 ;;
+        contradictory_receipt)
+            artifact_edit "$job" '(.jobs[].steps[]|select(.name=="armed" or .name=="registry-01")).conclusion="skipped"' ;;
+        authority|collision|stale|cancelled_before_send|blocked_predecessor_receipt)
+            # shellcheck disable=SC2016
+            artifact_edit source-9212 --arg reason "${fault%_receipt}" '.request=null | .reason=$reason' &&
+                artifact_reseal outcome 9212 9210 75 ;;
+        armed_*)
+            # shellcheck disable=SC2016
+            artifact_edit source-9212 --arg reason "${fault#armed_}" '.request=null | .reason=$reason | .phase="preflight"' &&
+                artifact_reseal outcome 9212 9210 75 &&
+                artifact_edit "$job" '(.jobs[].steps[]|select(.name=="registry-01" or .name=="armed")).conclusion="skipped"' ;;
+        *) return 1 ;;
+    esac
+}
+
+history_rejection() {
+    local ref
+    cli release-publish arm || return
+    ref=$(jq -er '.targets.registry[0].ref' "$D/release.json") || return
+    if REJECT_PUT=$ref cli release-publish write 1; then return 1; fi
+    cli release-publish outcome || return
+    jq -e '.reason=="definitive_rejection"' "$D/outcome.json" || return
+    artifact_zip outcome 1 9210 9212 || return
+    cp "$D/outcome.json" "$FIXTURE_API/source-9212" || return
+    artifact_reseal outcome 9212 9210 38 || return
+    mv "$FIXTURE_API/log-9210-38" "$FIXTURE_API/log-9210-75" || return
+    history_end started || return
+    artifact_edit jobs-92-1 '(.jobs[].steps[]|select(.name|endswith(" outcome"))).conclusion="success"'
 }

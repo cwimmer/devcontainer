@@ -97,7 +97,8 @@ def evaluated($checked):
             $checked[.receipt.id|tostring].rejected) then
             {fold:true,proof:proof("rejected";.writer;[$m[0]];(.receipt|ref);$r.reason)}
         elif $started==1 and $verified==0 and (.writer|failed) and
-            ($r.reason|IN("failed_before_send","cancelled_before_send","authority","stale","collision","invalid_evidence")) and
+            ($r.reason|IN("failed_before_send","cancelled_before_send","authority","stale","collision",
+                "blocked_predecessor","invalid_evidence")) and
             $r.phase==phase(1) and $r.request==null and $r.verified==[] then
             ($r.reason|IN("failed_before_send","cancelled_before_send")) as $fold |
             {$fold,blocked:($fold|not),proof:proof("pre_send";.writer;[$m[0]];(.receipt|ref);$r.reason)}
@@ -133,6 +134,33 @@ def original_context($push;$run;$claims):
     if $end!=null and ($starts|length)>0 and all($starts[];.!=null) and ($starts|min)<=$end then
         {tag:$push.tag,sha:$push.sha,run_id:$push.run.id,start:($starts|min),$end}
     else null end;
+# The first request freezes allocation even if its response is lost.
+# These bounds describe request initiation, never remote application.
+def claim_context($run;$claims):
+    $claims[0] as $first |
+    first($run[] | select(.attempt==$first.attempt)) as $execution |
+    $execution.mutations[0] |
+    {attempt:$first.attempt,job_id:$execution.writer.id,owner:$first.owner,
+     start:.started_at,end:.completed_at};
+# Each replacement must reproduce exactly the zero proofs available at
+# freeze time, including failed attempts between the two original uploads.
+def proposal_chain($run;$proof):
+    reduce $run[] as $x ({latest:null,valid:true};
+        if $x.archive==null then .
+        elif $x.archive.data.proposal!=null then
+            .valid = (.valid and $x.owner==(.latest|ref))
+        else
+            .latest as $prior | $x.archive.data as $new |
+            [$proof[] | select(.attempt<$x.attempt)] as $past |
+            .valid = (.valid and
+                (if $prior==null then $new.superseded==null
+                 else $new.admission.readiness_attempt>$prior.attempt and
+                    $new.identity_sha256!=$prior.data.identity_sha256 and
+                    [$past[].attempt]==[range(1;$x.attempt)] and
+                    $new.superseded==($prior|{id,digest,attempt,proof:$past})
+                 end)) |
+            .latest=$x.archive
+        end) | .valid;
 def resolve($inventory;$selection;$observed;$checked;$original):
     . as $push | executions($selection;.) as $executions |
     [ $executions[] | select(
@@ -147,6 +175,7 @@ def resolve($inventory;$selection;$observed;$checked;$original):
     [$outcomes[] | select(.proof!=null) | .proof + {attempt}] as $proof |
     ($inventory.completed[$push.after] // []) as $completed |
     if any($outcomes[];.conflict!=null) then stop(first($outcomes[].conflict|select(.!=null)))
+    elif (proposal_chain($executions;$proof)|not) then stop("invalid_supersession")
     elif ($completed|length)>1 or (($claims|map(.owner)|unique)|length)>1 then stop("competing_proposals")
     elif ($completed|length)==1 then
         $completed[0] as $tag |
@@ -158,6 +187,7 @@ def resolve($inventory;$selection;$observed;$checked;$original):
             stop("unexplained_git_completion")
         else
             {writes:"complete",publication:"completed",reason:"verified",$proof,
+                claim_context:claim_context($executions;$claims),
                 owner:($archive|ref),git_attempted:true,covering_release:($tag|{tag,sha})} +
             (original_context($tag;$executions;$claims) |
                 if .==null then {} else {original_context:.} end)
@@ -169,7 +199,8 @@ def resolve($inventory;$selection;$observed;$checked;$original):
         elif $progress.uncertain_alias then
             unresolved("uncertain";"unsettled_alias") + {owner:$claims[0].owner}
         else unresolved((if $progress.matched>0 then "partial" else "uncertain" end);"possible_write") +
-            {owner:$claims[0].owner,git_attempted:$progress.git_attempted}
+            {owner:$claims[0].owner,git_attempted:$progress.git_attempted,
+             claim_context:claim_context($executions;$claims)}
         end
     else
         ($outcomes[-1] // {}) as $last |
@@ -189,16 +220,29 @@ def crosscheck($i;$s;$e;$observed):
     [$s.bundles[] | select(.data.baseline.prior_release==null)] as $activation |
     ($pending[0].data.migration // $complete[0].data.migration // $activation[0].data.migration // []) as $migration |
     ([$migration[] | {key:.ref,value:.digest}] | from_entries) as $initial |
-    (reduce $complete[] as $done ({expected:$initial,prior:null,consistent:true};
+    (reduce $complete[] as $done ({expected:$initial,prior:null,consistent:true,
+            snapshots:{initial:{prior:null,expected:$initial}}};
         . as $history |
         .consistent = (.consistent and $done.data.baseline.prior_release==.prior and
             all($done|targets[]; . as $target | $history.expected[$target.ref]==$target.prior)) |
         .expected += (refmap($done.data.targets.registry) + refmap([$done.data.targets.git])) |
-        .prior={tag:$done.data.version,oid:$done.data.tag.oid,sha:$done.data.event.after}
+        .prior={tag:$done.data.version,oid:$done.data.tag.oid,sha:$done.data.event.after} |
+        .snapshots[.prior.oid]={prior,expected}
     )) as $history |
+    # Check frozen zero-write proposals at their own baseline. A later
+    # verified release may now occupy those exact names and advance aliases.
+    [$s.bundles[] | select(.data.event.after as $sha | $facts[$sha].owner!=ref)] as $zero |
+    [$zero[] | .data.baseline.prior_release as $prior |
+        $history.snapshots[$prior.oid // "initial"] as $snapshot |
+        select($snapshot==null or $snapshot.prior!=$prior or
+            any(targets[]; . as $target | $snapshot.expected[$target.ref]!=$target.prior))] as $inconsistent |
     $history.expected as $expected |
     (if ($pending|length)==1 then ($pending[0]|targets|map(.ref)) else [] end) as $moving |
     ([($expected|keys[]), ($observed|keys[])]|unique) as $refs |
+    [$refs[] | . as $ref | select(($moving|index($ref))==null and
+        ($ref|test(":(v[0-9]+(\\.[0-9]+){0,2}|latest|opencode2?)\\z|^refs/tags/v[0-9]+(\\.[0-9]+){2}\\z")) and
+        (($initial=={} and $complete==[] and ($ref|test(":(latest|opencode|opencode2)$")))|not) and
+        $expected[$ref]!=$observed[$ref])] as $drift |
     if any($facts[];.writes=="unknown") then .
     elif ($pending|length)>1 then
         map_values(if .writes|IN("partial","uncertain") then stop("competing_proposals") else . end)
@@ -208,11 +252,12 @@ def crosscheck($i;$s;$e;$observed):
         .[$e.event.after]=stop("missing_activation_completion")
     elif $history.consistent==false then
         .[$e.event.after]=stop("contradictory_completed_history")
-    elif any($refs[]; . as $ref | ($moving|index($ref))==null and
-        ($ref|test(":(v[0-9]+(\\.[0-9]+){0,2}|latest|opencode2?)\\z|^refs/tags/v[0-9]+(\\.[0-9]+){2}\\z")) and
-        (($initial=={} and $complete==[] and ($ref|test(":(latest|opencode|opencode2)$")))|not) and
-        $expected[$ref]!=$observed[$ref]) then
-        .[$e.event.after]=stop("unexplained_destination_drift")
+    elif $inconsistent!=[] then
+        .[$inconsistent[0].data.event.after]=stop("frozen_baseline_drift")
+    elif $drift!=[] then
+        (first($zero[] | select(any(targets[]; .ref as $ref | $drift|index($ref)!=null)) |
+            .data.event.after) // $e.event.after) as $sha |
+        .[$sha]=stop("unexplained_destination_drift")
     elif ($pending|length)==1 and any($pending[0]|targets[];
         . as $target | $expected[$target.ref]!=$target.prior) then
         .[$pending[0].data.event.after]=stop("frozen_baseline_drift")

@@ -15,6 +15,242 @@ setup() {
     release_setup
 }
 
+@test "historical pre-arm cancellation requires complete uncontested evidence on a fresh successor" {
+    history_142
+    history_end cancel
+    successor_ready
+    cp -a "$FIXTURE_API" "$REG/clean"
+    local fault reason
+    for fault in missing_first truncated_tail started_first missing_release_binding active_writer \
+        denied blocked_predecessor unexplained_alias; do
+        cp -a "$REG/clean/." "$FIXTURE_API/"
+        history_fault "$fault"
+        fresh_runner
+        run cli release-prepare ready
+        assert_failure
+        case $fault in
+            missing_first|truncated_tail) reason=incomplete_or_contradictory_mutation_steps ;;
+            started_first) reason=possible_write ;;
+            missing_release_binding) reason='cannot download binding step' ;;
+            active_writer) reason=active_writer ;;
+            denied) reason=not_admitted ;;
+            blocked_predecessor) reason=readiness ;;
+            unexplained_alias) reason=unexplained_destination_drift ;;
+        esac
+        assert_output --partial "$reason"
+        assert_output --partial "$A"
+        test ! -s "$REG/manifest.writes"
+    done
+}
+
+@test "historical rejection allows folding only with authenticated non-application and no block" {
+    history_142
+    history_rejection
+    successor_ready
+    jq -e --arg a "$A" '.[$a].publication=="failed_zero"' "$D/facts.json"
+    cp -a "$FIXTURE_API" "$REG/clean"
+    local fault
+    for fault in missing_upload forged_receipt contradictory_receipt authority stale collision \
+        armed_authority armed_stale armed_collision blocked_predecessor_receipt cancelled_before_send; do
+        cp -a "$REG/clean/." "$FIXTURE_API/"
+        history_fault "$fault"
+        fresh_runner
+        run cli release-prepare ready
+        if [[ $fault == cancelled_before_send ]]; then
+            assert_success
+            jq -e --arg a "$A" '.[$a].publication=="failed_zero"' "$D/facts.json"
+        else
+            assert_failure
+            assert_output --partial "$A"
+            case $fault in
+                missing_upload) assert_output --partial 'cannot download outcome' ;;
+                forged_receipt) assert_output --partial invalid_outcome_evidence ;;
+                contradictory_receipt) assert_output --partial contradictory_outcome_for_skipped_mutations ;;
+                *)
+                    jq -e --arg a "$A" '.[$a]|.writes=="zero" and .publication=="blocked"' "$D/facts.json"
+                    jq -e '.predecessors[0].outcome=="awaiting_publication"' "$D/classification.json" ;;
+            esac
+        fi
+        assert_equal "$(wc -l < "$REG/manifest.writes")" 1
+        test ! -s "$REG/tags"
+    done
+}
+
+@test "historical delayed first PUT survives a later skipped writer and only its owner can finish" {
+    history_142
+    local ref expected_digest oid package
+    ref=$(jq -er '.targets.registry[0].ref' "$D/release.json")
+    package=${ref%:*}
+    package=${package##*/}
+    expected_digest=$(jq -er '.targets.registry[0].desired' "$D/release.json")
+    oid=$(jq -er '.tag.oid' "$D/release.json")
+    cli release-publish arm
+    DELAY_PUT=$ref run cli release-publish write 1
+    assert_failure
+    history_end started
+    if successor_ready; then return 1; fi
+    jq -e --arg a "$A" '.[$a].writes=="uncertain"' "$D/facts.json"
+    test ! -s "$REG/tags"
+    history_end blocked
+    history_start 92 04 retained 1
+    jq -e '.operation=="resume" and .owner.id==9210' "$D/admitted.json"
+    history_upload
+    history_end cancel_resume
+    if history_start 93 05; then return 1; fi
+    jq -e --arg a "$A" '.[$a].writes=="uncertain"' "$D/facts.json"
+    cp "$REG/delayed-index" "$REG/repos/$package/v1.5.0"
+    printf '%s\n' "$ref" >> "$REG/tags"
+    fresh_runner
+    run cli release-prepare ready
+    assert_failure
+    assert_output --partial "$A"
+    jq -e --arg a "$A" '.[$a].writes=="partial"' "$D/facts.json"
+    cp "$REG/repos/$package/v1.4.2" "$REG/repos/$package/v1.5.0"
+    fresh_runner
+    run cli release-prepare ready
+    assert_failure
+    assert_output --partial destination_drift
+    assert_output --partial "$A"
+    cp "$REG/delayed-index" "$REG/repos/$package/v1.5.0"
+    history_end blocked
+    history_start 92 06
+    history_writer
+    history_upload
+    history_finish
+    assert_equal "$(wc -l < "$REG/manifest.writes")" 14
+    assert_equal "$(inventory_fixture_digest "$REG/repos/$package/v1.5.0")" "$expected_digest"
+    assert_equal "$("$REAL_GIT" --git-dir="$REMOTE" rev-parse v1.5.0)" "$oid"
+}
+
+@test "historical minor cancellation folds once; a retry after the first exact cannot displace B" {
+    history_142
+    history_end cancel
+    successor_ready
+    jq -e --arg a "$A" '.[$a] | .writes=="zero" and .publication=="failed_zero"
+        and any(.proof[];.basis=="all_skipped")' "$D/facts.json"
+    jq -e '.predecessors[0].outcome=="failed_checks"' "$D/classification.json"
+    jq -e '.proposed_version=="v1.5.0"' "$D/result.json"
+    history_writer
+    history_upload
+    cli release-publish arm
+    cli release-publish write 1
+    history_end partial
+    if history_start 92 04; then return 1; fi
+    jq -e --arg b "$B" '.blocker.after==$b' "$D/classification.json"
+    jq -e --arg b "$B" '.[$b].writes=="partial"' "$D/facts.json"
+    local first
+    first=$(head -1 "$REG/tags")
+    first=${first##*/}
+    first="$REG/repos/${first/:/\/}"
+    mv "$first" "$REG/vanished"
+    fresh_runner
+    run cli release-prepare ready
+    assert_failure
+    assert_output --partial destination_drift
+    assert_output --partial "$B"
+    mv "$REG/vanished" "$first"
+    history_end blocked
+    history_start 93 05
+    jq -e '.action=="resume" and .version=="v1.5.0"' "$D/decision.json"
+    jq -e --arg b "$B" '.[$b].claim_context | .attempt==1 and .job_id==9310 and
+        .start=="2026-12-30T16:03:00Z" and .end=="2026-12-30T16:03:50Z"' "$D/facts.json"
+    # Equal-second bounds, an earlier block, and an undated send are
+    # ambiguous even with the same matching remote and frozen identity.
+    fixture_clock 92 2 '2026-12-30T16:03:50Z' '2026-12-30T16:04:50Z'
+    cli release-evidence collect
+    run cli release-evidence classify
+    assert_failure
+    fixture_clock 92 2 '2026-12-30T16:02:51Z' '2026-12-30T16:02:59Z'
+    cli release-evidence collect
+    run cli release-evidence classify
+    assert_failure
+    fixture_clock 92 2 '2026-12-30T16:04:00Z' '2026-12-30T16:04:50Z'
+    artifact_edit jobs-93-1 '(.jobs[].steps[]|select(.name=="registry-01")).started_at=null'
+    run cli release-prepare ready
+    assert_failure
+    fixture_clock 93 1 '2026-12-30T16:03:00Z' '2026-12-30T16:03:50Z'
+    history_writer
+    history_upload
+    history_end cancel_resume
+    history_start 93 06 retained 2
+    jq -e '.operation=="resume" and .owner.id==9310' "$D/admitted.json"
+    local original=$ADMISSION_B64 hash=$ADMISSION_SHA256
+    local fault
+    for fault in wrong_owner wrong_gate_job wrong_gate_digest wrong_action; do
+        READY_ACTION=resume
+        # All substitutions except the digest fault have valid hashes.
+        base64 -d <<< "$original" | jq -cS --arg fault "$fault" '
+            if $fault=="wrong_owner" then .owner.id+=1
+            elif $fault=="wrong_gate_job" then .readiness_job_id+=1
+            elif $fault=="wrong_action" then .action="prepare"|.owner=null else . end
+        ' > "$D/substitution"
+        ADMISSION_B64=$(base64 -w0 "$D/substitution")
+        ADMISSION_SHA256=$(sha256sum < "$D/substitution" | cut -d' ' -f1)
+        if [[ $fault == wrong_gate_digest ]]; then ADMISSION_SHA256=$(printf '%064d' 0); fi
+        if [[ $fault == wrong_action ]]; then READY_ACTION=prepare; fi
+        : > "$GITHUB_OUTPUT"
+        run cli release-prepare admit
+        assert_failure
+        test ! -e "$D/admitted.json"
+        test ! -s "$GITHUB_OUTPUT"
+    done
+    READY_ACTION=resume ADMISSION_B64=$original ADMISSION_SHA256=$hash
+    cli release-prepare admit
+    history_upload
+    history_finish
+    history_start 92 07
+    jq -e '.action=="included" and .reason=="already_included"' "$D/decision.json"
+    fixture_clock 92 2 '2026-12-30T16:05:55Z' '2026-12-30T16:06:05Z'
+    cli release-evidence collect
+    run cli release-evidence classify
+    assert_failure
+    assert_equal "$(wc -l < "$REG/tags")" 14
+    assert_equal "$("$REAL_GIT" --git-dir="$REMOTE" rev-parse 'v1.5.0^{}')" "$B"
+}
+
+@test "historical patch supersedes zero v1.5.0 only after fresh readiness following denied admission" {
+    history_142
+    history_end cancel
+    successor_ready
+    history_writer
+    history_upload
+    history_end cancel
+    local old=$ARTIFACT_DIGEST
+    history_start 92 04 retained 1
+    jq -e '.operation=="resume" and .owner.id==9210' "$D/admitted.json"
+    history_upload
+    history_finish
+    assert_equal "$("$REAL_GIT" --git-dir="$REMOTE" rev-parse 'v1.5.0^{}')" "$A"
+    if history_start 93 05 retained 1 2>"$REG/denial"; then return 1; fi
+    grep fresh_admission_required "$REG/denial"
+    test ! -e "$D/admitted.json"
+    history_end denied
+    assert_equal "$(wc -l < "$REG/manifest.writes")" 14
+    cp "$FIXTURE_API/jobs-93-2" "$REG/denied-job"
+    artifact_edit jobs-93-2 '(.jobs[].steps) |= map(select(.name!="registry-01"))'
+    # Use a disposable attempt for the incomplete-evidence branch.
+    if history_start 93 06 2>"$REG/incomplete"; then return 1; fi
+    grep incomplete_or_contradictory_mutation_steps "$REG/incomplete"
+    cp "$REG/denied-job" "$FIXTURE_API/jobs-93-2"
+    history_end blocked
+    history_start 93 07
+    jq -e --arg b "$B" 'any(.[$b].proof[];.job_id==9320 and .basis=="all_skipped")' "$D/facts.json"
+    history_writer
+    history_upload
+    jq -e --arg old "$old" '.version=="v1.5.1" and .superseded.id==9310 and .superseded.digest==$old
+        and [.superseded.proof[].attempt]==[1,2,3]' "$D/release.json"
+    history_finish
+    assert_equal "$("$REAL_GIT" --git-dir="$REMOTE" rev-parse 'v1.5.1^{}')" "$B"
+    history_start 93 08
+    jq -e '.action=="replay" and .version=="v1.5.1"' "$D/decision.json"
+    artifact_edit source-9340 '.superseded.proof |= map(select(.attempt!=2))'
+    artifact_reseal release 9340 9340 53
+    run cli release-prepare ready
+    assert_failure
+    assert_output --partial invalid_supersession
+    assert_equal "$(wc -l < "$REG/manifest.writes")" 28
+}
+
 @test "activation uses the exact approved endpoints regardless of major" {
     artifact_setup
     scenario activate_major

@@ -91,6 +91,17 @@ def completion_window:
         then error("conflicting Git creation windows") else . end
     end;
 
+def claim_window:
+    .fact.claim_context as $claim |
+    [.run.attempts[] | select(.run_attempt==$claim.attempt) | gate("release") |
+        select(.id==$claim.job_id and .status=="completed") | .steps[] |
+        select(.name=="registry-01" and .status=="completed" and .conclusion!="skipped")] as $steps |
+    if $claim.owner==null or $claim.owner!=.fact.owner or ($steps|length)!=1 or
+        ($claim.start|utc|not) or ($claim.end|utc|not) or $claim.start>$claim.end or
+        $steps[0].started_at!=$claim.start or $steps[0].completed_at!=$claim.end
+    then error("first release request time is not established")
+    else $claim|{start,end} end;
+
 def historical_attempts($window):
     [.run.attempts[] | select(queued|not) |
         . as $attempt |
@@ -118,6 +129,7 @@ def historical_publisher_failure($fact; $later_retry):
         # The aggregate may now report inclusion. Only this attempt's
         # confirmed termination (or a cancellation before arming) qualifies.
         ((.writer.conclusion=="cancelled") and
+            all($fact.proof[]; .attempt!=$execution.attempt or .reason==null) and
             any(.writer.steps[]; .name=="armed" and .conclusion=="skipped")) or
         any($fact.proof[]; . as $proof |
             .attempt==$execution.attempt and .job_id==$execution.writer.id and
@@ -138,9 +150,7 @@ def historical_fold($window):
     elif $fact.publication=="blocked" and ($later_retry|not) then false
     else
         all($attempts[]; .writer==null or .writer.conclusion=="skipped" or zero_proved($fact)) and
-        $attempts[-1].ready.id as $readiness |
-        any($attempts[]; .build.id==$validation and .ready.id==$readiness and
-            historical_publisher_failure($fact; $later_retry))
+        ($attempts[-1] | .build.id==$validation and historical_publisher_failure($fact; $later_retry))
     end;
 
 def state($fact):
@@ -208,10 +218,16 @@ def classify($facts):
         ($pushes|map(.after)|index($cover.after)) as $cover_index |
         $pushes[$start:$cover_index] as $covered |
         if ($covered|length)>0 then
-            ($cover|completion_window) as $window |
+            ($cover|completion_window) as $completion |
+            (if $cover.fact|has("claim_context") then $cover|claim_window else $completion end) as $window |
+            if $window.end>$completion.end then error("claim follows completion") else . end |
+            # A blocked retry may fall between the first request and Git.
+            # It must still be strictly outside both authenticated windows.
             if any($covered[];
+                historical_attempts($completion) as $at_completion |
                 (.fact | (.writes|IN("partial","uncertain")) or
                     (.covering_release!=null and .covering_release!=$cover.fact.covering_release)) or
+                ($at_completion|length)==0 or
                 (historical_fold($window)|not))
             then error("predecessor evidence contradicts covering release") else . end
         else . end |
@@ -223,8 +239,13 @@ def classify($facts):
          else [] end), $disposition, blocker:null}
     else
         competing_blocker($pushes; $current_index) as $global |
+        (if $global==null and $start<$current_index and ($current.fact.writes|IN("partial","uncertain"))
+         then $current|claim_window else null end) as $window |
         [$pushes[$start:$current_index][] |
-            . as $push | state(.fact) |
+            . as $push |
+            if $window==null then state(.fact)
+            elif .fact.writes=="zero" and historical_fold($window) then {outcome:"fold"}
+            else error("predecessor evidence contradicts first release request") end |
             if .outcome=="fold" and $global!=null then {outcome:"pending",reason:$global.reason} else . end |
             .reason as $reason |
             {predecessor:(($push|{before,after})+{outcome}),

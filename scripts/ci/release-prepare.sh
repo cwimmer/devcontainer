@@ -288,8 +288,8 @@ ready() {
             version=$(jq -er .version "$destination/decision.json")
             digest=$(hash_file "$destination/identity.json")
             jq -ce --arg hash "$digest" --arg sha "$after" '
-                [.bundles[]|select(.data.event.after==$sha and .data.identity_sha256==$hash)] |
-                if length>1 then error("ambiguous reusable proposal") else .[] end
+                [.bundles[]|select(.data.event.after==$sha)] | max_by(.attempt) |
+                select(.data.identity_sha256==$hash)
             ' "$destination/selection.json" > "$scratch/reusable" || {
                 [[ $? == 4 ]] || fail ambiguous_reusable_proposal
             }
@@ -299,7 +299,7 @@ ready() {
                 action=resume
             else
                 jq -ce --arg sha "$after" --slurpfile facts "$destination/facts.json" '
-                    [.bundles[]|select(.data.event.after==$sha)] | last |
+                    [.bundles[]|select(.data.event.after==$sha)] | max_by(.attempt) |
                     select(.!=null and $facts[0][$sha].writes=="zero") |
                     {id,digest,attempt,proof:$facts[0][$sha].proof}
                 ' "$destination/selection.json" > "$scratch/superseded" ||
