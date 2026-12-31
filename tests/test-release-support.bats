@@ -167,6 +167,45 @@ setup() {
     ); done
 }
 
+@test "selection requires a resume admission for the authenticated original identity" {
+    artifact_setup
+    scenario binding_resume
+    cp "$FIXTURE_API/source-302" "$D/retained-resume.json"
+    for mode in retained fresh retained_wrong_hash fresh_wrong_hash retained_wrong_readiness; do
+        cp "$D/retained-resume.json" "$FIXTURE_API/source-302"
+        fixture_resume_admission "$mode"
+        run cli release-artifacts select evidence-only
+        case $mode in
+            retained|fresh)
+                assert_success
+                jq -e '[.resumes[].id]==[302]' "$D/selection.json" ;;
+            *)
+                assert_failure
+                assert_output --partial 'proposal binding mismatch'
+                test ! -e "$D/selection.json" ;;
+        esac
+    done
+}
+
+@test "standalone binding requires a resume admission for the authenticated original identity" {
+    artifact_setup
+    scenario binding_resume
+    cp "$FIXTURE_API/source-302" "$D/retained-resume.json"
+    for mode in retained fresh fresh_wrong_hash retained_wrong_hash retained_wrong_readiness; do
+        cp "$D/retained-resume.json" "$FIXTURE_API/source-302"
+        fixture_resume_admission "$mode"
+        run cli release-artifacts binding resume "$job_id" "$attempt"
+        case $mode in
+            retained|fresh)
+                assert_success
+                jq -e '.id==302 and .attempt==2' <<< "$output" ;;
+            *)
+                assert_failure
+                assert_output --partial 'proposal binding mismatch' ;;
+        esac
+    done
+}
+
 @test "a frozen release can be read without still-retained native ZIPs" {
     artifact_setup
     scenario frozen_bundle

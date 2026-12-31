@@ -719,3 +719,25 @@ artifact_reseal() {
         '(.artifacts[]|select(.id==$id)|.digest)=$digest' || return
     sed -i -E "s/sha256:[a-f0-9]{64}/$digest/" "$FIXTURE_API/log-$producer-$number"
 }
+
+fixture_resume_admission() {
+    local mode=$1
+    case $mode in
+        retained) ;;
+        retained_wrong_hash)
+            artifact_edit source-302 '.admission.identity_sha256=("c"*64)' || return ;;
+        retained_wrong_readiness)
+            artifact_edit source-302 '.admission.readiness_job_id=801' || return ;;
+        fresh|fresh_wrong_hash)
+            # A fresh approval can identify a different readiness job and
+            # attempt, but must retain the original publication identity.
+            # shellcheck disable=SC2016
+            artifact_edit source-302 --arg mode "$mode" '
+                . as $resume | .admission |= (. + {action:"resume",owner:$resume.proposal,
+                    readiness_job_id:801,readiness_attempt:2} |
+                    if $mode=="fresh_wrong_hash" then .identity_sha256=("c"*64) else . end)
+            ' || return ;;
+        *) return 1 ;;
+    esac
+    artifact_reseal resume 302 832 39
+}

@@ -47,6 +47,22 @@ readonly artifact_defs="$json_defs"'
                 test("^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?\\z"))));
 '
 
+# Run this against authenticated envelopes, not artifact-list metadata.
+# shellcheck disable=SC2016
+readonly proposal_defs='
+    def owns($linked; $kind):
+        .id==$linked.data.proposal.id and .digest==$linked.data.proposal.digest and
+        .data.run_id==$linked.data.run_id and
+        (if $kind=="resume" then
+            .attempt<$linked.attempt and
+            (if $linked.data.admission.action=="prepare" then
+                .data.admission==$linked.data.admission
+             else
+                .data.admission.identity_sha256==$linked.data.admission.identity_sha256
+             end)
+         else .attempt<=$linked.attempt end);
+'
+
 valid_kind() {
     [[ $1 == native || $1 == release || $1 == resume || $1 == outcome ]]
 }
@@ -413,13 +429,12 @@ select_artifacts() {
 
     context=$original context_run=$original_run
     jq -cen --slurpfile releases "$dir/release" --slurpfile resumes "$dir/resume" \
-        --slurpfile outcomes "$dir/outcome" --slurpfile native "$dir/native" '
-        def owner($linked; $max):
-            [$releases[] | select(.id==$linked.data.proposal.id and .digest==$linked.data.proposal.digest and
-                .data.run_id==$linked.data.run_id and .attempt<=$max)] | length==1;
+        --slurpfile outcomes "$dir/outcome" --slurpfile native "$dir/native" "$proposal_defs"'
+        def one_owner($linked; $kind):
+            [$releases[] | select(owns($linked;$kind))] | length==1;
         select(([$releases[], $resumes[], $outcomes[], $native[]]|map(.id|tostring)|(unique|length)==length) and
-            all($resumes[]; . as $link | owner($link; .attempt-1)) and
-            all($outcomes[]; . as $link | .data.proposal==null or owner($link; .attempt))) |
+            all($resumes[]; one_owner(.;"resume")) and
+            all($outcomes[]; .data.proposal==null or one_owner(.;"outcome"))) |
         {producers:($native | map({key:.data.arch,value:.}) | from_entries),bundles:$releases,$resumes,$outcomes}
     ' > "$dir/selection.json" 2>/dev/null || refuse 'artifact ID reuse or proposal binding mismatch'
     if [[ $mode != evidence-only ]]; then
@@ -469,14 +484,15 @@ verify_retained_binding() {
     if jq -e '(.data.proposal!=null) and (.name|test("^(resume|outcome)-"))' "$dir/matched" >/dev/null; then
         candidate=$(jq -ecs --slurpfile matched "$dir/matched" --slurpfile artifacts "$dir/artifacts" '
             $matched[0] as $link |
-            [$artifacts[0][]|select(.id==$link.data.proposal.id and .digest==$link.data.proposal.digest)] as $matching |
+            [$artifacts[0][]|select(.id==$link.data.proposal.id)] as $matching |
             select(($matching|length)==1) |
-            map(select(.kind=="release" and
-                .attempt<=($link.attempt - (if $link.name|startswith("resume-") then 1 else 0 end)) and
-                ("release-\($link.data.run_id)-\(.attempt)")==$matching[0].name)) |
+            map(select(.kind=="release" and ("release-\($link.data.run_id)-\(.attempt)")==$matching[0].name)) |
             select(length==1) | .[0]
         ' "$dir/candidates") || refuse 'invalid original proposal binding'
-        verify_candidate "$candidate" >/dev/null
+        verify_candidate "$candidate" > "$dir/original"
+        jq -e --arg kind "$kind" --slurpfile linked "$dir/matched" "$proposal_defs"'
+            owns($linked[0];$kind)
+        ' "$dir/original" >/dev/null || refuse 'original proposal binding mismatch'
     fi
     jq -c '{id,digest,name,job_id,attempt,step_number}' "$dir/matched"
 }
