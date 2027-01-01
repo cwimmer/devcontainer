@@ -580,6 +580,59 @@ No downstream edits applied or rebuilds verified. The owner set aside
 further consumer work on 2027-01-01. The contributor checkout targets U26
 on main.
 
+### RM-026 local verification
+
+On 2027-01-01 the U26 index at `ubuntu.azurecr.io/ubuntu:26.04_stable`
+was `sha256:7087815535cf58d44cf9cfd89b7d24d51ed4b0e267216bae24cccef765598e96`.
+ARM64 and emulated AMD64 apt checks found `libicu78` and rejected `libicu74`.
+The U24 ARM64 Base contained an x86-64 doctl binary despite a successful
+version check. The U26 ARM64 Base passed the native ELF and version checks
+for doctl 2.20.0 and installed `gh` 2.108.0. Ubuntu 26.04 links `/usr/bin/ls`
+to the coreutils executable; `7c8c27d` follows that link for the ELF test.
+The ARM64 Base passed 13 runtime checks including Runner.Server, Python,
+pipx, BATS helpers, Updatecli and yq. The two RM-027 tests remained skipped.
+
+The main candidate passed 54 source and 180 offline integration tests.
+The release fixture rejected the old two extra legacy writes before the
+change and passed the 12-reference transition, nine-reference maintenance
+and frozen-alias recovery checks afterward. The active preview proposed
+`v2.0.0`. Local `v1` setup `c5697ab` starts at `5733664`, leaves the U24
+Base unchanged and passed 54 source and 42 focused integration checks.
+Neither branch has been pushed for this migration. Hosted setup, publication
+and independent release readback remain unverified.
+
+`scripts/ci/native.sh arm64 … fresh-local` built the `a78dc7e` recipes.
+Only the Dockerfile frontend and U26 upstream image were cached. The
+`7c8c27d` test correction ran against this Base. All three containers
+reported Ubuntu 26.04. Both children passed the provenance, layer and
+diff-ID checks against the same ARM64 Base. NodeSource supplied
+`v27.0.0-alpha.0.6.0` for the existing Node 27 selection alongside
+OpenCode 1.19.6. Standalone OpenCode 2.6.7 ran without Node.
+
+| Local ARM64 image | Platform manifest SHA-256 |
+| --- | --- |
+| Base | `bd3816493f58724f16d59efe021bfd3d9d8640d4b5bf22a700e8943de9b304ec` |
+| OpenCode 1 | `b69667e8d0e282f5fa73975bd16bc3e73ef8e817ff96663552788f1ef46439a0` |
+| OpenCode 2 | `8834fb560339c775b25580a145e591d5b761ea4cab01eb2b8665eea46c9b3bae` |
+
+`make test_all` passed pre-commit and all 180 integration tests, then
+stopped in the emulated AMD64 build at Trivy extraction. A standalone
+U26 GNU tar test with a nested path also returned `Function not implemented`
+under Rosetta and passed on native ARM64. The owner selected native GitHub
+Actions for AMD64 validation. No emulation workaround was added.
+
+`make test_native_opencode test_native_opencode2` passed on ARM64 at
+`7c8c27d`. In a disposable checkout, the temporary `:v2` tag matched the
+verified Base loader ID. Dev Containers used the matching OCI manifest
+override without `--pull`, and the resulting image retained the Base layer
+prefix. Both starts completed `make install-dev-tools` and Docker reported
+server `29.10.2-4`. The configuration tests correctly rejected staging the
+temporary build options. Restoring the tracked configuration for the hook
+check gave 54 passing source tests; both Git hooks ran successfully.
+Recreating with the rehearsal options preserved the named-volume sentinel.
+The temporary local tag was removed and its absence verified. The published
+parent rebuild remains pending.
+
 ## Source map
 - [Public repository inventory](https://api.github.com/users/cwimmer/repos?per_page=100) — default branches checked for RM-026.
 - [Run 53179165723](https://github.com/cwimmer/devcontainer/actions/runs/53179165723) — `v1.1.0` hosted jobs
@@ -672,9 +725,11 @@ on main.
 - [Run 50639520551](https://github.com/cwimmer/devcontainer/actions/runs/50639520551) — native CI job and release results at `06f4517`
 - [Run 52514324080](https://github.com/cwimmer/devcontainer/actions/runs/52514324080) — job results and step timings at `bc17db7`
 - [GHCR manifests](https://ghcr.io/v2/cwimmer/devcontainer/manifests/latest) — direct reads of `latest`, `opencode` and `opencode2` on 2026-12-29
-- `Dockerfile` — dependency pins and known amd64-only doctl archive
+- `Dockerfile` — dependency pins and target-specific doctl archive (amd64-only on U24)
 
 ## Confidence / gaps
+- RM-026: native AMD64 validation still requires an AMD64 host. The
+  local ARM64 manifests are prepublication candidates only.
 - RM-026: no authenticated private repository access or other downstream
   checkouts in `/workspaces`. Nonstandard paths and indirect references
   may be missing. The historical report of a dozen consumers remains

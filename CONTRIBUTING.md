@@ -574,7 +574,9 @@ the Base package does not update the legacy tags.
   U24 and legacy digests. Rehearse the contributor rebuild with the candidate.
 - [ ] Validate the full range including the Ubuntu `Release-Bump: major`
   and confirm the active preview gives `v2.0.0`.
-- [ ] Obtain explicit rollout authorization before pushing to `main`.
+- [ ] Include any unresolved `:latest` exposure in the rollout request.
+  Obtain explicit acceptance of that exposure and authorization to push
+  and publish before pushing to `main`.
   Send one validated batch. Record the integrated SHA, hosted U26 run URL,
   required job outcomes and three primary index digests.
 - [ ] Independently compare each package's `v2.0.0`, `v2.0`, `v2` and
