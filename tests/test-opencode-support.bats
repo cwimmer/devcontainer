@@ -42,11 +42,11 @@ load_bats_helpers
 
 @test "Runner.Server native prerequisites preserve existing image variants" {
     local dependency variant
-    for dependency in ca-certificates libc6 libgcc-s1 libgssapi-krb5-2 libicu74 libssl3t64 libstdc++6 tzdata zlib1g; do
+    for dependency in ca-certificates libc6 libgcc-s1 libgssapi-krb5-2 libicu78 libssl3t64 libstdc++6 tzdata zlib1g; do
         awk -v name="$dependency" '$1 == name { found = 1 } END { exit !found }' "$REPO_ROOT/Dockerfile"
     done
     grep -F 'DEBIAN_FRONTEND=noninteractive apt-get install' "$REPO_ROOT/Dockerfile"
     for variant in Dockerfile.OpenCode Dockerfile.OpenCode2; do
-        grep -Fx 'FROM ghcr.io/cwimmer/devcontainer:latest' "$REPO_ROOT/$variant"
+        grep -Fx 'FROM ghcr.io/cwimmer/devcontainer:v2' "$REPO_ROOT/$variant"
     done
 }

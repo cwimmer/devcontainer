@@ -177,7 +177,7 @@ load_bats_helpers
 @test "both local children use the verified checkout Base for each architecture" {
     setup_image_build
     for file in Dockerfile.OpenCode Dockerfile.OpenCode2; do
-        grep -Fx 'FROM ghcr.io/cwimmer/devcontainer:latest' "$IMAGE_REPO/$file"
+        grep -Fx 'FROM ghcr.io/cwimmer/devcontainer:v2' "$IMAGE_REPO/$file"
     done
     run run_image_make test_opencode test_opencode2
     assert_success

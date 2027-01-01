@@ -5,6 +5,28 @@ load '../test_helper/runner-server-package'
 load '../test_helper/runner-server-go'
 load_bats_helpers
 
+@test "Base runs Ubuntu 26.04" {
+    # shellcheck disable=SC1091
+    . /etc/os-release
+    assert_equal "$ID" ubuntu
+    assert_equal "$VERSION_ID" 26.04
+}
+
+@test "doctl is native and reports its pin" {
+    local pin elf
+    pin=$(sed -n 's/^ARG DOCTL_VERSION=//p' "$REPO_ROOT/Dockerfile")
+    [[ -n $pin ]]
+    elf=$(file -L "$(command -v doctl)")
+    case "$(dpkg --print-architecture)" in
+        amd64) [[ $elf == *x86-64* ]] ;;
+        arm64) [[ $elf == *aarch64* ]] ;;
+        *) return 1 ;;
+    esac
+    run doctl version
+    assert_success
+    assert_equal "$(awk 'NR==1 {print $3}' <<< "$output")" "$pin-release"
+}
+
 @test "installed gh package matches the checkout pin" {
     local expected
     expected=$(sed -n 's/^ARG GH_VERSION=//p' "$REPO_ROOT/Dockerfile")

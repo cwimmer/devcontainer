@@ -25,7 +25,7 @@ build_and_test() {
         flags+=(--pull)
     else
         digest=$(jq -er '.manifest.digest' "$out/base/record.json")
-        flags+=(--build-context "${primary_repo[base]}:${primary_tag[base]}=oci-layout://$out/base/oci@$digest")
+        flags+=(--build-context "${primary_repo[base]}:v2=oci-layout://$out/base/oci@$digest")
     fi
     # An explicit export name gives BuildKit an in-toto subject even without push.
     timeout 30m docker buildx build --file "$file" --platform "linux/$arch" \

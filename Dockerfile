@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM ubuntu.azurecr.io/ubuntu:24.04_stable
+FROM ubuntu.azurecr.io/ubuntu:26.04_stable
 LABEL org.opencontainers.image.source="https://github.com/cwimmer/devcontainer"
 LABEL io.cwimmer.edition="base"
 ARG ASDF_VERSION=v0.20.3
@@ -30,7 +30,7 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y \
     libc6 \
     libgcc-s1 \
     libgssapi-krb5-2 \
-    libicu74 \
+    libicu78 \
     libssl3t64 \
     libstdc++6 \
     tzdata \
@@ -83,10 +83,9 @@ RUN pipx install "pre-commit==${PRE_COMMIT_VERSION}"
 RUN pipx install commitizen  # Tool for creating Conventional Commits
 RUN pipx install "reuse==${REUSE_VERSION}"
 
-RUN wget https://github.com/digitalocean/doctl/releases/download/v$DOCTL_VERSION/doctl-$DOCTL_VERSION-linux-amd64.tar.gz
-RUN tar xf doctl-$DOCTL_VERSION-linux-amd64.tar.gz
-RUN install -D -m 0755 -o root -g root doctl /usr/local/bin/
-RUN rm doctl-$DOCTL_VERSION-linux-amd64.tar.gz doctl
+RUN curl -fsSL "https://github.com/digitalocean/doctl/releases/download/v${DOCTL_VERSION}/doctl-${DOCTL_VERSION}-linux-${TARGETARCH}.tar.gz" -o /tmp/doctl.tar.gz \
+    && tar --no-same-owner -xzf /tmp/doctl.tar.gz -C /usr/local/bin doctl \
+    && rm /tmp/doctl.tar.gz
 
 RUN asdf plugin add kubectl
 RUN asdf install kubectl $KUBECTL_VERSION

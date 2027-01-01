@@ -1,4 +1,4 @@
-FROM ghcr.io/cwimmer/devcontainer:latest
+FROM ghcr.io/cwimmer/devcontainer:v2
 LABEL io.cwimmer.edition="opencode1"
 
 ARG DEBIAN_FRONTEND=noninteractive
