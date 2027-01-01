@@ -412,7 +412,8 @@ CASES
     while read -r event ref repo; do
         export GITHUB_REPOSITORY=$repo
         expected=false native=success trusted=skipped
-        if [[ $event/$ref/$repo == push/refs/heads/main/cwimmer/devcontainer ]]; then
+        if [[ $event == push && $repo == cwimmer/devcontainer &&
+            ($ref == refs/heads/main || $ref == refs/heads/v1) ]]; then
             expected=true native=skipped trusted=success
         fi
         assert_equal "$(gate trusted "$event" "$ref" success success success false "$repo")" "$expected"
@@ -436,6 +437,11 @@ CASES
         assert_failure
     done <<'EVENTS'
 push refs/heads/main cwimmer/devcontainer
+push refs/heads/v1 cwimmer/devcontainer
+push refs/heads/v10 cwimmer/devcontainer
+push refs/heads/v1/fix cwimmer/devcontainer
+push refs/heads/v1 someone/devcontainer
+workflow_dispatch refs/heads/v1 cwimmer/devcontainer
 push refs/heads/main someone/devcontainer
 push refs/tags/v1.0.0 cwimmer/devcontainer
 workflow_dispatch refs/heads/main cwimmer/devcontainer

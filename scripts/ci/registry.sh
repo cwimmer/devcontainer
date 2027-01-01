@@ -5,17 +5,57 @@ source "$(dirname "${BASH_SOURCE[0]}")/oci.sh"
 # shellcheck source=scripts/ci/editions.sh
 source "$here/editions.sh"
 validate_editions
+# shellcheck source=scripts/ci/push-range.sh
+source "$here/push-range.sh"
+exact='^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$'
 phase=
 records_tmp=
 
 trusted_run() {
-    [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF == refs/heads/main &&
+    [[ $GITHUB_EVENT_NAME == push &&
+        ($GITHUB_REF == refs/heads/main || $GITHUB_REF == refs/heads/v1) &&
         $GITHUB_REPOSITORY == cwimmer/devcontainer &&
         $GITHUB_WORKFLOW_REF == "$GITHUB_REPOSITORY/.github/workflows/image-build.yaml@$GITHUB_REF" ]] || return 1
     jq -e '.repository.full_name==$ENV.GITHUB_REPOSITORY and .ref==$ENV.GITHUB_REF and
         .after==$ENV.GITHUB_SHA and .before!=.after and
-        (.before|test("^[0-9a-f]{40}$") and .!="0"*40) and
-        .forced==false and .deleted==false and .created==false' "$GITHUB_EVENT_PATH" >/dev/null
+        (.before|test("^[0-9a-f]{40}$")) and
+        .forced==false and .deleted==false and
+        ((.created==false and .before!="0"*40) or
+         (.created==true and .before=="0"*40 and .ref=="refs/heads/v1"))' "$GITHUB_EVENT_PATH" >/dev/null
+    if [[ $GITHUB_REF == refs/heads/v1 ]]; then
+        check_v1
+    fi
+}
+
+# All v1 callers have full history. A first push can already contain the fix.
+check_v1() {
+    local tags current before fork
+    [[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]]
+    tags=$(git tag --list 'v*' --sort=-version:refname | grep -E "$exact")
+    current=${tags%%$'\n'*}
+    prior=$(sed -n '/^v1\./{p;q;}' <<< "$tags")
+    [[ -n $prior && $current != v1.* ]]
+    git rev-parse --verify "$prior^{tag}" >/dev/null
+    git rev-parse --verify "$current^{tag}" >/dev/null
+    git merge-base --is-ancestor "$current" refs/remotes/origin/main
+    base=$(git rev-parse "$prior^{commit}")
+    if git merge-base --is-ancestor HEAD "$base"; then
+        echo "Already covered by $prior"
+        echo "covered=true" >> "${GITHUB_OUTPUT:-/dev/null}"
+        exit 0
+    fi
+    git merge-base --is-ancestor "$base" HEAD
+    before=$(jq -r .before "$GITHUB_EVENT_PATH")
+    if [[ $before != "$zero" ]]; then git merge-base --is-ancestor "$before" HEAD; fi
+    # Reject main history even if all new messages claim patch impact.
+    fork=$(git merge-base HEAD refs/remotes/origin/main)
+    git merge-base --is-ancestor "$fork" "$base"
+    (
+        tmp=$(mktemp -d)
+        trap 'rm -rf -- "$tmp"' EXIT
+        validate_range "$base" "$GITHUB_SHA" false "$tmp"
+        awk '$2 != "patch" {print "Expected Release-Bump: patch on " $1; exit 1}' "$tmp/valid"
+    )
 }
 
 milliseconds() { awk '{printf "%.0f\n", $1*1000}' /proc/uptime; }

@@ -3,8 +3,6 @@ set -euo pipefail
 export LC_ALL=C
 # shellcheck source=scripts/ci/registry.sh
 source "$(dirname "$0")/registry.sh"
-# shellcheck source=scripts/ci/push-range.sh
-source "$here/push-range.sh"
 
 trusted_run
 [[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]]
@@ -13,27 +11,34 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 
 # A completed push or an older rerun must never move the aliases backwards.
-exact='^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$'
-git tag --list 'v*' --sort=-version:refname > "$tmp/tags"
-prior=$(grep -E "$exact" "$tmp/tags" | sed -n '1p') || {
-    echo 'No release tag in checkout; refusing to restart numbering' >&2
-    exit 1
-}
-base=$(git rev-parse "$prior^{commit}")
-if git merge-base --is-ancestor HEAD "$base"; then
-    echo "Already covered by $prior"
-    exit 0
-fi
-git merge-base --is-ancestor "$base" HEAD
+if [[ $GITHUB_REF == refs/heads/main ]]; then
+    git tag --list 'v*' --sort=-version:refname > "$tmp/tags"
+    prior=$(grep -E "$exact" "$tmp/tags" | sed -n '1p') || {
+        echo 'No release tag in checkout; refusing to restart numbering' >&2
+        exit 1
+    }
+    base=$(git rev-parse "$prior^{commit}")
+    if git merge-base --is-ancestor HEAD "$base"; then
+        echo "Already covered by $prior"
+        exit 0
+    fi
+    git merge-base --is-ancestor "$base" HEAD
 
-# Source validated this push. A rejected earlier push can contribute valid
-# declarations, but its invalid messages must not block a compliant follow-up.
-validate_range "$base" "$GITHUB_SHA" false "$tmp" || [[ $? == 1 ]]
-sort -k2,2 -k1,1 "$tmp/valid" > "$tmp/ranked"
-read -r _ bump < "$tmp/ranked"
+    # Main permits a compliant follow-up after an invalid push.
+    validate_range "$base" "$GITHUB_SHA" false "$tmp" || [[ $? == 1 ]]
+    sort -k2,2 -k1,1 "$tmp/valid" > "$tmp/ranked"
+    read -r _ bump < "$tmp/ranked"
+else
+    # trusted_run checked every commit since the completed v1 tag.
+    bump='patch'
+fi
 version=$(svu "$bump" --tag.pattern "$prior")
 [[ $version =~ $exact && $version != "$prior" ]]
 printf '%s\n' "$prior" "$version" | sort -V -C
+if [[ $GITHUB_REF == refs/heads/v1 ]]; then
+    [[ $version == "${prior%.*}.$((${prior##*.}+1))" ]]
+fi
+release_refs "$version" > "$tmp/refs"
 echo "Publishing $version ($bump since $prior)"
 
 # Assemble and check both platforms before changing any consumer tag.
@@ -57,6 +62,7 @@ for edition in "${editions[@]}"; do
     oras repo tags "$repo" > "$tmp/tags"
     while read -r tag; do
         [[ $tag =~ $exact ]] || continue
+        [[ $tag == "${version%%.*}."* || $tag == "${prior%%.*}."* ]] || continue
         if [[ $tag == "$version" ]]; then
             oras manifest fetch "$repo:$tag" > "$tmp/existing"
             cmp "$tmp/$edition" "$tmp/existing" || {
@@ -72,7 +78,6 @@ for edition in "${editions[@]}"; do
 done
 
 # release_refs orders all three exact tags before series, latest and legacy.
-release_refs "$version" > "$tmp/refs"
 while IFS=$'\t' read -r edition ref; do
     echo "Publishing $ref"
     if [[ ${ref##*:} != "$version" || ! -f $tmp/$edition.published ]]; then

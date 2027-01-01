@@ -30,6 +30,13 @@ setup() {
     ' "$WORKFLOW_JSON"
 }
 
+@test "the one-time v1 filter edit preserves the workflow contract" {
+    sed '0,/branches: \[main\]/s//branches: [v1]/' "$REPO_ROOT/.github/workflows/image-build.yaml" > "$BATS_TEST_TMPDIR/v1.yaml"
+    "$WORKFLOW_YQ" '.' "$BATS_TEST_TMPDIR/v1.yaml" > "$BATS_TEST_TMPDIR/v1.json"
+    jq -e '.on.push.branches==["v1"]' "$BATS_TEST_TMPDIR/v1.json"
+    workflow_check "$BATS_TEST_TMPDIR/v1.json"
+}
+
 @test "swapping only file checks and push validation is rejected" {
     workflow_check "$WORKFLOW_JSON"
     local swapped="$BATS_TEST_TMPDIR/swapped"

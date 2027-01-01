@@ -76,5 +76,5 @@ release_refs() {
             printf '%s\t%s:%s\n' "$edition" "${primary_repo[$edition]}" "$tag" || return
         done
     done
-    promotion_refs
+    if [[ $GITHUB_REF == refs/heads/main ]]; then promotion_refs; fi
 }
