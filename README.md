@@ -1,64 +1,92 @@
 # devcontainer
 
-A Docker container used as the base for development containers.
-Includes common CLI tools managed by [asdf](https://asdf-vm.com/).
+Three Ubuntu 24.04 development container images for Linux AMD64 and ARM64.
+All three include [common CLI tools](#installed-tools) managed by [asdf](https://asdf-vm.com/).
 
 [Contributing](CONTRIBUTING.md)
 
 ## Use in your project
 
-Create `.devcontainer/devcontainer.json` in your project:
+Choose one of the following configurations and save it as
+`.devcontainer/devcontainer.json` in your project. If you already have
+that file, update its `image` field. Then reopen the project in Dev Containers.
+
+**Base** — development tools without OpenCode:
 
 ```json
 {
-  "image": "ghcr.io/cwimmer/devcontainer:latest"
+  "image": "ghcr.io/cwimmer/devcontainer:v1"
 }
 ```
 
-Open your project in Dev Containers. For another edition, set `image` to
-its existing pull reference below.
+**OpenCode v1** — Base plus Node.js and OpenCode v1:
+
+```json
+{
+  "image": "ghcr.io/cwimmer/devcontainer-opencode1:v1"
+}
+```
+
+**OpenCode v2** — Base plus standalone OpenCode v2, without Node.js:
+
+```json
+{
+  "image": "ghcr.io/cwimmer/devcontainer-opencode2:v1"
+}
+```
+
+The repository name selects the OpenCode edition. The `:v1` tag selects
+the **container release series**, so it applies to both OpenCode editions.
 
 ## Image variants
 
-| Dockerfile | Image recipe | Existing pull reference | Primary migration target |
-| ---------- | ------------ | ----------------------- | ------------------------ |
-| `Dockerfile` | Base development tools | `ghcr.io/cwimmer/devcontainer:latest` | `ghcr.io/cwimmer/devcontainer:latest` |
-| `Dockerfile.OpenCode` | Base tools, Node.js, and OpenCode v1 | `ghcr.io/cwimmer/devcontainer:opencode` | `ghcr.io/cwimmer/devcontainer-opencode1:latest` |
-| `Dockerfile.OpenCode2` | Base tools and standalone OpenCode v2, without Node.js | `ghcr.io/cwimmer/devcontainer:opencode2` | `ghcr.io/cwimmer/devcontainer-opencode2:latest` |
+To pull an image directly with Docker, choose the command for your edition:
 
-All five migration references target Ubuntu 24.04 on Linux AMD64 and ARM64.
-The two new OpenCode names are migration targets; keep using the existing
-references until consumer access to the new packages has been verified.
-Both legacy OpenCode references remain supported during the migration.
-See the [rollout checklist](CONTRIBUTING.md#image-repository-rollout-checklist).
+```sh
+docker pull ghcr.io/cwimmer/devcontainer:v1
+docker pull ghcr.io/cwimmer/devcontainer-opencode1:v1
+docker pull ghcr.io/cwimmer/devcontainer-opencode2:v1
+```
 
 ### Selecting a release
 
-All three packages share one version. The first published image release
-is `v1.0.1`; `v1.0.0` was a Git milestone only. Use `v1.0.1` to pin that
-release, `v1.0` to follow patches, `v1` to follow the major series or
-`latest` to follow the newest release.
+All three images share the same release numbers. Replace `:v1` in any
+example above to choose which updates you receive on your next pull.
 
-```sh
-docker pull ghcr.io/cwimmer/devcontainer:v1.0.1
-docker pull ghcr.io/cwimmer/devcontainer-opencode1:v1.0
-docker pull ghcr.io/cwimmer/devcontainer-opencode2:v1
-docker pull ghcr.io/cwimmer/devcontainer:latest
-docker pull ghcr.io/cwimmer/devcontainer:opencode
-docker pull ghcr.io/cwimmer/devcontainer:opencode2
+| Tag | What you get |
+| --- | --- |
+| `:v1.0.2` | Exactly release `v1.0.2`. Use this to keep a team on the same version. |
+| `:v1.0` | The newest patch in the `1.0` series. |
+| `:v1` | The newest minor or patch release in major version `1`. |
+| `:latest` | The newest release, including new major versions that may introduce breaking changes. |
+
+To roll back, set `image` to a previous exact release, such as
+`ghcr.io/cwimmer/devcontainer-opencode2:v1.0.1`, and rebuild the container.
+Versioned images start at `v1.0.1`. Browse the [release tags](https://github.com/cwimmer/devcontainer/tags)
+for available versions.
+
+### Pinning an image by digest
+
+Each edition has its own multi-platform index digest. To pin the exact
+image content, copy the full `ghcr.io/…@sha256:…` reference for your edition
+from the annotated Git tag. For example, `git show v1.0.2` in a clone of
+this repository lists all three references. The Base image for that release is:
+
+```json
+{
+  "image": "ghcr.io/cwimmer/devcontainer@sha256:4da064bb64fb015f537a38ef158a6353a995de265bdd3a1bb64f40d332c451c8"
+}
 ```
 
-For reproducible builds or rollback, take the three **index** digests
-(`sha256:…`) from the same annotated Git tag (`git show v1.0.1`).
-Use the older release's
-values to roll back. Set `image` in `devcontainer.json` to the corresponding
-expanded reference and rebuild the workspace.
+### Legacy OpenCode aliases
 
-```sh
-docker pull "ghcr.io/cwimmer/devcontainer@${BASE_DIGEST}"
-docker pull "ghcr.io/cwimmer/devcontainer-opencode1@${V1_DIGEST}"
-docker pull "ghcr.io/cwimmer/devcontainer-opencode2@${V2_DIGEST}"
-```
+Existing configurations using these aliases continue to work. Both follow
+`latest`. Use the edition-specific repository to select a version.
+
+| Legacy reference | Equivalent reference |
+| --- | --- |
+| `ghcr.io/cwimmer/devcontainer:opencode` | `ghcr.io/cwimmer/devcontainer-opencode1:latest` |
+| `ghcr.io/cwimmer/devcontainer:opencode2` | `ghcr.io/cwimmer/devcontainer-opencode2:latest` |
 
 ## Installed tools
 
