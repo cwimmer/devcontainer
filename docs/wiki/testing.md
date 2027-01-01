@@ -550,7 +550,38 @@ and `v1.0.2` retained the prior release digest. Base's `:opencode` and
 expected revision and both Linux platforms. This was a main release.
 The retained branch and its one-time setup belong to RM-026.
 
+## RM-026 preflight — 2027-01-01
+
+Remote `main`, the annotated `v1.1.0` tag and the successful RM-025 run
+still agree at `5733664`. The tagged U24 workflow and maintenance guard
+are present. No remote `v1` branch or higher release was listed.
+Anonymous GHCR reads of 23 indexes matched the RM-024 and RM-025 hashes
+above: per package `v1.0.1`, `v1.0.2`, `v1.0` (= `v1.0.2`), `v1.1.0`,
+`v1.1`, `v1` and `latest` (last three = `v1.1.0`), plus both legacy tags
+at their respective final child digests. The manual Git tag `v1.0.0`
+had no corresponding image tag in these listings.
+
+### Consumer inventory
+
+Checked the default branches of 45 other public repositories under
+[cwimmer](https://github.com/cwimmer?tab=repositories) for `.devcontainer.json`,
+`.devcontainer/devcontainer.json` and root or `.devcontainer` Dockerfiles.
+These references were in `.devcontainer/devcontainer.json` on `main`.
+All images use `ghcr.io/cwimmer/`.
+
+| Repository | Observed | Cutover |
+| --- | --- | --- |
+| `2020-corner-shelf-support` | `devcontainer-opencode2:v1` | Already selects U24 |
+| `image-alpine` | `devcontainer:opencode` | Freeze on U24; propose `devcontainer-opencode1:v1` |
+| `opencode-repo-wiki-superpowers` | `devcontainer:opencode2` | Freeze on U24; propose `devcontainer-opencode2:v1` |
+| `CAD-template`, `project-cart`, `sheet-goods-cart`, `sv08-filament-runout-sensor-bracket` | `devcontainer:latest` | Will follow U26; intent unconfirmed. Propose `devcontainer:v1` if staying on U24 |
+
+No downstream edits applied or rebuilds verified. The contributor checkout
+targets U26 on main. Reconcile unconfirmed consumers and obtain acceptance
+of remaining exposure before publication.
+
 ## Source map
+- [Public repository inventory](https://api.github.com/users/cwimmer/repos?per_page=100) — default branches checked for RM-026.
 - [Run 53179165723](https://github.com/cwimmer/devcontainer/actions/runs/53179165723) — `v1.1.0` hosted jobs
 - Git remote refs, `v1.1.0` annotation and anonymous GHCR manifest reads on 2027-01-01 — RM-025 release verification
 - `scripts/local-image.sh` — local build and ancestry checks
@@ -644,6 +675,10 @@ The retained branch and its one-time setup belong to RM-026.
 - `Dockerfile` — dependency pins and known amd64-only doctl archive
 
 ## Confidence / gaps
+- RM-026: no authenticated private repository access or other downstream
+  checkouts in `/workspaces`. Nonstandard paths and indirect references
+  may be missing. The historical report of a dozen consumers remains
+  only partially reconciled.
 - RM-024: Job outcomes are public. The detailed readiness error was unavailable.
   The registry hashes describe the January 1 snapshot; moving aliases may change.
 
