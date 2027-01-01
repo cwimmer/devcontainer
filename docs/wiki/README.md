@@ -16,9 +16,9 @@ code; each page's **Source map** links back to it.
 
 ## Versioned devcontainer releases
 
-**2027-01-01:** [RM-024](roadmap.md#rm-024) has a Git-only `v1.0.0`
-tag. Use the [existing GHCR references](testing.md#rm-024-hosted-verification).
-See [what happens on the next push](operations.md#rm-024-release-state).
+**2027-01-01:** [RM-024](roadmap.md#rm-024) published `v1.0.1` for all
+three packages. See [verified digests](testing.md#rm-024-hosted-verification)
+and [release selection](../../README.md#selecting-a-release).
 
 Use the [program sequence and working agreement](roadmap.md#versioned-devcontainer-releases)
 to select one project. The briefs give prompt authors the decisions, scope

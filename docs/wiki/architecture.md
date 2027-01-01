@@ -193,4 +193,4 @@ build or release gates.
 - Solid: Image ancestry, configured mount, updater mapping and independent
   job dependencies are verified in source. Actual overlap depends on runner availability.
 - Verified locally: `make test_native` checked both pipx pins in the native base image.
-- Open: [RM-024 activation](roadmap.md#rm-024).
+- [RM-024 publication](testing.md#rm-024-hosted-verification) verified for `v1.0.1`.

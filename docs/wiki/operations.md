@@ -73,12 +73,9 @@ before it runs later commands.
 
 ## RM-024 release state
 
-As of 2027-01-01, [RM-024](roadmap.md#rm-024) has a manual
-`v1.0.0` Git tag. Use the [five existing image references or their verified
-digests](testing.md#rm-024-hosted-verification). None of the three packages has a
-`v1.0.0` image.
-
-The first patch after the Git milestone yields `v1.0.1`. Actions reads
+GitHub Actions [published `v1.0.1`](testing.md#rm-024-hosted-verification)
+for all three packages on 2027-01-01. The preceding `v1.0.0` is a Git-only
+milestone. Use `git show v1.0.1` to find the three index digests. Actions reads
 the latest full tag on each run. A manual dispatch validates builds only.
 
 ## CI and publication
@@ -164,5 +161,5 @@ can miss the repository-wide annotations in `REUSE.toml`.
 - Solid: Local commands, workflow triggers, pre-commit and release conditions,
   and automatic development setup are verified in source.
 - Verified locally: REUSE 6.3.0 passed `reuse lint` in the base image on 2026-12-25.
-- [RM-024 hosted evidence](testing.md#rm-024-hosted-verification) verifies manual validation
-  and the Git tag. Automated publication did not complete.
+- [RM-024 hosted evidence](testing.md#rm-024-hosted-verification) verifies
+  automated publication, both platforms and all 14 registry references.

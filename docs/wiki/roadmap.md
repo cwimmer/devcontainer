@@ -1173,17 +1173,12 @@ intervention after partial writes. The [publisher](../../scripts/ci/release.sh)
 uses Git tags and native artifacts. This supersedes the original requirements
 for independent push ordering and automated recovery.
 
-**Progress:** On 2027-01-01 the manual
-[Git tag `v1.0.0`](https://github.com/cwimmer/devcontainer/releases/tag/v1.0.0)
-pointed to `a2f6f9892d18af8447c94c0803226c21dfde823a`. The
-[workflow](../../.github/workflows/image-build.yaml) remains
-on `main`. Both push attempts stopped at readiness. Manual validation
-passed, and the five existing image references retained their RM-023
-digests. See [hosted and registry evidence](testing.md#rm-024-hosted-verification)
-and [the effect on future pushes](operations.md#rm-024-release-state).
+**Progress:** The [workflow](../../.github/workflows/image-build.yaml)
+published `v1.0.1` at `5e5f432f2042fe380d9d61caef0a8a94619188d3` on
+2027-01-01. [Independent readback](testing.md#rm-024-hosted-verification)
+confirmed both architectures, all 14 references and the annotated Git tag.
 
-**Finish:** TODO: Verify the Git tag, all three multi-platform images and
-aliases against the same push. Confirm a later increment preserves exact tags.
+**Finish:** TODO: Confirm a later increment preserves the exact `v1.0.1` indexes.
 
 ### RM-025
 
@@ -1437,7 +1432,7 @@ remain to be determined.
 - Solid: the owner selected the six release projects on 2026-12-28.
   RM-021 blocked a hosted push. RM-022 delivered advisory previews.
   RM-023 delivered three packages. [RM-024](#rm-024) is in progress.
-  Automated publication and recovery remain unproven. RM-025 and
+  The first automatic publication succeeded. RM-025 and
   RM-026 remain planned.
 
 - The owner supplied the acceptance timings and single-gate decision on

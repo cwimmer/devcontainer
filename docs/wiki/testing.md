@@ -411,6 +411,24 @@ again passed all 187 checks. The hosted push ran integration separately.
 
 ## RM-024 hosted verification
 
+On 2027-01-01 [run 53152857733](https://github.com/cwimmer/devcontainer/actions/runs/53152857733)
+passed source, offline integration, trusted AMD64 and ARM64 builds, aggregate
+and release. The annotated `v1.0.1` tag object `1b5280a882de0b55924e1d92ebdb4d24c69317b8`
+points to `5e5f432f2042fe380d9d61caef0a8a94619188d3`. The `v1.0.0` object
+remained unchanged.
+
+Anonymous GHCR reads of `v1.0.1`, `v1.0`, `v1` and `latest` in all three
+packages, plus both legacy aliases, matched the Git annotation. Each index
+reported the same commit and run, with Linux AMD64 and ARM64 manifests.
+
+| Package under `ghcr.io/cwimmer/` | Legacy alias | `v1.0.1` index SHA-256 |
+| --- | --- | --- |
+| `devcontainer` | — | `120eb147b74c401455463b35e4615ea013b9df6a69038c24ae42ce454894f607` |
+| `devcontainer-opencode1` | `devcontainer:opencode` | `bbd65e1a3abb7b8add62e8b64f4aba7a54fdee454a5beda55bc5e0b08b62d5e4` |
+| `devcontainer-opencode2` | `devcontainer:opencode2` | `64650d906ccf3079eae30fa86b70d76c8362ff40f9c00ae449501fc404733b50` |
+
+### Earlier attempts and pre-release snapshot
+
 [Push `3d5a686`](https://github.com/cwimmer/devcontainer/actions/runs/53149620127)
 passed source and staged both architectures. Both jobs failed preparing
 native records; readiness and publication were skipped. The simplified
@@ -440,11 +458,10 @@ package. The SHA-256 hashes of the five index responses matched RM-023:
 | `devcontainer-opencode1:latest` | `devcontainer:opencode` | `bc505bcd507140a942fe2b9aa9152cc1666bda08f794938dc744520e1fe33fc3` |
 | `devcontainer-opencode2:latest` | `devcontainer:opencode2` | `546c36e2563e8ee94683444442a0cbbfb798d1a3b37ab842c6880b3253ec2bd0` |
 
-These observations establish the Git milestone and existing pull paths.
-No automated release, subsequent patch publication or hosted recovery
-was demonstrated. See the [delivery criteria](roadmap.md#rm-024).
+These earlier observations establish the Git milestone and historical pull paths.
 
 ## Source map
+- [First image release](https://github.com/cwimmer/devcontainer/actions/runs/53152857733) — successful jobs, annotated Git tag and anonymous GHCR readback
 - [Push history](https://github.com/cwimmer/devcontainer/actions/runs/53058354838) — job and step conclusions for both attempts
 - [Manual run](https://github.com/cwimmer/devcontainer/actions/runs/53063429277) — read-only validation at the tagged commit
 - Owner-supplied log for [job 164293163053](https://github.com/cwimmer/devcontainer/actions/runs/53057177793/job/164293163053) — integration failure

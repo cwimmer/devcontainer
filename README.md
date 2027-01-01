@@ -34,14 +34,14 @@ See the [rollout checklist](CONTRIBUTING.md#image-repository-rollout-checklist).
 
 ### Selecting a release
 
-These examples assume a verified `v1.5.2` release after activation. Replace
-the example version with one from a completed release. Each primary package
-uses the same version. `v1.5.2` stays fixed, `v1.5` follows patches, `v1`
-follows the major series and `latest` follows the newest release.
+All three packages share one version. The first published image release
+is `v1.0.1`; `v1.0.0` was a Git milestone only. Use `v1.0.1` to pin that
+release, `v1.0` to follow patches, `v1` to follow the major series or
+`latest` to follow the newest release.
 
 ```sh
-docker pull ghcr.io/cwimmer/devcontainer:v1.5.2
-docker pull ghcr.io/cwimmer/devcontainer-opencode1:v1.5
+docker pull ghcr.io/cwimmer/devcontainer:v1.0.1
+docker pull ghcr.io/cwimmer/devcontainer-opencode1:v1.0
 docker pull ghcr.io/cwimmer/devcontainer-opencode2:v1
 docker pull ghcr.io/cwimmer/devcontainer:latest
 docker pull ghcr.io/cwimmer/devcontainer:opencode
@@ -49,7 +49,8 @@ docker pull ghcr.io/cwimmer/devcontainer:opencode2
 ```
 
 For reproducible builds or rollback, take the three **index** digests
-(`sha256:…`) from the same verified release. Use the older release's
+(`sha256:…`) from the same annotated Git tag (`git show v1.0.1`).
+Use the older release's
 values to roll back. Set `image` in `devcontainer.json` to the corresponding
 expanded reference and rebuild the workspace.
 
