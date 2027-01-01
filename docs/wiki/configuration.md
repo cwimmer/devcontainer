@@ -45,12 +45,10 @@ references and the migration status.
 
 ## Release configuration
 
-The workflow needs no Actions repository variables. The first push supplies
-its endpoints starting at the manual `v1.0.0` Git milestone; later pushes
-recover them from the verified `v1.0.1` release.
-Readiness and publication inspect live rulesets. The separate
-[local recovery procedure](../../CONTRIBUTING.md#exclusive-local-recovery)
-uses an owner-reviewed configuration. Offline tests use fixture credentials.
+The workflow needs no Actions repository variables. Git tags supply the
+version baseline. Trusted native builds need package write permission.
+The release job also needs contents write permission to create the annotated
+Git tag. See [recovery](../../CONTRIBUTING.md#release-activation-and-recovery).
 
 ## Devcontainer and OpenCode
 
@@ -123,11 +121,9 @@ for the checkout workflow.
 - `.gitmodules` — Superpowers submodule source
 - `scripts/image-prerequisites.sh` — image prerequisite checks
 - `scripts/pre-commit-version.sh` — shared pre-commit pin reader
-- `.github/workflows/image-build.yaml` — provisioning and release variables
-- `scripts/ci/release-history.sh` — first push and completed release identity
-- `scripts/ci/release-evidence.sh` — push evidence and live policy
-- `tests/test_helper/release.bash` — offline service credentials
-- `CONTRIBUTING.md` — recovery configuration
+- `.github/workflows/image-build.yaml` — permissions and tool setup
+- `scripts/ci/release.sh` — Git version baseline
+- `CONTRIBUTING.md` — recovery instructions
 - `scripts/bats-tools.sh` — source BATS pin and cache configuration
 - `tests/test_helper/common.bash` — helper-library path configuration
 - `tests/run-source-tests.sh` — selects the verified environment's BATS libraries

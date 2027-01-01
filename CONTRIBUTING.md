@@ -186,7 +186,7 @@ count. The highest validated `Release-Bump` across `before..after` wins
 once (`major` > `minor` > `patch`; smallest full SHA breaks ties). Declare
 `major` for a new Ubuntu generation. The calculator reads declarations,
 never Dockerfile differences. No preview reserves a version, writes refs
-or feeds publication. Readiness computes the release from authenticated history.
+or feeds publication. The [publisher](scripts/ci/release.sh) uses Git history directly.
 
 ### Reproduce a hypothetical push
 
@@ -236,15 +236,11 @@ The offline command reads one JSON object on stdin. Use full lowercase
 run numbers and attempts do not create pushes. `preview` is hypothetical.
 For offline scenarios change the example's jq object as follows:
 
-- **Activation:** use `mode:"activate",activation:{$before,$after}` for
-  exactly the approved first U24 push. Keep the other context empty.
-  RM-024 must rule out prior or partial publication. The first proposal
-  here is `v1.0.1` because the manual `v1.0.0` milestone already exists.
-  Keep that direct ref in `tags`. A failed activation
-  needs explicit approval of its replacement.
+- **Activation:** use `mode:"activate",activation:{$before,$after}` in
+  a hypothetical untagged repository. The offline model starts at `v1.0.0`.
 - **Active:** for the push immediately after that release, pass the
   activation's old tip as `--arg start "$start"` and use
-  `mode:"active",activation:{before:$start,after:$before},prior_release:{tag:"v1.0.1",sha:$before}`.
+  `mode:"active",activation:{before:$start,after:$before},prior_release:{tag:"v1.0.0",sha:$before}`.
   Keep the original activation pair thereafter. Supply the last completed
   main `{tag,sha}` reachable from the original `before`. For merged
   maintenance lines also supply `main_releases`, the ordered array of
@@ -261,8 +257,7 @@ For offline scenarios change the example's jq object as follows:
 - **Retries:** replace `disposition:null` with `{kind,tag,sha,before,after}`
   using the original endpoints and verified `completed` release at `after`
   or the next `included` release covering that push. Restore original
-  context for replay. RM-024 owns durable event and outcome records,
-  retry eligibility, serialization, fresh tag checks and publication.
+  context for replay. These inputs are only for offline scenarios.
 
 Stdout contains one object with these fields (diagnostics go to stderr):
 
@@ -288,112 +283,32 @@ run mandatory validation. Failure blocks publication.
 
 ## Release activation and recovery
 
-The manual `v1.0.0` Git milestone at `a2f6f98` has no image release.
-Only the original annotation `f12b459514c8fb2cfd7832a652f749465effff8b`
-qualifies. The `main` push starting at that commit activates `v1.0.1`.
-Actions verifies the five existing aliases against the RM-023 publication
-at `27afab0`, publishes all three packages and records the digests in the
-annotated `v1.0.1` tag. No Actions repository variables are required.
-Later pushes recover the activation endpoints from that verified release.
-If it is missing, recover the original run before publishing another push.
+GitHub Actions queues ordinary `main` pushes. Source checks and native
+builds run in parallel. Each trusted runner uploads the verified records
+for its platform. PRs and manual runs only validate.
 
-Verify package grants and tag creation rights before rollout. The workflow
-reads live repository and inherited rulesets. It permits tag update and
-deletion protections and stops on other active tag rules because it cannot
-assume bypass rights. Never move a tag or weaken a rule to finish a release.
+The [release job](.github/workflows/image-build.yaml) checks out full
+history. The highest `Release-Bump` since the latest full Git tag determines
+the `svu` increment. The manual `v1.0.0` tag is the starting point; a patch
+yields `v1.0.1`. No repository variables are needed. The workflow token
+needs package write access and permission to create Git tags.
 
-1. In Actions, locate the **push** run for the original `main` SHA and
-   verify the before/after pair against repository Activity. Record its
-   run ID, attempts and the blocking run named in the summary. Resolve
-   blockers oldest first. Queue order cannot establish push order.
-2. Rerun failed prerequisites on their original run. For a failed
-   `release` with valid admission and retained inputs, rerun that job.
-   For a blocked or changed proposal rerun `publication_ready` and its
-   dependents after clearing the blocker. A verified completion or a push
-   already covered by another release needs no further publication.
-3. Inspect each observed digest against the proposal. Only proven zero
-   writes allow reconsideration; folding a failed publisher also requires
-   admission and authenticated failure or cancellation. A lost reply,
-   partial publication or uncertain write reserves the original proposal.
-   Resume only that owner. A missing tag alone cannot prove zero writes.
-   Stop on conflicting bytes, missing proof or a competing writer.
-4. Before retention expires, preserve immutable native, release, resume
-   and outcome archives, their IDs and digests, job metadata and binding
-   step logs. If reruns are exhausted or unavailable, use the procedure
-   below. Missing evidence may prevent recovery even with write access.
+The [publisher](scripts/ci/release.sh) checks all six records, publishes
+three exact indexes, then updates series, latest and legacy tags. It reads
+back each index before creating an annotated Git tag with the commit
+subjects, run ID and three digests. A rerun already covered by the latest
+Git tag exits without changing consumer tags.
 
-### Exclusive local recovery
+If a release fails, pause new pushes and inspect the failed step:
 
-Use a clean, reviewed checkout outside Actions with `gh` read access,
-`GITHUB_ACTOR` set to the registry username, `RELEASE_REGISTRY_READ_TOKEN`
-for read access, Git, jq with decimal ID support, ORAS and pinned
-`svu`. Use absolute, owner-only paths outside the checkout. Keep scratch
-`D`, archive root `ARCHIVE`, reports `RELEASE_RECOVERY_REPORT_DIR` and
-the owner configuration directory separate. Export `RELEASE_RECOVERY_CONFIG`
-pointing to a private JSON file containing `repository` (`cwimmer/devcontainer`),
-`activation` (the first push's endpoints) and `tag_policy_sha256`. For this
-local recovery pin, order the reviewed ruleset details by numeric ID, remove
-`_links` and `current_user_can_bypass`, and hash the bytes of `jq -csS .`
-including the final newline. A previously
-verified archive can be identified by `retained.directory` and its
-independently pinned `retained.sha256`. Choose a fresh archive ID and a
-new `PIN` file in a private directory outside the archive and scratch.
-
-```bash
-bash scripts/ci/recover-release.sh inspect "$D" "$RUN_ID"
-bash scripts/ci/recover-release.sh prepare "$D" "$RUN_ID" "$ARCHIVE" "$ID" "$PIN"
-```
-
-Both commands leave remote refs unchanged. Review `D/recovery.json` and
-`$ARCHIVE/$ID/review.json` against the original event, baseline, tools,
-inputs, digests, Git object, authority and outstanding writes. Independently
-approve and retain the exact manifest SHA-256 from `PIN`. Pause main
-pushes and retries, drain competing writers and keep the pause until
-completion is verified. Supply separate approved `RELEASE_GIT_TOKEN` and
-`RELEASE_REGISTRY_READ_TOKEN` credentials, plus `RELEASE_REGISTRY_WRITE_TOKEN`
-only when package writes remain. Keep credentials out of shell history.
-
-```bash
-bash scripts/ci/recover-release.sh resume "$D" "$RUN_ID" "$ARCHIVE" "$ID" \
-  "$APPROVED_MANIFEST_SHA256"
-```
-
-Type the exact displayed confirmation after checking the run, archive ID,
-digest and pause. Retain attempted and verified checkpoints, their separate
-pins and the completion digest. After interruption use the same archive,
-approval, reports and pins. Keep the pause on any unexplained difference.
-
-### Replay a locally completed release
-
-If `recover-release.sh resume` verified a release and GitHub Actions has
-no successful Git finalization record, replay the original run from a
-trusted local checkout:
-
-```bash
-bash scripts/ci/recover-release.sh replay "$D" "$RUN_ID" "$ARCHIVE" "$ID" \
-  "$APPROVED_MANIFEST_SHA256" "$PINNED_COMPLETION_SHA256"
-```
-
-Use an owner-private scratch directory `D`, the same owner configuration
-(`RELEASE_RECOVERY_CONFIG`) and checkpoint root
-(`RELEASE_RECOVERY_REPORT_DIR`), and read access to Git, the Actions
-history and GHCR. The command needs no release write credential or pause
-confirmation. On success, `D/recovery.json` contains the historical
-decision, version result and predecessor classification.
-
-Obtain both SHA-256 values from the independent owner records. Use the
-manifest digest approved before mutation and the completion digest retained
-beside the owner configuration in
-`.recovery-pins-RUN_ID-ID/completion.json.sha256`. Do not derive either
-pin from the archive or the checkpoint report being verified. Replay
-verifies the complete archive manifest, the separately pinned Git send
-and readback checkpoints, and `completion.json`. It checks the exact
-annotated tag and image graphs against current Git and GHCR inventory
-and uses the verified completion window to classify the original push
-from current Activity and job history. Conflicting evidence, missing
-history, or overlapping predecessor attempts cause replay to fail.
-Verify the owner's clock against Actions when recording completion
-times. This path is unavailable in GitHub Actions.
+1. Before publication, rerun failed jobs after correcting the cause.
+2. After any tag write, inspect `oras manifest fetch --descriptor IMAGE:TAG`
+   and `git ls-remote --tags origin`. Rerun the failed release job with
+   the original native artifacts. Identical exact indexes can be reused.
+3. If an exact digest conflicts, the artifacts expired or Git and GHCR
+   disagree, stop for manual review. Never force a Git tag or replace an
+   exact image with different content. Consumers can pin a [known good
+   version or digest](README.md#selecting-a-release) during recovery.
 
 ## Source testing
 
@@ -596,8 +511,8 @@ each child. Successful staging yields one artifact with three verified
 records per architecture and does not change consumer tags.
 
 The `main-image-release` queue covers the entire trusted workflow.
-Successful source, native and aggregate checks precede read-only readiness.
-The publisher rechecks admission, six records and all destination graphs.
+Successful source, native and aggregate checks precede publication.
+The publisher checks six records and all destination graphs.
 It verifies three exact tags, six series aliases, three primary `latest`
 tags and two legacy aliases before creating the annotated Git tag last.
 Each legacy index matches its primary byte for byte.

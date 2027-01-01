@@ -1167,6 +1167,12 @@ full image tags and moving aliases.
 owner chose to preserve the Git-only milestone and start image releases
 at `v1.0.1` without a supplemental evidence tag.
 
+**Decision (2027-01-01):** Keep one release per successful push. The owner
+accepts native Actions concurrency for infrequent pushes and manual
+intervention after partial writes. The [publisher](../../scripts/ci/release.sh)
+uses Git tags and native artifacts. This supersedes the original requirements
+for independent push ordering and automated recovery.
+
 **Progress:** On 2027-01-01 the manual
 [Git tag `v1.0.0`](https://github.com/cwimmer/devcontainer/releases/tag/v1.0.0)
 pointed to `a2f6f9892d18af8447c94c0803226c21dfde823a`. The
@@ -1176,9 +1182,8 @@ passed, and the five existing image references retained their RM-023
 digests. See [hosted and registry evidence](testing.md#rm-024-hosted-verification)
 and [the effect on future pushes](operations.md#rm-024-release-state).
 
-**Finish:** TODO: Verify the Git tag and all three multi-platform images against the
-same push. Demonstrate correct ordering, alias updates, collision rejection and
-recovery from partial writes without issuing an extra version.
+**Finish:** TODO: Verify the Git tag, all three multi-platform images and
+aliases against the same push. Confirm a later increment preserves exact tags.
 
 ### RM-025
 
@@ -1319,7 +1324,6 @@ remain to be determined.
 - `scripts/ci/push-range.sh` — shared range validation
 - `scripts/ci/version-preview.sh` — offline calculation
 - `scripts/ci/release-history.sh` — verified tag history
-- `scripts/ci/release-prepare.sh` — publisher readiness and admission
 - `docs/superpowers/specs/2026-12-31-rm-024-continuous-releases-design.md` — RM-023 evidence and RM-024 gates
 - `tests/test-version-preview-support.bats` — twelfth source suite
 - [Run 52720218539](https://github.com/cwimmer/devcontainer/actions/runs/52720218539) — trusted RM-022 run at `b9035c1`
@@ -1328,7 +1332,7 @@ remain to be determined.
 - `docs/superpowers/plans/2026-12-30-rm-023-image-repositories.md` — approved implementation and rollout gates
 - `scripts/ci/editions.sh` — edition and destination routing
 - `scripts/ci/registry.sh` — per-package staging and verification
-- `scripts/ci/release-publish.sh` — versioned promotion and recovery
+- `scripts/ci/release.sh` — versioned promotion and Git tag
 - `docs/wiki/briefs/rm-024-continuous-releases.md` — RM-024 scope and verification
 - `docs/wiki/operations.md` — implications of the manual Git tag
 - Owner direction on 2027-01-01 — complete the rollout after the manual Git tag

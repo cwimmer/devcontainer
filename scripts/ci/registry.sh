@@ -8,15 +8,15 @@ validate_editions
 phase=
 records_tmp=
 
-trusted_run() (
-    # shellcheck source=scripts/ci/release-evidence.sh
-    source "$here/release-evidence.sh"
-    if [[ ${GITHUB_WORKFLOW_REF-} != cwimmer/devcontainer/.github/workflows/image-build.yaml@refs/heads/main ]] ||
-        ! read_original_event >/dev/null; then
-        echo 'Registry staging requires the original ordinary main push' >&2
-        exit 2
-    fi
-)
+trusted_run() {
+    [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF == refs/heads/main &&
+        $GITHUB_REPOSITORY == cwimmer/devcontainer &&
+        $GITHUB_WORKFLOW_REF == "$GITHUB_REPOSITORY/.github/workflows/image-build.yaml@$GITHUB_REF" ]] || return 1
+    jq -e '.repository.full_name==$ENV.GITHUB_REPOSITORY and .ref==$ENV.GITHUB_REF and
+        .after==$ENV.GITHUB_SHA and .before!=.after and
+        (.before|test("^[0-9a-f]{40}$") and .!="0"*40) and
+        .forced==false and .deleted==false and .created==false' "$GITHUB_EVENT_PATH" >/dev/null
+}
 
 milliseconds() { awk '{printf "%.0f\n", $1*1000}' /proc/uptime; }
 begin_phase() {

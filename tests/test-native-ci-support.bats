@@ -29,14 +29,12 @@ setup() {
     export GITHUB_RUN_ID=100 GITHUB_RUN_NUMBER=10 GITHUB_SHA=0123456789012345678901234567890123456789
 }
 
-@test "release queue covers the whole trusted push and writer requires readiness" {
+@test "release queue covers the whole trusted push and writer requires successful checks" {
     jq -e '
         .concurrency.queue == "max" and .concurrency["cancel-in-progress"] == false and
         (.jobs.release | has("concurrency") | not) and
-        .jobs.publication_ready.permissions == {actions:"read",contents:"read",packages:"read"} and
-        .jobs.release.needs == ["publication_ready"] and
-        .jobs.release.permissions == {actions:"read",contents:"write",packages:"write"} and
-        ([.jobs.release.steps[].name] | index("Admit publication") < index("armed"))
+        .jobs.release.needs == ["source","trusted","build"] and
+        .jobs.release.permissions == {contents:"write",packages:"write"}
     ' "$WORKFLOW_JSON"
 }
 
@@ -141,8 +139,7 @@ CASES
         '.jobs.native.permissions.packages="write"' \
         '.jobs.trusted.strategy.matrix.include[1].runner="ubuntu-24.04"' \
         '.jobs.release.if="always()"' 'del(.jobs.trusted.permissions.contents)' \
-        'del(.jobs.release.permissions.packages)' 'del(.jobs.release.steps[4].env.GH_TOKEN)' \
-        '.jobs.publication_ready.permissions.packages="write"' \
+        'del(.jobs.release.permissions.packages)' 'del(.jobs.release.steps[4].with.password)' \
         '.jobs.release.steps[0].with.ref="main"' 'del(.jobs.release.steps[0])' \
         'del(.concurrency.queue)' '.concurrency.queue="single"' '.concurrency.group="other"' \
         '.concurrency["cancel-in-progress"]=true' '.jobs.source.steps[4].if="false"' \
@@ -150,8 +147,8 @@ CASES
         '.jobs.source.steps[4].run |= sub("setup-svu.sh";"true")' \
         '.jobs.source.steps[1].id=[]' '.jobs.source.steps[5].run=[]' \
         '.jobs.release.if|=sub("!cancelled\\(\\) && ";"")' \
-        '.jobs.publication_ready.if|=sub("needs.source.result == .success. && ";"")' \
-        '.jobs.publication_ready.if|=sub(" && needs.build.result == .success.";"")' \
+        '.jobs.release.if|=sub("needs.source.result == .success. && ";"")' \
+        '.jobs.release.if|=sub(" && needs.build.result == .success.";"")' \
         '.jobs.release.if|=sub("&&";"||")'; do
         echo "# rejected workflow edit: $edit" >&3
         run action_fixture workflow_check "$edit"
@@ -161,22 +158,12 @@ CASES
     [[ -n $edit ]]
 }
 
-@test "workflow rejects missing authentication, competing proposal branches and early writes" {
+@test "workflow rejects missing native records and early writes" {
     local edit
     for edit in \
-        'del(.jobs.trusted.steps[4])' '.jobs.trusted.steps[4].id="upload_resume"' \
-        '.jobs.trusted.steps[6].env.ARTIFACT_ID |= sub("upload_native";"verify_native")' \
-        '.jobs.trusted.steps[5].if="always()"' '.jobs.trusted.steps[4].with.overwrite=true' \
-        '.jobs.trusted.steps[4].with.path="/tmp/*.json"' '.jobs.trusted.steps[4].with["if-no-files-found"]="warn"' \
-        '.jobs.release.steps[4].run |= sub("prepare.sh admit";"prepare.sh ready")' \
-        'del(.jobs.release.steps[5].env.GH_TOKEN)' \
-        '.jobs.release.steps[8].if=.jobs.release.steps[5].if' \
-        '.jobs.release.steps[11].env.BINDING |= sub("bind_release";"bind_resume")' \
-        '.jobs.release.steps[11].run |= sub(" arm "; " write ")' \
-        '.jobs.release.steps[12].if="always()"' \
-        '.jobs.release.steps |= (.[0:12]+[.[13],.[12]]+.[14:])' \
-        '.jobs.release.steps[27].if="always()"' '.jobs.release.steps[29].if="always()"' \
-        '.jobs.release.steps[30].if=.jobs.release.steps[29].if'; do
+        'del(.jobs.trusted.steps[3])' '.jobs.trusted.steps[3].with.path="/tmp/*.json"' \
+        '.jobs.trusted.steps[3].with["if-no-files-found"]="warn"' \
+        'del(.jobs.release.steps[2])' '.jobs.release.steps[5].if="always()"'; do
         run action_fixture workflow_check "$edit"
         assert_failure 5
     done
@@ -219,8 +206,8 @@ CASES
     done <<'CASES'
 workflow_check|.jobs.build.steps[0].uses="fork/checkout@v6"|build: expected actions/checkout
 workflow_check|.jobs.source.steps[2].uses="updatecli/updatecli-action@main"|source: updatecli/updatecli-action has invalid tag
-workflow_check|.jobs.release.steps[6].uses="actions/upload-artifact@v8@v9"|release: actions/upload-artifact has invalid tag
-workflow_check|.jobs.release.steps[9].uses="actions/upload-artifact@v8\n"|release: actions/upload-artifact has invalid tag
+workflow_check|.jobs.trusted.steps[3].uses="actions/upload-artifact@v8@v9"|trusted: actions/upload-artifact has invalid tag
+workflow_check|.jobs.release.steps[2].uses="actions/download-artifact@v8\n"|release: actions/download-artifact has invalid tag
 composite_check|.runs.steps[4].uses="docker/login-action@v8-rc.1"|native-image: docker/login-action has invalid tag
 workflow_check|.jobs.source.steps[2].with.version="v99"|source: updatecli/updatecli-action has incorrect with.version
 CASES
@@ -229,7 +216,7 @@ CASES
 @test "only selected matrix may satisfy build; actual cancellation-aware release guard" {
     workflow_check "$WORKFLOW_JSON"
     export GATES="$WORKFLOW_JSON"
-    local ref event result native trusted expected repo action
+    local ref event result native trusted expected repo
     while read -r event ref repo; do
         export GITHUB_REPOSITORY=$repo
         expected=false native=success trusted=skipped
@@ -239,22 +226,13 @@ CASES
         assert_equal "$(gate trusted "$event" "$ref" success success success false "$repo")" "$expected"
         assert_equal "$(gate native "$event" "$ref" success success success false "$repo")" "$([[ $expected == true ]] && echo false || echo true)"
         bash "$CI_SCRIPTS/aggregate.sh" "$event" "$ref" success "$native" "$trusted"
-        assert_equal "$(gate publication_ready "$event" "$ref" success success success false "$repo")" "$expected"
-        assert_equal "$(gate publication_ready "$event" "$ref" success success success true "$repo")" false
-        for action in prepare resume replay included blocked; do
-            if [[ $action == prepare || $action == resume ]]; then
-                assert_equal "$(gate release "$event" "$ref" success success success false "$repo" success "$action")" "$expected"
-            else
-                assert_equal "$(gate release "$event" "$ref" success success success false "$repo" success "$action")" false
-            fi
-        done
+        assert_equal "$(gate release "$event" "$ref" success success success false "$repo")" "$expected"
         assert_equal "$(gate release "$event" "$ref" success success success true "$repo")" false
         for result in failure skipped cancelled; do
             assert_equal "$(gate build "$event" "$ref" "$result" "$trusted" failure false)" true
-            assert_equal "$(gate publication_ready "$event" "$ref" "$result" success success false "$repo")" false
-            assert_equal "$(gate publication_ready "$event" "$ref" success "$result" success false "$repo")" false
-            assert_equal "$(gate publication_ready "$event" "$ref" success success "$result" false "$repo")" false
-            assert_equal "$(gate release "$event" "$ref" success success success false "$repo" "$result")" false
+            assert_equal "$(gate release "$event" "$ref" "$result" success success false "$repo")" false
+            assert_equal "$(gate release "$event" "$ref" success "$result" success false "$repo")" false
+            assert_equal "$(gate release "$event" "$ref" success success "$result" false "$repo")" false
             run bash "$CI_SCRIPTS/aggregate.sh" "$event" "$ref" "$result" "$native" "$trusted"
             assert_failure
             run bash "$CI_SCRIPTS/aggregate.sh" "$event" "$ref" success skipped "$result"

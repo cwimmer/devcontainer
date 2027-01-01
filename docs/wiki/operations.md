@@ -78,11 +78,8 @@ As of 2027-01-01, [RM-024](roadmap.md#rm-024) has a manual
 digests](testing.md#rm-024-hosted-verification). None of the three packages has a
 `v1.0.0` image.
 
-The `main` push starting at the milestone activates `v1.0.1`. Actions
-checks the original tag object and verifies the five aliases against
-RM-023. Only the matching `v1.0.1` annotation and three exact indexes
-can establish the first completed release. If activation fails, recover
-the original push. A manual dispatch validates builds only.
+The first patch after the Git milestone yields `v1.0.1`. Actions reads
+the latest full tag on each run. A manual dispatch validates builds only.
 
 ## CI and publication
 
@@ -104,11 +101,11 @@ Staging can happen while file checks run. A failed, skipped or cancelled
 `source` job prevents aggregate success and blocks tag promotion.
 
 The `main-image-release` queue covers the entire push workflow.
-Resolve earlier blocking runs first. Retry the original publisher with
-retained inputs or rerun `publication_ready` and dependents for a changed
-proposal. Keep uncertain writes with their original owner. Preserve binding
-logs, artifacts and outcomes before expiry. Git completion follows registry
-readback. See [activation and recovery](../../CONTRIBUTING.md#release-activation-and-recovery).
+The publisher downloads the two native artifacts, builds three indexes
+and publishes exact versions before aliases. Git completion follows registry
+readback. Pause pushes after a partial write and inspect the existing
+digests before retrying the release job with its original artifacts.
+See [activation and recovery](../../CONTRIBUTING.md#release-activation-and-recovery).
 
 Before first publication, check the package inventory and legacy anonymous
 pulls. A new package may start private; confirm linkage, grants and consumer
@@ -126,8 +123,6 @@ can miss the repository-wide annotations in `REUSE.toml`.
 ## Source map
 - `docs/wiki/roadmap.md` — RM-024 delivery criteria
 - `docs/wiki/testing.md` — observed tag, job results and index hashes
-- `scripts/ci/release-history.sh` — activation and missing baseline guard
-- `scripts/ci/release-inventory.sh` — completion requires matching images and metadata
 - `CONTRIBUTING.md` — build, upgrade, and development setup guidance
 - `Makefile` — startup, image build/check and upgrade commands
 - `Dockerfile` — installed REUSE CLI
@@ -148,7 +143,6 @@ can miss the repository-wide annotations in `REUSE.toml`.
 - `tests/run-source-tests.sh` — offline source and integration selections
 - `.pre-commit-config.yaml` — file and message stages
 - `scripts/ci/validate-push.sh` — ordinary push preflight and event range
-- `scripts/ci/release-prepare.sh` — readiness and admission
 - `scripts/ci/version-preview.sh` — offline reproduction and refusals
 - `scripts/ci/aggregate.sh` — aggregate validation result
 - `scripts/verify-opencode2.sh` — v2 image runtime verification
@@ -158,8 +152,7 @@ can miss the repository-wide annotations in `REUSE.toml`.
 - `.github/actions/native-image/action.yml` — native staging and artifact upload
 - `scripts/ci/editions.sh` — fixed destination and promotion order
 - `scripts/ci/registry.sh` — digest staging and readback
-- `scripts/ci/release-publish.sh` — ordered publication and verification
-- `scripts/ci/recover-release.sh` — owner-controlled local recovery
+- `scripts/ci/release.sh` — version selection, ordered publication and verification
 - `scripts/ci/release.jq` — run binding and index assembly
 - `.devcontainer/devcontainer.json` — current v2 recipe and startup lifecycle
 - `scripts/ci/workflow-parser.sh` — host-only parser recovery

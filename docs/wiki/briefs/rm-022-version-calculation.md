@@ -1,7 +1,7 @@
 ---
 title: RM-022 — Automated semantic versioning
 type: operations
-updated: 2026-12-31
+updated: 2027-01-01
 confidence: high
 ---
 
@@ -115,12 +115,11 @@ After verification, name [RM-023](../roadmap.md#rm-023) as next and stop.
 - `docs/superpowers/specs/2026-12-29-rm-022-version-calculation-design.md` — approved decisions.
 - `docs/superpowers/plans/2026-12-29-rm-022-version-calculation.md` — checks and delivery gate.
 - `CONTRIBUTING.md` — examples and result contract.
-- `scripts/ci/release-prepare.sh` — authenticated calculator input.
 - `scripts/ci/version-preview.sh` — outcomes and active increments.
 - `scripts/ci/release-history.sh` — completed endpoints and replay.
 - `tests/test-version-preview-support.bats` — offline acceptance cases.
 - `.github/workflows/image-build.yaml` — push inputs, checkout and dispatch paths.
-- `scripts/ci/release-publish.sh` — publication and recovery.
+- `scripts/ci/release.sh` — publisher using Git history.
 - `scripts/ci/release.jq` — current run, commit and platform validation.
 - `tests/test-native-ci-support.bats` — stale and repeated publication tests to revisit.
 - `tests/test_helper/native-ci.bash` — simulated runs and registry records.

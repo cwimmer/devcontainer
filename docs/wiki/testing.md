@@ -222,8 +222,8 @@ architectures before tagging. The
 Native CI source suite parses the workflow and composite once and validates
 mutations in private JSON files. The integration suite checks the image graph,
 cache choices, staging and readback offline. Registry
-fixtures isolate object and tag visibility per package and test recovery
-using local records. Hosted runner
+fixtures isolate object and tag visibility per package. The publication
+smoke test uses a disposable Git remote and both native record files. Hosted runner
 timings, queue behavior and GHCR publication need separate evidence.
 
 ## Source suite acceptance
@@ -411,6 +411,11 @@ again passed all 187 checks. The hosted push ran integration separately.
 
 ## RM-024 hosted verification
 
+[Push `3d5a686`](https://github.com/cwimmer/devcontainer/actions/runs/53149620127)
+passed source and staged both architectures. Both jobs failed preparing
+native records; readiness and publication were skipped. The simplified
+workflow uploads the records directly and passed all 187 local source checks.
+
 The `v1.0.1` activation change passed all 187 checks in `make test_source`.
 The following hosted evidence predates that change.
 
@@ -451,9 +456,7 @@ was demonstrated. See the [delivery criteria](roadmap.md#rm-024).
 - `scripts/ci/push-range.sh` — shared validation
 - `scripts/ci/version-preview.sh` — offline command
 - `scripts/ci/release-history.sh` — inventory and baseline
-- `scripts/ci/release-prepare.sh` — readiness and admission
 - `tests/integration/test-release.bats` — offline publication smoke test
-- `tests/test_helper/release.bash` — simulated services and disposable runners
 - `tests/test-version-preview-support.bats` — version, retry and write checks
 - `tests/test_helper/version-preview.bash` — disposable histories and command guards
 - `docs/wiki/roadmap.md` — source suite closeout, single-gate decision and RM-027 acceptance criteria
@@ -518,7 +521,7 @@ was demonstrated. See the [delivery criteria](roadmap.md#rm-024).
 - `scripts/ci/native.sh` — BATS selection for base image verification
 - `scripts/ci/editions.sh` — edition and destination mapping
 - `scripts/ci/registry.sh` — per-package digest and readback validation
-- `scripts/ci/release-publish.sh` — ordered promotion and registry readback
+- `scripts/ci/release.sh` — ordered promotion and registry readback
 - [Run 50573287703](https://github.com/cwimmer/devcontainer/actions/runs/50573287703) — previous workflow at `08b1231`
 - [Run 50584381463](https://github.com/cwimmer/devcontainer/actions/runs/50584381463) — native CI job and release results at `6666e0e`
 - [Run 50639520551](https://github.com/cwimmer/devcontainer/actions/runs/50639520551) — native CI job and release results at `06f4517`

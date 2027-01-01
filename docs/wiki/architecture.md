@@ -1,7 +1,7 @@
 ---
 title: Architecture
 type: architecture
-updated: 2026-12-31
+updated: 2027-01-01
 confidence: high
 ---
 
@@ -111,17 +111,12 @@ After successful checkout, the push step runs even if setup or file checks
 failed, unless cancelled. Either failure fails `source`. PRs and dispatches
 skip the step and stay [read-only](operations.md#ci-and-publication).
 
-The [evidence collector](../../scripts/ci/release-evidence.sh) binds the
-original event to repository Activity, attempts, jobs and steps.
-The [offline calculator](../../scripts/ci/version-preview.sh) shares the
+The [publisher](../../scripts/ci/release.sh) shares the
 [range reader](../../scripts/ci/push-range.sh) with mandatory validation.
-It ranks accepted declarations and checks direct tag IDs before peeling
-commits. After activation, [release history](../../scripts/ci/release-history.sh) constrains
-the baseline by ancestry and recorded main endpoints. Git alone cannot
-establish push outcomes. The [RM-024 interface](../../CONTRIBUTING.md#rm-024-request-and-result)
-accepts those records and returns a proposal, pending result, replay or
-refusal. Readiness passes a bound admission to the publisher, which
-recomputes the decision before acting.
+It selects the highest accepted impact since the latest full Git tag
+and asks `svu` for one increment. A run already covered by a newer tag
+exits before publication. The [offline calculator](../../scripts/ci/version-preview.sh)
+remains available for hypothetical scenarios.
 
 Each native runner selects BATS from the checkout's `BATS_VERSION` and tests
 Base first. CI supplies the verified platform manifest as an OCI-layout
@@ -164,8 +159,7 @@ build or release gates.
 - `scripts/ci/oci.jq` — platform and provenance selection
 - `scripts/ci/registry.sh` — per-package staging and graph verification
 - `scripts/ci/release.jq` — run record validation and index assembly
-- `scripts/ci/release-publish.sh` — ordered promotion and readback
-- `scripts/ci/release-prepare.sh` — admission and frozen proposal
+- `scripts/ci/release.sh` — increment, promotion, readback and Git tag
 - `tests/test-opencode-support.bats` — ordered image-build and v2 verifier checks
 - `tests/test-updatecli-support.bats` — upgrade routing and native manifest behavior
 - `tests/test-full-validation-support.bats` — offline source gate and shared Make image graph
@@ -190,7 +184,6 @@ build or release gates.
 - `scripts/validate-commit-message.sh` — subject, breaking indicators and Git trailer parsing
 - `scripts/ci/validate-push.sh` — mandatory event checks
 - `scripts/ci/push-range.sh` — graph subtraction and stored messages
-- `scripts/ci/release-evidence.sh` — event and attempt discovery
 - `scripts/ci/version-preview.sh` — ordering, ranking and explicit svu increments
 - `scripts/ci/release-history.sh` — tag and lineage checks
 - `scripts/ci/aggregate.sh` — required results for `build`

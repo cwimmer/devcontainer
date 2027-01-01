@@ -1,7 +1,7 @@
 ---
 title: Repo Map
 type: repo-map
-updated: 2026-12-31
+updated: 2027-01-01
 confidence: high
 ---
 
@@ -35,9 +35,7 @@ confidence: high
 | [Hook configuration](../../.pre-commit-config.yaml) | Source and lint checks at `pre-commit`; message validation at `commit-msg` |
 | [Message validator](../../scripts/validate-commit-message.sh) | Shared subject and release declaration rules |
 | [Push driver](../../scripts/ci/validate-push.sh) | Validates stored messages through the shared [range reader](../../scripts/ci/push-range.sh) |
-| [Readiness](../../scripts/ci/release-prepare.sh) | Reconciles push history, verified artifacts and registry state |
-| [Publisher](../../scripts/ci/release-publish.sh) | Verifies registry updates before Git completion |
-| [Recovery](../../scripts/ci/recover-release.sh) | Inspects, archives, resumes and replays an original run |
+| [Publisher](../../scripts/ci/release.sh) | Calculates a version, publishes and verifies indexes, and tags Git |
 | [Version calculator](../../scripts/ci/version-preview.sh) | Reads JSON offline and checks [release history](../../scripts/ci/release-history.sh) |
 | [Preview suite](../../tests/test-version-preview-support.bats) | Exercises disposable histories and real `svu` increments |
 
@@ -66,8 +64,7 @@ The image and version-management relationships are summarized in
 - `scripts/ci/identity.sh` — local image identity and base ancestry checks
 - `scripts/ci/editions.sh` — fixed edition mapping shared by native staging and release
 - `scripts/ci/registry.sh` — per-package digest staging and graph readback
-- `scripts/ci/release-publish.sh` — promotion, verification and reporting
-- `scripts/ci/recover-release.sh` — exclusive owner recovery
+- `scripts/ci/release.sh` — version, promotion, verification and Git completion
 - `scripts/ci/release.jq` — six-record contract and deterministic index assembly
 - `.opencode/commands/update-devcontainer.md` — OpenCode version-update workflow instructions
 - `updatecli.d/` — native tool-version discovery and pin updates through Make, including `yq.yaml` for stable v4
@@ -123,10 +120,6 @@ The image and version-management relationships are summarized in
 - `scripts/validate-commit-message.sh` — message policy
 - `scripts/ci/validate-push.sh` — push history and validation
 - `scripts/ci/push-range.sh` — shared all-parent walk
-- `scripts/ci/release-prepare.sh` — readiness and admission
-- `scripts/ci/release-artifacts.sh` — immutable archive verification
-- `scripts/ci/release-inventory.sh` — Git and registry inventory
-- `scripts/ci/release-evidence.sh` — push order and authority
 - `scripts/ci/version-preview.sh` — offline CLI
 - `scripts/ci/release-history.sh` — tag inventory, lineage and completion
 - `tests/test-version-preview-support.bats` — preview contract

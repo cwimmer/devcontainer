@@ -1,7 +1,7 @@
 ---
 title: RM-025 — Emergency maintenance releases
 type: operations
-updated: 2026-12-31
+updated: 2027-01-01
 confidence: high
 ---
 
@@ -100,7 +100,7 @@ After verification, name [RM-026](../roadmap.md#rm-026) as next and stop.
 - `scripts/ci/select-cache.sh` — trusted and untrusted build modes.
 - `scripts/ci/native.sh` — per-architecture parent substitution.
 - `scripts/ci/registry.sh` — ref checks and write destinations.
-- `scripts/ci/release-publish.sh` — main release promotion state.
+- `scripts/ci/release.sh` — main release promotion.
 - `tests/test_helper/native-workflow.jq` — exact event, job and permission checks.
 - `tests/test_helper/native-ci.bash` — simulated main and registry inputs.
 - `tests/test-native-ci-support.bats` — refusal, integrity, ordering and retry scenarios.

@@ -1,7 +1,7 @@
 ---
 title: RM-023 — Container repository restructuring
 type: operations
-updated: 2026-12-31
+updated: 2027-01-01
 confidence: high
 ---
 
@@ -98,7 +98,7 @@ After verification, name [RM-024](../roadmap.md#rm-024) as next and stop.
 - `scripts/ci/oci.sh` — descriptor traversal and build records.
 - `scripts/ci/registry.sh` — repository selection, digest reuse, uploads and readback.
 - `scripts/ci/release.jq` — required record set and multi-platform indexes.
-- `scripts/ci/release-publish.sh` — ordered writes and verification.
+- `scripts/ci/release.sh` — ordered writes and verification.
 - `docs/superpowers/specs/2026-12-31-rm-024-continuous-releases-design.md` — rollout evidence.
 - `tests/test_helper/image-docker.bash` — local Docker command recorder.
 - `tests/test_helper/native-docker.bash` — CI base-context assertions.

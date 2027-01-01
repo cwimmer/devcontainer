@@ -8,9 +8,9 @@ confidence: high
 # RM-024 — Continuous release automation
 
 [Phase 4 of 6](../roadmap.md#rm-024) · After [RM-023](../roadmap.md#rm-023) is verified.
-The [design](../../superpowers/specs/2026-12-31-rm-024-continuous-releases-design.md)
-and [runbook](../../../CONTRIBUTING.md#release-activation-and-recovery)
-describe the implementation. The owner revised the starting version on
+The [original design](../../superpowers/specs/2026-12-31-rm-024-continuous-releases-design.md)
+is historical. The [runbook](../../../CONTRIBUTING.md#release-activation-and-recovery)
+describes current operations. The owner revised the starting version on
 2027-01-01: preserve the [manual Git milestone](../testing.md#rm-024-hosted-verification)
 and publish `v1.0.1` through Actions.
 
@@ -42,41 +42,21 @@ the same index. The three packages have separate digests. Keep the legacy
 U24 OpenCode references working through the migration. Explain how to
 select an exact release or digest and how to return to it after a problem.
 
-## Release sequence to design and verify
+## Release sequence
 
-1. **Activate once.** Establish the approved first U24 push. Recheck
-   existing Git tags and registry state. A lost checkout history, missing
-   tag fetch or partial earlier attempt cannot restart numbering. Carry
-   forward the approved Phase 2 decisions on failed pushes and retries.
-2. **Order pushes.** Keep parallel builds and source validation. Serialize
-   publication in push order, even when the later build finishes first.
-   The publisher consults original push evidence even after `main` advances.
-   The workflow queue alone does not
-   establish push order. Show how a failed predecessor is resolved, how a
-   pending push survives interruption and how an old rerun avoids regression.
-3. **Validate the complete set.** Require successful message, source and
-   build checks and the correct trusted event. Bind all six image records to
-   the same push, run, platforms and verified base ancestry. Check remote
-   content by digest. A failed prerequisite blocks all release tags.
-   Tag pushes, PR checks, manual validation and retries must never cause
-   recursive releases or another version for the same push.
-4. **Publish recoverably.** Design an explicit sequence for Git and GHCR
-   writes. Preflight existing targets. Persist enough information to resume
-   the same version, SHA and digests after interruption. Never overwrite an
-   exact tag with different content. An existing identical write is safe
-   to verify again. Define when a release is complete so partially written
-   tags cannot become the next version's baseline.
-5. **Advance aliases and verify.** Prepare all three exact images before
-   moving consumer aliases. Update only eligible aliases, then read back
-   Git and each registry destination. Report completed, pending and uncertain
-   writes. If recovery is needed, finish the same publication from verified
-   records. Do not rebuild merely to move a tag. Explain what to do if
-   records have expired or disagree with remote state.
+The owner chose native Actions concurrency and manual intervention for
+partial writes on 2027-01-01. Pushes are infrequent. The queue serializes
+trusted runs without independently reconstructing push order.
 
-The current release job has package write access and read-only repository
-contents. Account for Git tag creation and repository rules explicitly.
-Keep write authority confined to trusted jobs. Preserve read-only checks,
-the two native runners and the existing aggregate result.
+1. Run source checks and both native builds in parallel. Stage verified
+   content by digest. Each native runner uploads one record file.
+2. After successful validation, compute the highest accepted `Release-Bump`
+   since the latest full Git tag. Apply it once with `svu`.
+3. Assemble all three indexes from this run's six records. Check Base
+   ancestry and reject existing exact tags with conflicting contents.
+4. Publish and verify exacts, then aliases. Push the annotated Git tag
+   last. Only the publisher needs `contents: write`. PRs and dispatches
+   stay read-only.
 
 ## Acceptance examples
 
@@ -84,14 +64,13 @@ the two native runners and the existing aggregate result.
 | --- | --- |
 | First eligible U24 release | `v1.0.1` once, all three packages and one matching Git tag |
 | `v1.4.2`, one push with patch and minor | `v1.5.0`, with `:v1.4` unchanged |
-| Minor push A, then patch push B, B builds first | A and B both published in order, ending at `v1.5.1` from `v1.4.2` |
+| Minor push A, then patch push B in normal queue order | A and B both published, ending at `v1.5.1` from `v1.4.2` |
 | Missing ARM64 record, incorrect parent or failed validation | No consumer tags move |
-| Failure after some exact tags, an alias or a Git write | Visible incomplete state, safe retry and no extra bump |
+| Failure after some exact tags, an alias or a Git write | Inspect remote state and retry with original records; stop on conflict |
 | Old run repeated after a newer release | No regression, new tags or changed exact digests |
 
-Use BATS with isolated Git and registry fixtures for fault injection.
-Verify permissions, mixed runs, tag conflicts and repeat attempts.
-Run the source suite and real image checks. Record the hosted run, Git
+Keep source checks separate from the existing offline publication smoke
+test. Record the hosted run, Git
 target, all three index digests, platform evidence and alias readback.
 Show a subsequent automatic release and an unchanged older exact tag.
 Label any behavior demonstrated only in simulation. Update the consumer
@@ -111,11 +90,9 @@ After verification, name [RM-025](../roadmap.md#rm-025) as next and stop.
 - `scripts/ci/native.sh` — verified inputs to each native record.
 - `scripts/ci/registry.sh` — digest upload, content verification and trusted-run check.
 - `scripts/ci/release.jq` — six-record validation, index assembly and run annotations.
-- `scripts/ci/release-publish.sh` — ordered writes and verification.
-- `scripts/ci/release-evidence.sh` — original push and attempt evidence.
+- `scripts/ci/release.sh` — version selection, ordered writes and verification.
 - `tests/test-native-ci-support.bats` — workflow gates and content failures.
 - `tests/integration/test-release.bats` — successful publication smoke test.
-- `tests/test_helper/release.bash` — simulated workflow and services.
 - `tests/test_helper/native-oras.bash` — simulated registry failures.
 - `tests/test_helper/native-workflow.jq` — job permissions, dependencies, checkout and queue assertions.
 - `docs/wiki/operations.md` — publication and recovery guidance at intake.
@@ -125,5 +102,5 @@ After verification, name [RM-025](../roadmap.md#rm-025) as next and stop.
 
 - Solid: the existing flow verifies native builds and promotes tags in
   separate operations. The owner wants one shared release per successful push.
-- Uncertain / to verify: durable ordering, completion records, Git tag permissions
-  and recovery after partial publication need verification before activation.
+- Limits: Actions queue order can differ from push order. Partial writes
+  may require manual intervention. See [hosted evidence](../testing.md#rm-024-hosted-verification).

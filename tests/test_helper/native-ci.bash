@@ -169,7 +169,7 @@ composite_run() {
 # Interpret only the previously allowlisted expressions, without shell eval.
 gate() {
     local job=$1 event=$2 ref=$3 source=$4 trusted=$5 build=$6 cancelled=$7
-    local repo=${8:-cwimmer/devcontainer} ready=${9:-success} action=${10:-prepare} condition
+    local repo=${8:-cwimmer/devcontainer} condition
     condition=$(jq -er --arg key "$job" '.jobs[$key].if' "$GATES") || return 1
     condition=${condition:4:${#condition}-7}
     condition=${condition//'!cancelled()'/'(.cancelled|not)'}
@@ -181,9 +181,9 @@ gate() {
     condition=${condition//'&&'/and}
     condition=${condition//"||"/or}
     jq -nr --arg ev "$event" --arg ref "$ref" --arg src "$source" --arg tr "$trusted" \
-        --arg b "$build" --argjson c "$cancelled" --arg repository "$repo" --arg ready "$ready" --arg action "$action" \
+        --arg b "$build" --argjson c "$cancelled" --arg repository "$repo" \
         '{github:{event_name:$ev,ref:$ref,$repository},needs:{source:{result:$src},trusted:{result:$tr},
-          build:{result:$b},publication_ready:{result:$ready,outputs:{$action}}},cancelled:$c} | '"$condition"
+          build:{result:$b}},cancelled:$c} | '"$condition"
 }
 
 # Write actual bytes, then construct their descriptor. Mutations below therefore
