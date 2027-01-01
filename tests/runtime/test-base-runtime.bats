@@ -48,7 +48,7 @@ load_bats_helpers
 }
 
 @test "file identifies /usr/bin/ls as ELF" {
-    run file /usr/bin/ls
+    run file -L /usr/bin/ls
     assert_success
     assert_output --partial "ELF"
 }
