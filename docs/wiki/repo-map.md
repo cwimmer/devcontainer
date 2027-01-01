@@ -22,6 +22,7 @@ confidence: high
 | `.opencode/` | OpenCode command configuration |
 | `scripts/` | Remote update-and-test driver, v2 verification, image prerequisites, BATS and workflow parser setup |
 | `scripts/ci/` | Native image builds, OCI identity checks, registry staging, and release promotion |
+| [Local builder](../../scripts/local-image.sh) | Per-platform OCI builds and verified checkout parents for Make |
 | [Edition mapping](../../scripts/ci/editions.sh) | Edition IDs, recipes, primary and legacy destinations, and promotion order |
 | `updatecli.d/` | Native tool-version discovery and pin-update manifests |
 | `tests/` | BATS source, offline integration and image runtime tests with Bash and Go helpers |
@@ -44,6 +45,7 @@ The image and version-management relationships are summarized in
 [testing](testing.md).
 
 ## Source map
+- `scripts/local-image.sh` — local checkout Base and child builds
 - `docs/wiki/roadmap.md` — RM-027 OpenSSH upgrade criteria
 - `Dockerfile` — base image recipe
 - `Dockerfile.OpenCode` — v1 image recipe
@@ -89,7 +91,7 @@ The image and version-management relationships are summarized in
 - `tests/integration/test-container-startup.bats` — disposable-checkout startup scenarios
 - `tests/test-validation-hooks-support.bats` — direct validator and parser checks
 - `tests/integration/test-validation-hooks.bats` — staged changes, installed hooks and push histories
-- `tests/integration/test-release.bats` — publication smoke test
+- `tests/integration/test-release.bats` — isolated main and v1 publication rehearsal
 - `scripts/update-devcontainer.sh` — deterministic remote update-and-test driver
 - `tests/integration/test-remote-update.bats` — offline remote sequence and failure propagation
 - `tests/test-bats-support.bats` — independent focused runner selection

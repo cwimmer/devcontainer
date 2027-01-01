@@ -45,8 +45,9 @@ Use the integration target for cases that combine tools or scripts:
   simulated native builds, registry staging and readback.
 - [Validation hooks](../../tests/integration/test-validation-hooks.bats):
   installed Git hooks, staged changes and historical push ranges.
-- [Release](../../tests/integration/test-release.bats): one successful
-  publication to a local registry fixture and a disposable Git remote.
+- [Release](../../tests/integration/test-release.bats): main and retained v1
+  publication, rejection and interrupted retries using a registry fixture
+  and a disposable Git remote.
 
 `make test_source` and local pre-commit retain the workflow, tooling,
 edition and direct commit-message validator checks. Neither runs these
@@ -203,11 +204,9 @@ checks both modes in a disposable checkout. It verifies the shared base's
 builds and runtime calls, each variant's build and verification order, image
 references despite inherited Make settings, and where work stops on failure.
 
-The multi-platform targets build both `linux/amd64` and `linux/arm64` into
-the builder cache without exporting an image. A separate host-native build
-uses `--load` to make the image available to Docker for runtime checks.
-Host-native alternatives are not the complete remote gate. Derived recipes
-still resolve the published base, not the independently checked local base.
+The multi-platform targets export separate AMD64 and ARM64 OCI layouts.
+Both children consume the matching checkout Base. Make verifies ancestry
+and loads the native manifests for runtime checks.
 See the [contributor build guide](../../CONTRIBUTING.md#image-builds-and-full-validation)
 for commands.
 
@@ -475,7 +474,45 @@ package. The SHA-256 hashes of the five index responses matched RM-023:
 
 These earlier observations establish the Git milestone and historical pull paths.
 
+## RM-025 local rehearsal
+
+2027-01-01, branch `rm-025-v1-maintenance`. `make test_source` passed
+54 tests. The focused workflow suite passed 16; the release, native CI,
+OpenCode and full-validation suites passed 47. The disposable Git and ORAS
+fixtures exercised the publisher at `fc1eb5a`. The main push filter stays
+`[main]`; the rehearsed copy accepts `[v1]`. The first `v2.0.0` major
+and subsequent main releases wrote 14 tags each. With main at `v2.1.1`,
+the v1 push wrote three new exact tags first, then six aliases. The recorder
+checked attempted and successful tag writes including order and duplicates.
+
+Index SHA-256 values from one run (prefixes; generated commits vary):
+
+| Package | `v1.8.3`, `v1.8`, `v1` before | New `v1.8.4`, `v1.8`, `v1` after | `v2.1.1`, `v2.1`, `v2`, `latest` both |
+| --- | --- | --- | --- |
+| Base | `e15e3030bd2e8003` | `f58e786efa1e7491` | `43fbef804c8f6f31` |
+| OpenCode 1 | `8a42ec1f889e189d` | `6add16e22708420a` | `438aed8ba2534f7b` |
+| OpenCode 2 | `f3f6d395dbc75de6` | `f83d3b0972fa8beb` | `282fbcbaec2a3b78` |
+
+Full checksum comparisons preserved earlier exacts, seeded `v1.7` and
+both legacy aliases. Annotated Git tags peeled to the fixes. A lost reply
+after the first `v1.8.5` exact write left main free to publish `v2.1.2`.
+A conflicting retry stopped; the original records completed the eight
+remaining writes. The tests simulate interleaving, reuse staged fixture
+graphs and check workflow conditions locally. They cannot establish hosted
+queue timing, `[skip ci]` handling, real U26 contents or GHCR publication.
+
+The first real Buildx check rejected `--load` with a provenance index.
+The revised [builder](../../scripts/local-image.sh) uses the existing
+verified manifest loader. With disposable scratch recipes on BuildKit
+0.30.0, both child records matched the AMD64 Base `dc3599e7846ae248` and
+ARM64 Base `ee15761085bfdcbf` respectively, including provenance, layers
+and diff IDs. Only local output tags were redirected for this check.
+
+Remote HEAD and peeled `v1.0.2` were `3e854fb` on inspection. The workflow
+at that commit accepts main only. Hosted delivery remains unverified.
+
 ## Source map
+- `scripts/local-image.sh` — local build and ancestry checks
 - [Automatic patch](https://github.com/cwimmer/devcontainer/actions/runs/53154490204) — `v1.0.2` annotation, alias changes and unchanged `v1.0.1` digests
 - [First image release](https://github.com/cwimmer/devcontainer/actions/runs/53152857733) — successful jobs, annotated Git tag and anonymous GHCR readback
 - [Push history](https://github.com/cwimmer/devcontainer/actions/runs/53058354838) — job and step conclusions for both attempts
@@ -489,7 +526,7 @@ These earlier observations establish the Git milestone and historical pull paths
 - `scripts/ci/push-range.sh` — shared validation
 - `scripts/ci/version-preview.sh` — offline command
 - `scripts/ci/release-history.sh` — inventory and baseline
-- `tests/integration/test-release.bats` — offline publication smoke test
+- `tests/integration/test-release.bats` — offline release and recovery rehearsal
 - `tests/integration/test-version-preview.bats` — version, retry and write checks
 - `tests/test_helper/version-preview.bash` — disposable histories and command guards
 - `docs/wiki/roadmap.md` — source suite closeout, single-gate decision and RM-027 acceptance criteria

@@ -19,10 +19,10 @@ justifies a backport. Once the fix is pushed to the designated maintenance
 branch, the same automated workflow validates and publishes it.
 
 Build and rehearse this capability while `main` still publishes U24.
-A later branch starting at the last v1 release must contain the workflow
-and scripts that know how to process a maintenance push. No scheduled
-builds, routine refreshes, permanent branch, support window or automatic
-promise to maintain the previous major is implied.
+**Owner decision (2027-01-01):** Retain `v1` from the final verified U24
+release at migration. Configure its workflow for v1 patches and `main` for
+U26 v2 releases. A branch-specific code change is acceptable. This supersedes
+on-demand `maintenance/vN` creation. No schedules or support window.
 
 ## Example to preserve
 
@@ -30,9 +30,8 @@ Assume `main` is at `v2.1.0` on Ubuntu 26.04. The latest v1 release is
 `v1.8.3` on Ubuntu 24.04. A critical OpenCode fix affects both.
 
 1. Apply the appropriate fix to `main`. A patch push releases `v2.1.1`.
-2. If the owner calls for the U24 backport, start `maintenance/v1` at the
-   verified Git release tag `v1.8.3`, or check the existing branch against
-   the latest completed v1 release. Preserve any work already there.
+2. If the owner calls for the U24 backport, check the retained `v1` branch
+   against the latest completed v1 release, `v1.8.3`. Preserve existing work.
 3. Apply the minimum compatible change. Cherry-pick only when appropriate.
    Every new commit requires `Release-Bump: patch`. No merging all of v2
    into v1. A fix that only affects v1 needs no artificial main release.
@@ -55,7 +54,7 @@ update to receive this fix. Include this distinction in the operator guide.
 ## Boundaries and failure handling
 
 - Reuse the existing workflow. Limit trusted publication to `main` and
-  eligible `maintenance/vN` pushes in the intended repository. Validate the
+   eligible `v1` pushes in the intended repository. Validate the
   complete ref, older major, prior release ancestry and permitted tags before
   writing. A branch name alone is insufficient. Keep arbitrary branches,
   PRs and validation runs from gaining write access.
@@ -67,7 +66,7 @@ update to receive this fix. Include this distinction in the operator guide.
 - Keep ordering, retry state and prior-version selection specific to the
   series. A v1 run cannot consume v2 numbering or move a v2 alias. Verify
   the Git tag target and read back unchanged current digests. Document the
-  allowed destinations for the original OpenCode aliases before writing.
+  original OpenCode aliases `:opencode` and `:opencode2` as main-only.
 - Verify both child images use the same old-series base from that build.
   Do not let a floating `latest` on U26 enter local or CI backport builds.
   Preserve two-platform testing, provenance checks and partial-write recovery.
@@ -93,6 +92,7 @@ After verification, name [RM-026](../roadmap.md#rm-026) as next and stop.
 ## Source map
 
 - Owner decisions on 2026-12-28 — scope and sequence of the six release projects.
+- Owner decision on 2027-01-01 — retained `v1` branch and explicit workflow edits.
 - `docs/wiki/roadmap.md` — project status, dependencies and delivery rules.
 - `.github/workflows/image-build.yaml` — event filters, trusted jobs, publication and concurrency.
 - `.github/actions/native-image/action.yml` — boundary between validation and authenticated staging.
@@ -112,5 +112,5 @@ After verification, name [RM-026](../roadmap.md#rm-026) as next and stop.
 
 - Solid: maintenance is urgent-only, owner-initiated and patch-only. Current
   CI at intake has several independent checks for main.
-- Uncertain / to verify: eligibility checks for an older line, legacy alias policy
-  and first-push behavior need proof in the rehearsal. Versions above are examples.
+- Uncertain / to verify: eligibility, legacy alias protection and first-push
+  behavior need proof in the rehearsal. Versions above are examples.

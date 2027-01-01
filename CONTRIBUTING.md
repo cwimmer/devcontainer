@@ -310,6 +310,51 @@ If a release fails, pause new pushes and inspect the failed step:
    exact image with different content. Consumers can pin a [known good
    version or digest](README.md#selecting-a-release) during recovery.
 
+### Retained Ubuntu 24 branch
+
+**Once at migration, with authorization:** Fetch `origin` and tags. List
+`git tag -l 'v1.*.*' --sort=-version:refname` and inspect the highest exact
+release (`git show v1.8.3` in this example). Verify its annotated tag points
+to the successful U24 run's commit, contains the maintenance workflow and
+scripts, and lists the same three digests as GHCR. Stop on any discrepancy.
+
+Start `v1` at that tag (`git switch -c v1 v1.8.3`). If it exists, inspect
+local and remote work, fast-forward only and preserve unreleased commits.
+On **v1 only**, change `on.push.branches` in `.github/workflows/image-build.yaml`
+from `[main]` to `[v1]`. Leave the PR filter alone. Run `make test_source`
+and `bash tests/run-source-tests.sh --integration test-release.bats test-native-ci.bats`
+locally. Push just this setup commit:
+
+    ci: enable v1 patches [skip ci]
+
+    Release-Bump: patch
+
+`[skip ci]` skips all push workflows for this push. Confirm no release ran
+and no tags moved. Keep main's workflow unchanged. Its U26 major declaration
+starts `v2.0.0` through the normal publisher. Verify that release before
+using `v1`. The two branches have separate Actions queues.
+
+**For an emergency:** Fetch tags, switch to `v1` and fast-forward from
+`origin/v1`. Verify the latest completed v1 tag as above. Check
+`git merge-base --is-ancestor v1.8.3 HEAD` and review `git log v1.8.3..HEAD`.
+Apply only the compatible fix, cherry-picking selectively if appropriate.
+Every commit since the tag, including setup, must have a valid
+`Release-Bump: patch`. Never merge main into v1. Preflight with
+`bash scripts/ci/validate-push.sh "$(git rev-parse 'v1.8.3^{}')" "$(git rev-parse HEAD)"`
+and review each bump. Run the image checks below. Push once with
+`git push origin HEAD:refs/heads/v1`. No main push is required.
+
+**Verify:** Compare `oras manifest fetch --descriptor IMAGE:TAG` before and
+after for Base and both edition repositories. Check the new annotated tag
+peels to the pushed commit and its three digests match `v1.8.4`, `v1.8`
+and `v1` in their respective packages. Inspect the indexes for Linux AMD64
+and ARM64 and the run for passing parent/provenance checks. Previous exact
+tags, older minor aliases, v2 aliases, `latest`, `:opencode` and `:opencode2`
+must stay unchanged by v1. Account for any concurrent main run separately.
+For partial writes, pause that branch and follow the recovery steps above
+with its original artifacts. Invalid v1 history requires owner review;
+a later valid message cannot excuse it. Leave the branch idle after verification.
+
 ## Source testing
 
 After startup, use `make test_source` for the source suite alone. To reproduce
@@ -450,11 +495,11 @@ to that Base. Manual dispatch defaults to a fresh build; clear `fresh` to
 reuse architecture-specific caches.
 
 The verification targets cover the base image, OpenCode v1, and OpenCode v2.
-The `test`, `test_opencode`, and `test_opencode2` targets first build both
-`linux/amd64` and `linux/arm64` into the builder cache without exporting an
-image. A separate host-native build uses `--load` to put the image in the
-local Docker image store for runtime checks. The `test_native*` targets run
-only the host-native build and checks.
+The `test`, `test_opencode`, and `test_opencode2` targets export separate OCI
+layouts for `linux/amd64` and `linux/arm64` under `.local-images/` and
+load the native image for runtime checks. `test_native*` builds only the
+host architecture. Allow disk space for the layouts; `make clean` removes
+them along with the builder and local tags.
 
 ```sh
 make test                    # base: multi-platform build, native runtime checks
@@ -466,11 +511,9 @@ make test_native_opencode2   # v2: host-native build and runtime checks
 ```
 
 The v1 and v2 targets share the checkout Base build and checks as a prerequisite.
-The Make targets resolve their parent from the published
-`ghcr.io/cwimmer/devcontainer:latest` through the Buildx builder. Make uses
-the three primary references as local build tags; it does not pull either
-child. The v2 build uses `--pull` for its parent, and its runtime verifier
-checks the pinned version on the inspected local image ID.
+Like CI, Make overrides the `FROM` key with the verified checkout Base
+manifest for that platform and checks each child's provenance and layer
+ancestry. The three primary references remain local build tags.
 
 On a capable isolated Docker host, run `make test_all` and `make -j3 test_all`.
 Each runs all configured file checks, then `make test_integration`, builds all
@@ -496,7 +539,7 @@ or registry publication.
 
 The [five migration references](README.md#image-variants) use independent
 primary `latest` tags and retain both legacy OpenCode tags. Only a trusted
-`cwimmer/devcontainer` push on `main` can write to GHCR. PRs and
+`cwimmer/devcontainer` push on `main` or the configured `v1` can write to GHCR. PRs and
 all dispatches stay read-only. Each trusted architecture job stages by
 digest after all three images pass native verification, even while source
 checks are running. The job uploads and reads back the full runnable and
@@ -504,10 +547,10 @@ attestation graphs in each destination package: once for Base and twice for
 each child. Successful staging yields one artifact with three verified
 records per architecture and does not change consumer tags.
 
-The `main-image-release` queue covers the entire trusted workflow.
+The `main-image-release` queue covers the entire main workflow.
 Successful source, native and aggregate checks precede publication.
 The publisher checks six records and all destination graphs.
-It verifies three exact tags, six series aliases, three primary `latest`
+On main it verifies three exact tags, six series aliases, three primary `latest`
 tags and two legacy aliases before creating the annotated Git tag last.
 Each legacy index matches its primary byte for byte.
 

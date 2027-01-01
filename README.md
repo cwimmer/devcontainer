@@ -58,7 +58,12 @@ example above to choose which updates you receive on your next pull.
 | `:v1.0.2` | Exactly release `v1.0.2`. Use this to keep a team on the same version. |
 | `:v1.0` | The newest patch in the `1.0` series. |
 | `:v1` | The newest minor or patch release in major version `1`. |
-| `:latest` | The newest release, including new major versions that may introduce breaking changes. |
+| `:latest` | The newest release from `main`, including new major versions that may introduce breaking changes. |
+
+If an emergency patch such as `v1.8.4` ships after main moves to v2,
+pull and rebuild `:v1` or `:v1.8` to receive it. Exact versions, digests
+and older minor pins such as `:v1.7` require an explicit update. `:latest`
+and both legacy OpenCode aliases stay on main. Backports are discretionary.
 
 To roll back, set `image` to a previous exact release, such as
 `ghcr.io/cwimmer/devcontainer-opencode2:v1.0.1`, and rebuild the container.

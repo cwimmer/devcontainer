@@ -12,9 +12,9 @@ confidence: high
 The [contributor build guide](../../CONTRIBUTING.md#image-builds-and-full-validation)
 owns the Make commands for multi-platform, host-native, and complete validation.
 Multi-platform targets build both supported platforms but runtime-check only the
-locally loaded host-native image. Derived-image targets independently build/check
-the base as a prerequisite but resolve their base from the published `latest`
-image. Make tags the loaded images with the three primary references.
+locally loaded host-native image. Both children share the verified checkout
+Base for each architecture via Buildx OCI contexts. Make tags the loaded
+images with the three primary references.
 Full validation clears inherited pre-commit skips and never publishes.
 The OpenCode integration suite checks the six targets and the standalone
 v2 verifier with a Bash recorder, including the last attempted Docker call
@@ -90,14 +90,20 @@ Rerunning a failed push rechecks its original range. Preserve public history
 and push a compliant follow-up documenting the problem and any fix. Its new
 range excludes the rejected ancestor, whose changes can still be published.
 
-PRs and all dispatches stay read-only. Only `cwimmer/devcontainer`
-main pushes can write. Manual runs bypass cache imports by default; set
+The [retained v1 procedure](../../CONTRIBUTING.md#retained-ubuntu-24-branch)
+changes the push filter on that branch at migration. Its separate
+`v1-image-release` queue handles patches since the last completed v1 tag.
+Every intervening commit must pass, including setup. Only the v1 exact,
+minor and major tags move; latest and legacy aliases follow main.
+
+PRs and all dispatches stay read-only. Only eligible `cwimmer/devcontainer`
+main and configured v1 pushes can write. Manual runs bypass cache imports by default; set
 `fresh=false` for a warm run. Each trusted native runner stages verified
 graphs by digest separately in each destination before emitting its artifact.
 Staging can happen while file checks run. A failed, skipped or cancelled
 `source` job prevents aggregate success and blocks tag promotion.
 
-The `main-image-release` queue covers the entire push workflow.
+The `main-image-release` queue covers the entire main push workflow.
 The publisher downloads the two native artifacts, builds three indexes
 and publishes exact versions before aliases. Git completion follows registry
 readback. Pause pushes after a partial write and inspect the existing
@@ -118,6 +124,7 @@ Use the Dockerfile-pinned CLI: older installations such as REUSE 2.1.0
 can miss the repository-wide annotations in `REUSE.toml`.
 
 ## Source map
+- `scripts/local-image.sh` — local OCI parent overrides
 - `docs/wiki/roadmap.md` — RM-024 delivery criteria
 - `docs/wiki/testing.md` — observed tag, job results and index hashes
 - `CONTRIBUTING.md` — build, upgrade, and development setup guidance

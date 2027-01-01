@@ -24,7 +24,10 @@ and `Runner.Client` symlinks to `/usr/local/bin` and does not start the server.
 Node.js and OpenCode v1; the v2 recipe installs standalone OpenCode v2 and does
 not add Node.js. Make builds and checks the checkout Base first and uses the
 [primary references](configuration.md#image-and-tool-versions) as local tags.
-Its Buildx builder still resolves the children’s parent from the registry.
+The [local builder](../../scripts/local-image.sh) exports one OCI layout per
+edition and architecture. Both children override that `FROM` key with the
+matching verified checkout Base digest. The CI ancestry and load checks
+also verify the local builds before native runtime testing.
 The configured dev container pulls the published base during rebuild; delivery
 of base changes therefore requires publication before a rebuild can use them.
 Runtime tests verify the installed asdf BATS core, the selected runner and
@@ -111,12 +114,18 @@ After successful checkout, the push step runs even if setup or file checks
 failed, unless cancelled. Either failure fails `source`. PRs and dispatches
 skip the step and stay [read-only](operations.md#ci-and-publication).
 
-The [publisher](../../scripts/ci/release.sh) shares the
+On `main` the [publisher](../../scripts/ci/release.sh) shares the
 [range reader](../../scripts/ci/push-range.sh) with mandatory validation.
 It selects the highest accepted impact since the latest full Git tag
 and asks `svu` for one increment. A run already covered by a newer tag
 exits before publication. The [offline calculator](../../scripts/ci/version-preview.sh)
 remains available for hypothetical scenarios.
+
+At migration, the retained `v1` workflow switches its push filter to `v1`.
+Its [guard](../../scripts/ci/registry.sh) replaces the ordinary push range
+with the latest annotated v1 release through HEAD, including on creation.
+Source, staging and publication check the same patch-only range. A newer
+completed major must exist on main. Actions queues each branch separately.
 
 Each native runner selects BATS from the checkout's `BATS_VERSION` and tests
 Base first. CI supplies the verified platform manifest as an OCI-layout
@@ -131,12 +140,14 @@ check requires source and the selected matrix. The serialized release
 revalidates all ten destination graphs from the six records, prepares three
 indexes and verifies all 14 registry targets before creating the annotated
 Git tag. Each legacy child index uses the
-same bytes as its primary. See [operations](operations.md#ci-and-publication)
+same bytes as its primary. On v1, the publisher writes only the nine
+primary exact, minor and major references. See [operations](operations.md#ci-and-publication)
 for the promotion and recovery rules.
 The separate REUSE compliance workflow has no job dependency in the image
 build or release gates.
 
 ## Source map
+- `scripts/local-image.sh` — local per-platform parent selection and verification
 - `Dockerfile` — base-image layer and asdf version-file generation
 - `Dockerfile.OpenCode` — v1-derived image
 - `Dockerfile.OpenCode2` — v2-derived image

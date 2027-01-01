@@ -1189,7 +1189,7 @@ digests. [RM-025](#rm-025) is next.
 
 **Kind:** feature
 
-**Status:** planned
+**Status:** in-progress
 
 **Intent:** TODO: Allow an urgent fix to ship on a previous major at the owner's
 discretion. Use the same workflow, restrict maintenance pushes to patches and
@@ -1202,9 +1202,21 @@ keep current releases untouched.
 **Sequence:** After [RM-024](#rm-024), before the U26 upgrade. No routine
 backports, recurring builds or promised support period.
 
+**Decision (2027-01-01):** The owner superseded on-demand branch creation.
+At migration, retain `v1` for U24 and use `main` for U26. Configure each
+branch's workflow explicitly. Leave `v1` dormant between urgent fixes.
+
+**Local progress (2027-01-01):** [Rehearsal](testing.md#rm-025-local-rehearsal)
+on `rm-025-v1-maintenance` covers the [publisher](../../scripts/ci/release.sh)
+at `fc1eb5a` and [local builder](../../scripts/local-image.sh) at `1ab2b0a`.
+Remote `main` and `v1.0.2` still point to `3e854fb`, before this capability.
+TODO: Verify the integrated workflow, annotated U24 tag and all three
+published indexes before starting RM-026.
+
 **Finish:** An isolated rehearsal advances only the intended older series for
-all three images. Prove that current tags and `latest` stay unchanged. A real
-emergency and a permanent branch are unnecessary.
+all three images. Prove that current tags, `latest` and legacy aliases stay
+unchanged. Verify the capability in a completed U24 release before RM-026.
+No live maintenance branch or emergency release is needed for rehearsal.
 
 ### RM-026
 
@@ -1300,6 +1312,7 @@ Runner.Server package and startup. The replacement and its verification details
 remain to be determined.
 
 ## Source map
+- `scripts/local-image.sh` — local parent verification for RM-025
 - Owner request in conversation on 2026-12-30 — Gitea Runner replacement idea
 - `updatecli.d/runner-server.yaml` — existing Runner.Server pin update
 - Owner request in conversation on 2026-12-30 — OpenCode v1 Node.js 26 roadmap idea
