@@ -80,6 +80,16 @@ setup() {
     done
 }
 
+@test "local load keeps the primary tag and removes its temporary import tag" {
+    identity_fixture
+    run load_id manifest localhost/test:latest
+    assert_success
+    local imported
+    imported=$(jq -r '.manifests[0].annotations["io.containerd.image.name"]' "$STORE/index.json")
+    assert_equal "$(cat "$STORE/tags")" "tag $output localhost/test:latest
+rmi ${imported##*/}"
+}
+
 @test "children require both the verified base context and its ordered layers" {
     identity_fixture
     parent=$(jq -r .manifest.digest "$BASE_RECORD")

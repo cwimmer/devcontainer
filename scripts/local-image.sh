@@ -32,7 +32,6 @@ for arch in "${platforms[@]}"; do
         bash scripts/ci/identity.sh ancestry "$dir/base.json" "$dir/$edition.json" "$digest"
     fi
     if [[ $arch == "$native" ]]; then
-        id=$(bash scripts/ci/identity.sh load "$dir/$edition" "$dir/$edition.json")
-        docker tag "$id" "${primary_repo[$edition]}:latest"
+        bash scripts/ci/identity.sh load "$dir/$edition" "$dir/$edition.json" "${primary_repo[$edition]}:latest"
     fi
 done

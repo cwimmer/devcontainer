@@ -8,7 +8,7 @@ setup_image_build() {
     cp "$REPO_ROOT/scripts/ci/editions.sh" "$IMAGE_REPO/scripts/ci/"
     cat > "$IMAGE_REPO/scripts/ci/identity.sh" <<'SH'
 if [[ $1 == load ]]; then
-    jq -r .manifest.digest "$3"
+    docker tag "$(jq -r .manifest.digest "$3")" "$4"
 else
     bash "$IMAGE_REPO/scripts/ci/ancestry.sh" "$@"
 fi

@@ -30,6 +30,10 @@ jq --arg name "$name" '
   [{Config:(.config|path),RepoTags:[$name],Layers:[.layers[]|path]}]' "$record" > "$tmp/manifest.json"
 tar -cf - -C "$tmp" index.json manifest.json -C "$dir" oci-layout blobs |
     docker load --platform "linux/$arch" >&2
+if [[ -n ${4-} ]]; then
+    # Local Make keeps only the primary name, even across repeated builds.
+    trap 'rm -rf "$tmp"; docker rmi "$name" >&2' EXIT
+fi
 id=$(docker image inspect "$name" | jq -er '.[0].Id')
 [[ $id =~ ^sha256:[0-9a-f]{64}$ ]]
 docker image inspect "$id" | jq -e --arg id "$id" --slurpfile r "$record" '
@@ -53,4 +57,5 @@ if ! jq -e --arg id "$id" '.manifest.digest==$id or .config.digest==$id' "$recor
       ([.manifests[] | select(.platform.os=="linux" and .platform.architecture==$x.arch) |
         [.digest,.size,.mediaType]] == [($x.manifest|[.digest,.size,.mediaType])])' "$tmp/index.json" >/dev/null
 fi
+if [[ -n ${4-} ]]; then docker tag "$id" "$4"; fi
 echo "$id"

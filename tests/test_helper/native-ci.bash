@@ -270,6 +270,7 @@ set -eu
 case $1 in
     load) tar -xf - -C "$STORE" index.json ;;
     image) cat "$STORE/inspect" ;;
+    tag|rmi) echo "$*" >> "$STORE/tags" ;;
     *) exit 42 ;;
 esac
 SH
@@ -298,7 +299,7 @@ load_id() {
         Architecture:(if $k=="wrong-platform" then "arm64" else .arch end),
         RootFS:{Layers:(if $k=="wrong-diff-ids" then [] else .diff_ids end)}}]' \
         "$BASE_RECORD" > "$STORE/inspect"
-    bash "$CI_SCRIPTS/identity.sh" load "$layout" "$BASE_RECORD"
+    bash "$CI_SCRIPTS/identity.sh" load "$layout" "$BASE_RECORD" "${@:2}"
 }
 
 load_native_workflow() {

@@ -477,8 +477,9 @@ These earlier observations establish the Git milestone and historical pull paths
 ## RM-025 local rehearsal
 
 2027-01-01, branch `rm-025-v1-maintenance`. `make test_source` passed
-54 tests. The focused workflow suite passed 16; the release, native CI,
-OpenCode and full-validation suites passed 47. The disposable Git and ORAS
+54 tests in both the normal checkout and a disposable copy with the v1
+push filter. The focused workflow suite passed 16; the release, native CI,
+OpenCode and full-validation suites passed 48 after review. The disposable Git and ORAS
 fixtures exercised the publisher at `fc1eb5a`. The main push filter stays
 `[main]`; the rehearsed copy accepts `[v1]`. The first `v2.0.0` major
 and subsequent main releases wrote 14 tags each. With main at `v2.1.1`,
@@ -507,6 +508,7 @@ verified manifest loader. With disposable scratch recipes on BuildKit
 0.30.0, both child records matched the AMD64 Base `dc3599e7846ae248` and
 ARM64 Base `ee15761085bfdcbf` respectively, including provenance, layers
 and diff IDs. Only local output tags were redirected for this check.
+The loader removed all three temporary import names after tagging.
 
 Remote HEAD and peeled `v1.0.2` were `3e854fb` on inspection. The workflow
 at that commit accepts main only. Hosted delivery remains unverified.
