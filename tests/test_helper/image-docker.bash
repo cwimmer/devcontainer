@@ -37,12 +37,6 @@ finish_operation() {
     exit 0
 }
 
-matches_platform_load() {
-    local platform=${arguments[4]-}
-    [[ "$platform" == linux/amd64 || "$platform" == linux/arm64 ]] &&
-        matches buildx build --load --platform "$platform" "$@"
-}
-
 if matches buildx inspect builder; then
     case "$failure" in
         builder-inspect|builder-create) fail 'stubbed builder inspection failure' ;;
@@ -68,22 +62,18 @@ if matches rmi "$opencode1_ref" || matches rmi "$opencode2_ref"; then
     exit 0
 fi
 
-multi=linux/amd64,linux/arm64
-if matches buildx build --platform "$multi" --tag "$base_ref" . ||
-    matches buildx build --load --tag "$base_ref" . ||
-    matches_platform_load --tag "$base_ref" .; then
-    finish_operation base-build
-fi
-if matches buildx build --platform "$multi" --tag "$opencode1_ref" -f Dockerfile.OpenCode . ||
-    matches buildx build --load --tag "$opencode1_ref" -f Dockerfile.OpenCode . ||
-    matches_platform_load --tag "$opencode1_ref" -f Dockerfile.OpenCode .; then
-    finish_operation v1-build
-fi
-if matches buildx build --platform "$multi" --pull --tag "$opencode2_ref" -f Dockerfile.OpenCode2 .; then
-    finish_operation v2-multi-build
-fi
-if matches_platform_load --pull --tag "$opencode2_ref" -f Dockerfile.OpenCode2 .; then
-    finish_operation v2-native-build
+if [[ ${1-} == tag && ${2-} == sha256:* ]]; then exit 0; fi
+if [[ ${1-} == buildx && ${2-} == build && ${3-} == --platform ]]; then
+    case ${8-} in
+        "$base_ref") finish_operation base-build ;;
+        "$opencode1_ref") finish_operation v1-build ;;
+        "$opencode2_ref")
+            if [[ ${HOST_ARCH-}/$4 == x86_64/linux/amd64 ||
+                ${HOST_ARCH-}/$4 == @(arm64|aarch64)/linux/arm64 ]]; then
+                finish_operation v2-native-build
+            fi
+            finish_operation v2-multi-build ;;
+    esac
 fi
 
 if matches run --rm "$base_ref" cat "$metadata" ||

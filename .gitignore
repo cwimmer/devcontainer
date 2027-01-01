@@ -2,6 +2,7 @@
 Dockerfile.backup
 Dockerfile.OpenCode.backup
 Dockerfile.OpenCode2.backup
+/.local-images/
 
 # Direnv configuration file
 .envrc

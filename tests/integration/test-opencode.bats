@@ -159,7 +159,6 @@ load_bats_helpers
         targets=(test test_opencode test_opencode2 test_native_opencode2)
         if [[ $arch == x86_64 ]]; then
             platform=linux/amd64
-            # These two recipes leave platform selection to Docker.
             targets+=(test_native test_native_opencode)
         elif [[ $arch == aarch64 ]]; then
             # Exercise the shared arm64 alias once.
@@ -175,17 +174,19 @@ load_bats_helpers
     done
 }
 
-@test "local children need only the published Base" {
+@test "both local children use the verified checkout Base for each architecture" {
     setup_image_build
     for file in Dockerfile.OpenCode Dockerfile.OpenCode2; do
         grep -Fx 'FROM ghcr.io/cwimmer/devcontainer:latest' "$IMAGE_REPO/$file"
     done
     run run_image_make test_opencode test_opencode2
     assert_success
-    jq -es 'map(select(.[0]=="buildx" and .[1]=="build") | .[index("--tag")+1])
-      | unique == ["ghcr.io/cwimmer/devcontainer-opencode1:latest",
-                   "ghcr.io/cwimmer/devcontainer-opencode2:latest",
-                   "ghcr.io/cwimmer/devcontainer:latest"]' "$IMAGE_LOG"
+    jq -es 'map(select(.[0]=="buildx" and .[1]=="build" and index("--build-context"))) |
+      length==4 and all(.[]; (.[index("--platform")+1]|split("/")[1]) as $arch |
+        .[index("--build-context")+1] | endswith("/"+$arch+"/base@sha256:"+$arch))' "$IMAGE_LOG"
+    BAD_BASE=true run run_image_make test_opencode test_opencode2
+    assert_failure
+    jq -es 'all(.[]; index("--build-context")==null)' "$IMAGE_LOG"
 }
 
 @test "image trace selects the detected host platform" {
@@ -224,8 +225,8 @@ assert_image_prefix() {
         assert_failure
         assert_output --partial 'Error 17'
         expected_make_image_calls "$target" linux/amd64 > "$expected"
-        count=9
-        [[ "$target" != test_native* ]] || count=8
+        count=10
+        [[ "$target" != test_native* ]] || count=9
         assert_image_prefix "$expected" "$count"
     done
 
@@ -239,11 +240,11 @@ assert_image_prefix() {
     done <<'CASES'
 test_opencode2 base-build 4
 test_native_opencode2 base-build 4
-test_opencode2 v2-multi-build 10
-test_opencode2 v2-native-build 11
-test_native_opencode2 v2-native-build 9
-test_opencode v1-build 10
-test_native_opencode v1-build 9
+test_opencode2 v2-multi-build 11
+test_opencode2 v2-native-build 12
+test_native_opencode2 v2-native-build 10
+test_opencode v1-build 11
+test_native_opencode v1-build 10
 CASES
 
     expected_make_image_calls test_native_opencode2 linux/amd64 > "$expected"
@@ -252,15 +253,15 @@ CASES
         case "$stage" in
             missing-image)
                 IMAGE_FAIL=missing-image run run_image_make HOST_ARCH=x86_64 test_native_opencode2
-                count=10 diagnostic='failed to inspect local image'
+                count=12 diagnostic='failed to inspect local image'
                 ;;
             version)
                 IMAGE_FAIL=version run run_image_make HOST_ARCH=x86_64 test_native_opencode2
-                count=12 diagnostic='version check failed'
+                count=14 diagnostic='version check failed'
                 ;;
             mismatch)
                 IMAGE_VERSION_OUTPUT=0.0.0 run run_image_make HOST_ARCH=x86_64 test_native_opencode2
-                count=12 diagnostic='version mismatch'
+                count=14 diagnostic='version mismatch'
                 ;;
         esac
         assert_failure

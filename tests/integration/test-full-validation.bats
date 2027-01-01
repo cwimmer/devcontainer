@@ -9,7 +9,7 @@ setup() {
     mkdir -p -- "$IMAGE_REPO/tests" "$BATS_TEST_TMPDIR/home"
 
     local tool executable
-    for tool in make bash sh env uname grep cut jq cmp sed dirname awk; do
+    for tool in make bash sh env uname grep cut jq cmp sed dirname awk mkdir rm; do
         executable=$(type -P "$tool") || return
         [[ "$executable" == /* ]] || executable="$PWD/$executable"
         ln -s -- "$executable" "$IMAGE_BIN/$tool"
@@ -152,10 +152,10 @@ assert_source_failure() {
         assert_full_trace linux/arm64 "$lane" "$attempted"
     done <<'CASES'
 IMAGE_FAIL=base-build|base|4|stubbed base-build failure
-IMAGE_BATS_STATUS=17|base|9|Error 17
+IMAGE_BATS_STATUS=17|base|10|Error 17
 IMAGE_FAIL=v1-build|v1|1|stubbed v1-build failure
 IMAGE_FAIL=v2-multi-build|v2|1|stubbed v2-multi-build failure
 IMAGE_FAIL=v2-native-build|v2|2|stubbed v2-native-build failure
-IMAGE_FAIL=version|v2|5|verify-opencode2: version check failed
+IMAGE_FAIL=version|v2|6|verify-opencode2: version check failed
 CASES
 }

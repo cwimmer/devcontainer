@@ -3,6 +3,24 @@ setup_image_build() {
     IMAGE_LOG="$BATS_TEST_TMPDIR/image docker calls.jsonl"
     IMAGE_BIN="$BATS_TEST_TMPDIR/image docker bin"
     mkdir -p "$IMAGE_REPO/scripts" "$IMAGE_BIN"
+    mkdir -p "$IMAGE_REPO/scripts/ci"
+    cp "$REPO_ROOT/scripts/local-image.sh" "$IMAGE_REPO/scripts/"
+    cp "$REPO_ROOT/scripts/ci/editions.sh" "$IMAGE_REPO/scripts/ci/"
+    cat > "$IMAGE_REPO/scripts/ci/identity.sh" <<'SH'
+if [[ $1 == load ]]; then
+    jq -r .manifest.digest "$3"
+else
+    bash "$IMAGE_REPO/scripts/ci/ancestry.sh" "$@"
+fi
+SH
+    cp "$REPO_ROOT/scripts/ci/identity.sh" "$IMAGE_REPO/scripts/ci/ancestry.sh"
+    # The OCI suite verifies real graphs. Give each local platform a distinct record.
+    cat > "$IMAGE_REPO/scripts/ci/oci.sh" <<'SH'
+if [[ $3 == base && ${BAD_BASE-} == true ]]; then exit 1; fi
+jq -n --arg arch "$4" --arg image "$3" '{arch:$arch,image:$image,
+  manifest:{digest:("sha256:"+$arch)},materials:[("sha256:"+$arch)],
+  layers:[{digest:$arch}],diff_ids:[$arch]}'
+SH
 
     local file
     for file in Dockerfile Dockerfile.OpenCode Dockerfile.OpenCode2 Makefile; do
@@ -68,16 +86,27 @@ expected_builder_calls() {
     image_call buildx inspect --bootstrap
 }
 
+expected_build() {
+    local platform=$1 edition=$2 file=$3 tag=$4 mode=$5
+    local dir="$IMAGE_REPO/.local-images/${platform#linux/}"
+    local -a options=()
+    if [[ $edition != base ]]; then
+        options+=(--build-context "ghcr.io/cwimmer/devcontainer:latest=oci-layout://$dir/base@sha256:${platform#linux/}")
+    fi
+    image_call buildx build --platform "$platform" --file "$file" --tag "$tag" --provenance=mode=max \
+        --output "type=oci,tar=false,compression=gzip,dest=$dir/$edition" "${options[@]}" .
+    if [[ $mode == native ]]; then image_call tag "sha256:${platform#linux/}" "$tag"; fi
+}
+
 expected_base_calls() {
-    local platform=${1-} image=ghcr.io/cwimmer/devcontainer:latest bats_pin
-    local -a native_platform=()
+    local platform=$1 image=ghcr.io/cwimmer/devcontainer:latest bats_pin other=linux/amd64
     bats_pin=$(sed -n 's/^ARG BATS_VERSION=//p' "$IMAGE_REPO/Dockerfile")
 
-    if [[ -n "$platform" ]]; then
-        image_call buildx build --platform linux/amd64,linux/arm64 --tag "$image" .
-        native_platform=(--platform "$platform")
+    if [[ ${2-} != native ]]; then
+        [[ $platform != linux/amd64 ]] || other=linux/arm64
+        expected_build "$other" base Dockerfile "$image" foreign
     fi
-    image_call buildx build --load "${native_platform[@]}" --tag "$image" .
+    expected_build "$platform" base Dockerfile "$image" native
     image_call run --rm "$image" cat /usr/local/share/asdf-tool-versions
     image_call run --rm "$image" sh -lc \
         'ln -sf /usr/local/share/asdf-tool-versions ~/.tool-versions && bats --version'
@@ -87,26 +116,25 @@ expected_base_calls() {
 }
 
 expected_variant_calls() {
-    local target=$1 platform=${2-} image
-    local -a native_platform=()
+    local target=$1 platform=$2 image other=linux/amd64
+    [[ $platform != linux/amd64 ]] || other=linux/arm64
 
     case "$target" in
         test_opencode|test_native_opencode)
             image=ghcr.io/cwimmer/devcontainer-opencode1:latest
             if [[ "$target" == test_opencode ]]; then
-                image_call buildx build --platform linux/amd64,linux/arm64 --tag "$image" -f Dockerfile.OpenCode .
-                native_platform=(--platform "$platform")
+                expected_build "$other" opencode1 Dockerfile.OpenCode "$image" foreign
             fi
-            image_call buildx build --load "${native_platform[@]}" --tag "$image" -f Dockerfile.OpenCode .
+            expected_build "$platform" opencode1 Dockerfile.OpenCode "$image" native
             image_call run --rm "$image" cat /usr/local/share/asdf-tool-versions
             image_call run --rm "$image" opencode --version
             ;;
         test_opencode2|test_native_opencode2)
             image=ghcr.io/cwimmer/devcontainer-opencode2:latest
             if [[ "$target" == test_opencode2 ]]; then
-                image_call buildx build --platform linux/amd64,linux/arm64 --pull --tag "$image" -f Dockerfile.OpenCode2 .
+                expected_build "$other" opencode2 Dockerfile.OpenCode2 "$image" foreign
             fi
-            image_call buildx build --load --platform "$platform" --pull --tag "$image" -f Dockerfile.OpenCode2 .
+            expected_build "$platform" opencode2 Dockerfile.OpenCode2 "$image" native
             expected_v2_verifier_calls "$image" "$TRACE_IMAGE_ID"
             ;;
     esac
@@ -125,7 +153,7 @@ expected_make_image_calls() {
     expected_builder_calls
     case "$target" in
         test|test_opencode|test_opencode2) expected_base_calls "$platform" ;;
-        *) expected_base_calls ;;
+        *) expected_base_calls "$platform" native ;;
     esac
     expected_variant_calls "$target" "$platform"
 }
