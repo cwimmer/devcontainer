@@ -12,7 +12,8 @@ common CLI and infrastructure tools. Dockerfile build arguments pin selected
 tool versions. The image also provides a generated `.tool-versions`-compatible
 file for asdf-managed tools.
 
-Three image recipes serve different environments:
+Main targets Ubuntu 26.04 (`:v2`); `:v1` keeps Ubuntu 24.04. The release
+series applies to all three recipes independently of the OpenCode version:
 
 - The base recipe installs shared tools, including `reuse` for checking license
   and copyright information and asdf-managed mikefarah/yq v4.

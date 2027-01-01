@@ -94,7 +94,9 @@ The [retained v1 procedure](../../CONTRIBUTING.md#retained-ubuntu-24-branch)
 changes the push filter on that branch at migration. Its separate
 `v1-image-release` queue handles patches since the last completed v1 tag.
 Every intervening commit must pass, including setup. Only the v1 exact,
-minor and major tags move; latest and legacy aliases follow main.
+minor and major tags move. Only main advances the three `latest` tags.
+The Base package's `:opencode` and `:opencode2` remain at the final
+U24 digests even after emergency releases.
 
 PRs and all dispatches stay read-only. Only eligible `cwimmer/devcontainer`
 main and configured v1 pushes can write. Manual runs bypass cache imports by default; set
@@ -110,11 +112,9 @@ readback. Pause pushes after a partial write and inspect the existing
 digests before retrying the release job with its original artifacts.
 See [activation and recovery](../../CONTRIBUTING.md#release-activation-and-recovery).
 
-Before first publication, check the package inventory and legacy anonymous
-pulls. A new package may start private; confirm linkage, grants and consumer
-pulls separately. The [rollout checklist](../../CONTRIBUTING.md#image-repository-rollout-checklist)
-gives the gates for announcing the new references and
-[Testing](testing.md#rm-023-local-verification--2026-12-30) records local evidence.
+Use the [rollout checklist](../../CONTRIBUTING.md#image-repository-rollout-checklist)
+and compare the twelve v2 references and retained U24 tags against the
+[preflight record](testing.md#rm-026-preflight--2027-01-01).
 
 The [REUSE workflow](../../.github/workflows/reuse.yaml) runs `fsfe/reuse-action@v6`
 on pushes and pull requests without a branch filter. Check its result separately:

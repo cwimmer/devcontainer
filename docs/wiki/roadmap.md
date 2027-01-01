@@ -1230,9 +1230,9 @@ No live maintenance branch or emergency release is needed for rehearsal.
 
 **Kind:** feature
 
-**Status:** planned
+**Status:** in-progress
 
-**Intent:** TODO: Move the base and both derived images to Ubuntu 26.04. Give
+**Intent:** Move the base and both derived images to Ubuntu 26.04. Give
 U24 consumers an explicit v1 selection before the normal release process
 publishes `v2.0.0`.
 
@@ -1242,6 +1242,12 @@ publishes `v2.0.0`.
 
 **Sequence:** After [RM-025](#rm-025). Keep the three package names and
 distinguish the Ubuntu transition from the two OpenCode editions.
+
+**Local progress (2027-01-01):** The owner approved the [design](../superpowers/specs/2027-01-01-rm-026-ubuntu-26-04-design.md)
+and [plan](../superpowers/plans/2027-01-01-rm-026-ubuntu-26-04.md).
+Local `345ac2b` targets U26 and `0d823ff` stops legacy promotion.
+See [preflight](testing.md#rm-026-preflight--2027-01-01). The owner
+subsequently set aside downstream consumer work. No v2 publication claimed.
 
 **Finish:** Verify the published v2 family on both architectures, a working U26
 consumer and a working U24 consumer on v1. Record the last v1 release, old
@@ -1318,6 +1324,8 @@ Runner.Server package and startup. The replacement and its verification details
 remain to be determined.
 
 ## Source map
+- `docs/superpowers/specs/2027-01-01-rm-026-ubuntu-26-04-design.md` — approved migration design
+- `docs/superpowers/plans/2027-01-01-rm-026-ubuntu-26-04.md` — implementation and verification plan
 - `scripts/local-image.sh` — local parent verification for RM-025
 - [Run 53179165723](https://github.com/cwimmer/devcontainer/actions/runs/53179165723) — RM-025 hosted U24 release
 - Owner request in conversation on 2026-12-30 — Gitea Runner replacement idea

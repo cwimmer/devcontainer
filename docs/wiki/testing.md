@@ -576,9 +576,9 @@ All images use `ghcr.io/cwimmer/`.
 | `opencode-repo-wiki-superpowers` | `devcontainer:opencode2` | Freeze on U24; propose `devcontainer-opencode2:v1` |
 | `CAD-template`, `project-cart`, `sheet-goods-cart`, `sv08-filament-runout-sensor-bracket` | `devcontainer:latest` | Will follow U26; intent unconfirmed. Propose `devcontainer:v1` if staying on U24 |
 
-No downstream edits applied or rebuilds verified. The contributor checkout
-targets U26 on main. Reconcile unconfirmed consumers and obtain acceptance
-of remaining exposure before publication.
+No downstream edits applied or rebuilds verified. The owner set aside
+further consumer work on 2027-01-01. The contributor checkout targets U26
+on main.
 
 ## Source map
 - [Public repository inventory](https://api.github.com/users/cwimmer/repos?per_page=100) — default branches checked for RM-026.

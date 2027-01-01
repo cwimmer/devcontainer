@@ -20,7 +20,7 @@ architecture-specific upstream release; the recipe adds `Runner.Server`
 and `Runner.Client` symlinks to `/usr/local/bin` and does not start the server.
 
 `Dockerfile.OpenCode` and `Dockerfile.OpenCode2` both declare
-`ghcr.io/cwimmer/devcontainer:latest` as their parent. The v1 recipe adds
+`ghcr.io/cwimmer/devcontainer:v2` as their parent on main. The v1 recipe adds
 Node.js and OpenCode v1; the v2 recipe installs standalone OpenCode v2 and does
 not add Node.js. Make builds and checks the checkout Base first and uses the
 [primary references](configuration.md#image-and-tool-versions) as local tags.
@@ -28,8 +28,9 @@ The [local builder](../../scripts/local-image.sh) exports one OCI layout per
 edition and architecture. Both children override that `FROM` key with the
 matching verified checkout Base digest. The CI ancestry and load checks
 also verify the local builds before native runtime testing.
-The configured dev container pulls the published base during rebuild; delivery
-of base changes therefore requires publication before a rebuild can use them.
+The contributor rebuild normally pulls the published major. For the first
+v2 rehearsal, Dev Containers needs a temporary local `:v2` for parent
+resolution before Buildx applies the matching OCI override.
 Runtime tests verify the installed asdf BATS core, the selected runner and
 the helper trees under `/usr/local/share` without a checkout cache. They
 share a Bash prerequisite check with `make install-dev-tools`, the configured
@@ -138,9 +139,8 @@ The edition mapping fixes the recipe and primary/legacy destinations for
 Base in one package and each child in two packages. The aggregate `build`
 check requires source and the selected matrix. The serialized release
 revalidates all ten destination graphs from the six records, prepares three
-indexes and verifies all 14 registry targets before creating the annotated
-Git tag. Each legacy child index uses the
-same bytes as its primary. On v1, the publisher writes only the nine
+indexes and verifies 12 canonical references before creating the annotated
+Git tag. Neither branch updates the two legacy U24 tags. On v1, the publisher writes only the nine
 primary exact, minor and major references. See [operations](operations.md#ci-and-publication)
 for the promotion and recovery rules.
 The separate REUSE compliance workflow has no job dependency in the image

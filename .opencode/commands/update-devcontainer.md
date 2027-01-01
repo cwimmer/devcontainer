@@ -39,12 +39,9 @@ model: github-copilot/gpt-6-luna
    build/runtime outcomes separately. "No changes" is a successful result only
    after full validation succeeds. Native checks do not establish runtime
    evidence for the other architecture.
-6. The derived-image targets separately build/check the checkout's base as a
-   prerequisite, but that local image does not supply the derived build's base.
-   The v2 build resolves `ghcr.io/cwimmer/devcontainer:latest` from the
-   published registry image. The configured v2 destination is
-   `ghcr.io/cwimmer/devcontainer:opencode2`; configured destination is not
-   evidence that publication succeeded.
+6. Both derived builds override `ghcr.io/cwimmer/devcontainer:v2` with
+   the verified checkout Base manifest for the target architecture.
+   Check ancestry before reporting either child as verified.
 7. Report per-image local tests/builds/runtime results, including failures and
    skipped checks. Keep local evidence separate from workflow/CI evidence and
    registry publication evidence. Report remote CI execution as unverified
@@ -62,10 +59,9 @@ model: github-copilot/gpt-6-luna
   earlier successful edits.
 - `make upgrade` remains pin-only and does not run tests. The remote driver and
   commit hook provide separate validation gates.
-- Image tags are `latest` (base), `opencode` (v1), and `opencode2` (v2).
-- Derived v2 builds resolve the published `latest` base; their base prerequisite
-  independently verifies the local base image and does not supply it to that
-  build.
+- Local output tags are `:latest` in `ghcr.io/cwimmer/devcontainer`,
+  `devcontainer-opencode1` and `devcontainer-opencode2`. The old `:opencode`
+  and `:opencode2` tags stay frozen on Ubuntu 24.04.
 
 ## Notes
 

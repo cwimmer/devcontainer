@@ -18,7 +18,9 @@ persists across container recreation when the same named volume is used.
 Startup reuses valid dependencies and repairs incomplete or changed setup.
 First-time setup and changed pins may need network access. If setup fails,
 check its output and restart or rebuild the container. The rebuild pulls the
-published base image. Startup checks its prerequisites before touching the
+published `ghcr.io/cwimmer/devcontainer:v2` Base on main. Before the first
+v2 publication, use the [isolated rehearsal](docs/superpowers/specs/2027-01-01-rm-026-ubuntu-26-04-design.md#one-time-operator-checklist)
+in step 5. Startup checks its prerequisites before touching the
 checkout. Setup works offline when the cache or installed tools cover all
 three Dockerfile pins. It can fetch missing or invalid tools individually
 without waiting for a new image. Source checks do not install
@@ -294,7 +296,7 @@ yields `v1.0.1`. No repository variables are needed. The workflow token
 needs package write access and permission to create Git tags.
 
 The [publisher](scripts/ci/release.sh) checks all six records, publishes
-three exact indexes, then updates series, latest and legacy tags. It reads
+three exact indexes, then updates series tags and, on main, `latest`. It reads
 back each index before creating an annotated Git tag with the commit
 subjects, run ID and three digests. A rerun already covered by the latest
 Git tag exits without changing consumer tags.
@@ -321,8 +323,19 @@ scripts, and lists the same three digests as GHCR. Stop on any discrepancy.
 Start `v1` at that tag (`git switch -c v1 v1.8.3`). If it exists, inspect
 local and remote work, fast-forward only and preserve unreleased commits.
 On **v1 only**, change `on.push.branches` in `.github/workflows/image-build.yaml`
-from `[main]` to `[v1]`. Leave the PR filter alone. Run `make test_source`
-and `bash tests/run-source-tests.sh --integration test-release.bats test-native-ci.bats`
+from `[main]` to `[v1]`. Leave the PR filter alone. In the same setup commit:
+
+- Keep the U24 Dockerfile. Set both OpenCode recipes' `FROM` to
+  `ghcr.io/cwimmer/devcontainer:v1` and match that key in `scripts/local-image.sh`
+  and `scripts/ci/native.sh`. Update recipe and build trace expectations;
+  keep the local output tags unchanged.
+- Immediately direct checkout, updates, validation and push instructions in
+  `README.md`, `CONTRIBUTING.md`, `.opencode/commands/update-devcontainer.md`
+  and the operational wiki pages to `v1` and emergency patches only. Preserve
+  historical evidence and explanations of what main controls.
+
+Run `make test_source` and
+`bash tests/run-source-tests.sh --integration test-release.bats test-native-ci.bats test-opencode.bats`
 locally. Push just this setup commit:
 
     ci: enable v1 patches [skip ci]
@@ -488,7 +501,7 @@ bash tests/run-source-tests.sh --integration test-bats.bats
 
 On GitHub, each native runner validates and runtime-tests its checkout Base
 before it builds both OpenCode editions in parallel. For each child, CI
-overrides the exact `FROM` key `ghcr.io/cwimmer/devcontainer:latest` with
+overrides the exact `FROM` key `ghcr.io/cwimmer/devcontainer:v2` with
 `oci-layout://<base-layout>@<verified-platform-manifest-digest>`. It verifies
 each child's runtime and binds the child's provenance, layers and diff IDs
 to that Base. Manual dispatch defaults to a fresh build; clear `fresh` to
@@ -537,8 +550,8 @@ or registry publication.
 
 ## Image repository rollout checklist
 
-The [five migration references](README.md#image-variants) use independent
-primary `latest` tags and retain both legacy OpenCode tags. Only a trusted
+The [three packages](README.md#image-variants) each have a `latest` tag.
+Both legacy OpenCode tags stay at their final U24 digests. Only a trusted
 `cwimmer/devcontainer` push on `main` or the configured `v1` can write to GHCR. PRs and
 all dispatches stay read-only. Each trusted architecture job stages by
 digest after all three images pass native verification, even while source
@@ -550,43 +563,27 @@ records per architecture and does not change consumer tags.
 The `main-image-release` queue covers the entire main workflow.
 Successful source, native and aggregate checks precede publication.
 The publisher checks six records and all destination graphs.
-On main it verifies three exact tags, six series aliases, three primary `latest`
-tags and two legacy aliases before creating the annotated Git tag last.
-Each legacy index matches its primary byte for byte.
+On main it verifies three exact tags, six series aliases and three `latest`
+tags before creating the annotated Git tag last. Staging child graphs in
+the Base package does not update the legacy tags.
 
 - [ ] Pass the [focused and source checks](#source-testing) and both full
   local validations above; record counts, skips and host limitations in
-  [Testing](docs/wiki/testing.md#rm-023-local-verification--2026-12-30).
-- [ ] Before publication, the owner checks the `cwimmer` package inventory:
-  confirm ownership or availability of both new names, access to the existing
-  Base package, Actions package creation policy and `packages: write` grants
-  for the workflow token. Resolve collisions and missing grants before
-  rollout. Leave unrelated packages under their current ownership.
-- [ ] With a clean Docker configuration, pull `ghcr.io/cwimmer/devcontainer:latest`,
-  `ghcr.io/cwimmer/devcontainer:opencode`, and `ghcr.io/cwimmer/devcontainer:opencode2`
-  anonymously. Stop if any existing reference fails.
+  [Testing](docs/wiki/testing.md#rm-026-preflight--2027-01-01).
+- [ ] Verify the final U24 release, retain `v1` as above and snapshot all
+  U24 and legacy digests. Rehearse the contributor rebuild with the candidate.
+- [ ] Validate the full range including the Ubuntu `Release-Bump: major`
+  and confirm the active preview gives `v2.0.0`.
 - [ ] Obtain explicit rollout authorization before pushing to `main`.
-  Record the integrated SHA, hosted U24 run URL,
+  Send one validated batch. Record the integrated SHA, hosted U26 run URL,
   required job outcomes and three primary index digests.
-- [ ] Independently read back all five indexes and their full graphs on
-  both platforms, including configs, layers, diff IDs, provenance subjects
-  and Base materials. Compare with the verified run and confirm each
-  legacy index matches its corresponding primary. Record the registry
-  results separately from the Actions outcomes.
-- [ ] Once the new packages exist, verify their actual GHCR repository
-  linkage and Actions grants. Check each edition's source label
-  `org.opencontainers.image.source=https://github.com/cwimmer/devcontainer`
-  in the published configs. A label alone does not establish linkage. New
-  packages may start private. The owner must confirm intended visibility
-  and explicitly authorize any change.
-- [ ] Test consumer access separately from publisher access. Pull all five
-  references anonymously with clean Docker configurations on both
-  architectures. Run Base runtime tests and the child version and Node.js
-  checks on the pulled identities: Node.js present with v1 and absent with v2.
-  Start a fresh disposable devcontainer from a new primary and verify its
-  tools. Record consumer and publisher evidence separately; keep legacy
-  examples available and announce the new names only after consumer checks
-  pass.
+- [ ] Independently compare each package's `v2.0.0`, `v2.0`, `v2` and
+  `latest` with the annotated tag. Check both platform manifests, configs,
+  layers, diff IDs, provenance subjects and Base materials. Compare frozen
+  aliases and U24 tags with the snapshot, accounting for authorized patches.
+  Record registry results separately from Actions outcomes.
+- [ ] Check anonymous pulls, OS and edition on both architectures and
+  rebuild the contributor container with the unmodified configuration.
 
 GHCR updates across tags are not atomic. Follow the
 [original-run recovery procedure](#release-activation-and-recovery).

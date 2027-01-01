@@ -28,7 +28,7 @@ CI installs the checkout's exact pre-commit version in its test environment.
 Startup rejects a different installed version. After a pin change, rebuild
 with the matching published base before running setup.
 
-Ubuntu 24.04 migration targets for Linux AMD64 and ARM64:
+Ubuntu 26.04 on main (`:v2`), Ubuntu 24.04 on `:v1`, for Linux AMD64 and ARM64:
 
 | Edition ID | Recipe | Primary reference | Retained compatibility reference |
 | ---------- | ------ | ----------------- | -------------------------------- |
@@ -38,8 +38,10 @@ Ubuntu 24.04 migration targets for Linux AMD64 and ARM64:
 
 The v1 recipe includes Node.js; the v2 recipe is standalone and does not.
 The OpenCode version pins and the three primary `latest` tags are independent.
-Make uses the primary references as local tags. CI defines all five
-destinations in the [edition mapping](../../scripts/ci/editions.sh).
+Make uses the primary references as local tags. CI stages and checks all
+five destinations in the [edition mapping](../../scripts/ci/editions.sh).
+Only the three primary packages receive moving tags. The compatibility
+references retain their final U24 digests.
 See the [consumer guide](../../README.md#image-variants) for existing pull
 references and the migration status.
 

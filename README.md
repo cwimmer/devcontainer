@@ -1,6 +1,8 @@
 # devcontainer
 
-Three Ubuntu 24.04 development container images for Linux AMD64 and ARM64.
+Three development container images for Linux AMD64 and ARM64.
+Choose `:v1` for Ubuntu 24.04 or, once `v2.0.0` is published, `:v2` for
+Ubuntu 26.04. All three `:latest` tags follow `main` across this transition.
 All three include [common CLI tools](#installed-tools) managed by [asdf](https://asdf-vm.com/).
 
 [Contributing](CONTRIBUTING.md)
@@ -57,16 +59,17 @@ example above to choose which updates you receive on your next pull.
 | --- | --- |
 | `:v1.0.2` | Exactly release `v1.0.2`. Use this to keep a team on the same version. |
 | `:v1.0` | The newest patch in the `1.0` series. |
-| `:v1` | The newest minor or patch release in major version `1`. |
+| `:v1` | Ubuntu 24.04, including any emergency patches. |
+| `:v2` | Ubuntu 26.04, starting with `v2.0.0`. |
 | `:latest` | The newest release from `main`, including new major versions that may introduce breaking changes. |
 
 If an emergency patch such as `v1.8.4` ships after main moves to v2,
 pull and rebuild `:v1` or `:v1.8` to receive it. Exact versions, digests
-and older minor pins such as `:v1.7` require an explicit update. `:latest`
-and both legacy OpenCode aliases stay on main. Backports are discretionary.
+and older minor pins such as `:v1.7` require an explicit update. Backports
+are discretionary.
 
 To roll back, set `image` to a previous exact release, such as
-`ghcr.io/cwimmer/devcontainer-opencode2:v1.0.1`, and rebuild the container.
+`ghcr.io/cwimmer/devcontainer-opencode2:v1.1.0`, and rebuild the container.
 Versioned images start at `v1.0.1`. Browse the [release tags](https://github.com/cwimmer/devcontainer/tags)
 for available versions.
 
@@ -85,13 +88,14 @@ this repository lists all three references. The Base image for that release is:
 
 ### Legacy OpenCode aliases
 
-Existing configurations using these aliases continue to work. Both follow
-`latest`. Use the edition-specific repository to select a version.
+At the Ubuntu 26.04 transition both aliases freeze at their final Ubuntu
+24.04 digests. They receive no further updates, including emergency patches.
+Use these replacements for U24 updates or change `:v1` to `:v2` for U26.
 
-| Legacy reference | Equivalent reference |
+| Legacy reference | Ubuntu 24.04 replacement |
 | --- | --- |
-| `ghcr.io/cwimmer/devcontainer:opencode` | `ghcr.io/cwimmer/devcontainer-opencode1:latest` |
-| `ghcr.io/cwimmer/devcontainer:opencode2` | `ghcr.io/cwimmer/devcontainer-opencode2:latest` |
+| `ghcr.io/cwimmer/devcontainer:opencode` | `ghcr.io/cwimmer/devcontainer-opencode1:v1` |
+| `ghcr.io/cwimmer/devcontainer:opencode2` | `ghcr.io/cwimmer/devcontainer-opencode2:v1` |
 
 ## Installed tools
 
