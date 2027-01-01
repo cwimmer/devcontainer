@@ -510,6 +510,22 @@ ARM64 Base `ee15761085bfdcbf` respectively, including provenance, layers
 and diff IDs. Only local output tags were redirected for this check.
 The loader removed all three temporary import names after tagging.
 
+**Full local checks:** `make test_integration` passed all 180 tests with
+the installed `svu` binary on PATH. `make test_opencode test_opencode2`
+completed the six real U24 builds. A separate `identity.sh ancestry`
+check against the exported records confirmed both children used each
+platform's Base manifest:
+
+| Platform | Checkout Base SHA-256 used by both children |
+| --- | --- |
+| linux/amd64 | `5ceada0c5d175c786ca3f8fd8784acfcc36736444bc093c1d77d7d438347996e` |
+| linux/arm64 | `2696a9bc7a5497f79246d9fbfde72e7983393ffded93e8a45ae374063dfa7e69` |
+
+Runtime checks ran on ARM64 only. Base had 11 passes and the two existing
+OpenSSH skips; both OpenCode checks passed. The full run began before the
+temporary-tag cleanup fix at `d5cca5e`; the focused Buildx check exercised
+that fix separately. The layouts under `.local-images/` are local and ignored.
+
 Remote HEAD and peeled `v1.0.2` were `3e854fb` on inspection. The workflow
 at that commit accepts main only. Hosted delivery remains unverified.
 
