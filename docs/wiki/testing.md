@@ -598,8 +598,6 @@ change and passed the 12-reference transition, nine-reference maintenance
 and frozen-alias recovery checks afterward. The active preview proposed
 `v2.0.0`. Local `v1` setup `c5697ab` starts at `5733664`, leaves the U24
 Base unchanged and passed 54 source and 42 focused integration checks.
-Neither branch has been pushed for this migration. Hosted setup, publication
-and independent release readback remain unverified.
 
 `scripts/ci/native.sh arm64 … fresh-local` built the `a78dc7e` recipes.
 Only the Dockerfile frontend and U26 upstream image were cached. The
@@ -630,10 +628,50 @@ server `29.10.2-4`. The configuration tests correctly rejected staging the
 temporary build options. Restoring the tracked configuration for the hook
 check gave 54 passing source tests; both Git hooks ran successfully.
 Recreating with the rehearsal options preserved the named-volume sentinel.
-The temporary local tag was removed and its absence verified. The published
-parent rebuild remains pending.
+The temporary local tag was removed and its absence verified.
+
+## RM-026 hosted verification — 2027-01-01
+
+The authorized setup push created `v1` at `c5697ab` directly from
+`v1.1.0`. GitHub reported zero runs for that SHA. Remote main, all release
+tags and all 23 GHCR references matched the pre-push snapshot.
+
+The single main push from `5733664` to `6b8e605ec431c6a9a5bea578ba69770edc98acdf`
+passed [run 53206472762](https://github.com/cwimmer/devcontainer/actions/runs/53206472762)
+in 24:23. Source (4:48), trusted AMD64 (17:09) and ARM64 (18:04) ran in
+parallel. Aggregate and publication (6:04) passed. Both **Validate pushed
+commit messages** and **Publish images and tag the commit** succeeded,
+complementing [RM-021's rejected push](#rm-021-local-verification--2026-12-29).
+[REUSE](https://github.com/cwimmer/devcontainer/actions/runs/53206472860) also passed.
+
+### Independent Git and registry verification
+
+Annotated `v2.0.0` object `0d81b170a92c7f976182e40071864b421832d477`
+peeled to the pushed main SHA. Anonymous GHCR reads of `v2.0.0`, `v2.0`,
+`v2` and `latest` were byte-identical within each package and matched
+the annotation, revision and run ID.
+
+| Package | Published index SHA-256 |
+| --- | --- |
+| `devcontainer` | `3043b9b431fcf9b9d9c79ba2e97933fa8d91af3c648695ff859ee917ce267ee9` |
+| `devcontainer-opencode1` | `8b691ba63d6555314705bd5bc35618e14ed92e48a3820aae06ac3bbdb1805138` |
+| `devcontainer-opencode2` | `bb7496739533e5160826c0e16974ebdee5e1b5a11323ea7669fe8eac0fa05c86` |
+
+Fetched and hashed all six Linux platform manifests, configs, attestation
+manifests and provenance statements. Verified platform, edition and subjects.
+All four child records passed `scripts/ci/identity.sh ancestry` against
+their matching Base manifest, ordered layer digests and diff IDs. The
+18 v1 image references and two legacy aliases retained their previous
+digests. No emergency patch or prior Git tag change occurred.
+
+An unmodified checkout of `v2.0.0` rebuilt the contributor container
+without build cache on ARM64. The published Base diff IDs matched its
+layer prefix. Startup completed with Ubuntu 26.04, OpenCode 2.6.7, Docker
+server `29.10.2-4` and both installed Git hooks. Disposable resources were removed.
 
 ## Source map
+- [Run 53206472762](https://github.com/cwimmer/devcontainer/actions/runs/53206472762) — native U26 verification and release.
+- [Release tag](https://github.com/cwimmer/devcontainer/releases/tag/v2.0.0) — annotated SHA and index digests.
 - [Public repository inventory](https://api.github.com/users/cwimmer/repos?per_page=100) — default branches checked for RM-026.
 - [Run 53179165723](https://github.com/cwimmer/devcontainer/actions/runs/53179165723) — `v1.1.0` hosted jobs
 - Git remote refs, `v1.1.0` annotation and anonymous GHCR manifest reads on 2027-01-01 — RM-025 release verification
@@ -728,8 +766,9 @@ parent rebuild remains pending.
 - `Dockerfile` — dependency pins and target-specific doctl archive (amd64-only on U24)
 
 ## Confidence / gaps
-- RM-026: native AMD64 validation still requires an AMD64 host. The
-  local ARM64 manifests are prepublication candidates only.
+- RM-026: AMD64 passed on the hosted native runner. Local Rosetta cross-build
+  limitations remain. Downstream repository rebuilds and rollback were
+  set aside by the owner; no downstream verification is claimed.
 - RM-026: no authenticated private repository access or other downstream
   checkouts in `/workspaces`. Nonstandard paths and indirect references
   may be missing. The historical report of a dozen consumers remains

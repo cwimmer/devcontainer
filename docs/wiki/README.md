@@ -19,8 +19,8 @@ code; each page's **Source map** links back to it.
 **2027-01-01:** [RM-025 delivered](roadmap.md#rm-025) in Ubuntu 24.04
 `v1.1.0` for all three packages. See [verified digests](testing.md#rm-025-hosted-verification)
 and [release selection](../../README.md#selecting-a-release).
-[RM-026](roadmap.md#rm-026) is in progress. See the
-[U24 baseline](testing.md#rm-026-preflight--2027-01-01).
+[RM-026](roadmap.md#rm-026) delivered Ubuntu 26.04 `v2.0.0` and closed
+the six-phase program. See the [release checks](testing.md#rm-026-hosted-verification--2027-01-01).
 
 Use the [program sequence and working agreement](roadmap.md#versioned-devcontainer-releases)
 to select one project. The briefs give prompt authors the decisions, scope

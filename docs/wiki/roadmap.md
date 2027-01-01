@@ -73,6 +73,9 @@ selected all 11 suites at that revision. [RM-022](#rm-022) adds a twelfth.
 
 ## Versioned devcontainer releases
 
+**Closed 2027-01-01:** All six phases have delivery evidence. See the
+[U26 release and independent readback](testing.md#rm-026-hosted-verification--2027-01-01).
+
 On 2026-12-28 the owner requested six separate projects. The first five
 establish the release process on Ubuntu 24.04 (U24). The sixth uses it to
 ship Ubuntu 26.04 (U26). Start this program with [RM-021](#rm-021).
@@ -1014,7 +1017,7 @@ native builds. Both architectures, `build` and `release` passed. See the
 
 **Kind:** feature
 
-**Status:** in-progress
+**Status:** delivered
 
 **Intent:** Require exactly one explicit `Release-Bump` trailer on every
 new commit, including patches. Teach coding agents the rule and share one
@@ -1052,8 +1055,12 @@ intervening local `main` commit without a `Release-Bump` declaration.
 `3601a81`. [Push run 52613582630](https://github.com/cwimmer/devcontainer/actions/runs/52613582630)
 passed checkout, file checks and both trusted builds. Message validation,
 `source` and aggregate `build` failed; `release` skipped. This demonstrates
-enforcement. The offending SHA comes from local preflight. A passing hosted
-push with enforcement and promotion remains unverified.
+enforcement. The offending SHA comes from local preflight.
+
+**Delivery (2027-01-01):** Default `main` at `6b8e605` contains `3601a81`.
+The [push range reader](../../scripts/ci/push-range.sh) and local hook use
+the shared validator. The [v2 release run](testing.md#rm-026-hosted-verification--2027-01-01)
+passed commit validation and promotion, completing the hosted evidence.
 
 **Gaps:** A compliant follow-up can publish changes from a rejected ancestor
 without repairing its message. RM-024 keeps dispatches read-only.
@@ -1230,7 +1237,7 @@ No live maintenance branch or emergency release is needed for rehearsal.
 
 **Kind:** feature
 
-**Status:** in-progress
+**Status:** delivered
 
 **Intent:** Move the base and both derived images to Ubuntu 26.04. Give
 U24 consumers an explicit v1 selection before the normal release process
@@ -1247,7 +1254,15 @@ distinguish the Ubuntu transition from the two OpenCode editions.
 and [plan](../superpowers/plans/2027-01-01-rm-026-ubuntu-26-04.md).
 Local `345ac2b` targets U26 and `0d823ff` stops legacy promotion.
 See [preflight](testing.md#rm-026-preflight--2027-01-01). The owner
-subsequently set aside downstream consumer work. No v2 publication claimed.
+subsequently set aside downstream consumer work, including rebuilds and rollback.
+
+**Delivery (2027-01-01):** Remote `v1` at `c5697ab` retains Ubuntu 24.04.
+Default `main` at `6b8e605` published the [Base](../../Dockerfile) and
+both [OpenCode 1](../../Dockerfile.OpenCode) and [OpenCode 2](../../Dockerfile.OpenCode2)
+as `v2.0.0`. The [publisher's reference list](../../scripts/ci/editions.sh)
+leaves legacy tags frozen. [Hosted and independent checks](testing.md#rm-026-hosted-verification--2027-01-01)
+verified both architectures, all canonical and retained references, ancestry
+and contributor startup. No downstream changes are claimed.
 
 **Finish:** Verify the published v2 family on both architectures, a working U26
 consumer and a working U24 consumer on v1. Record the last v1 release, old
@@ -1467,7 +1482,7 @@ remain to be determined.
   RM-021 blocked a hosted push. RM-022 delivered advisory previews.
   RM-023 delivered three packages. [RM-024](#rm-024) delivered automatic
   releases `v1.0.1` and `v1.0.2`. [RM-025](#rm-025) shipped in `v1.1.0`.
-  RM-026 remains planned.
+  [RM-026](#rm-026) shipped `v2.0.0`. Downstream work was set aside by the owner.
 
 - The owner supplied the acceptance timings and single-gate decision on
   2026-12-27. The agent’s separate runs did not reproduce that median.
