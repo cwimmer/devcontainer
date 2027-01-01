@@ -52,7 +52,7 @@ jobs:
           echo "$RUNNER_TEMP/devcontainer-precommit/bin" >> "$GITHUB_PATH"
           bash scripts/ci/updatecli-version.sh Dockerfile >> "$GITHUB_OUTPUT"
 
-      - name: Install Updatecli for source tests
+      - name: Install Updatecli for integration tests
         uses: updatecli/updatecli-action@v3.14.0
         with:
           version: ${{ steps.host_prerequisites.outputs.updatecli }}

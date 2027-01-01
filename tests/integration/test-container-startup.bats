@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 
-load 'test_helper/common'
-load 'test_helper/commit-hooks'
+load '../test_helper/common'
+load '../test_helper/commit-hooks'
 load_bats_helpers
 
 setup_file() {

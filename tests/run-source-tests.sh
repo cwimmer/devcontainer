@@ -4,42 +4,51 @@ set -euo pipefail
 # Keep outer Make options and command-line overrides out of disposable fixtures.
 unset MAKEFLAGS MFLAGS MAKELEVEL MAKEOVERRIDES GNUMAKEFLAGS MAKEFILES
 repo="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-files=(
-    "$repo/tests/test-bats-support.bats"
-    "$repo/tests/test-opencode-support.bats"
-    "$repo/tests/test-updatecli-support.bats"
-    "$repo/tests/test-devcontainer-support.bats"
-    "$repo/tests/test-validation-hooks-support.bats"
-    "$repo/tests/test-version-preview-support.bats"
-    "$repo/tests/test-container-startup-support.bats"
-    "$repo/tests/test-remote-update-support.bats"
-    "$repo/tests/test-full-validation-support.bats"
-    "$repo/tests/test-runner-server-support.bats"
-    "$repo/tests/test-native-ci-support.bats"
-    "$repo/tests/test-source-runner-support.bats"
-)
-if [[ $# == 1 && $1 == --integration ]]; then
+if [[ ${1-} == --integration ]]; then
+    shift
+    kind=integration
     files=(
+        "$repo/tests/integration/test-bats.bats"
+        "$repo/tests/integration/test-opencode.bats"
+        "$repo/tests/integration/test-updatecli.bats"
+        "$repo/tests/integration/test-version-preview.bats"
+        "$repo/tests/integration/test-container-startup.bats"
+        "$repo/tests/integration/test-remote-update.bats"
+        "$repo/tests/integration/test-full-validation.bats"
+        "$repo/tests/integration/test-runner-server.bats"
         "$repo/tests/integration/test-native-ci.bats"
         "$repo/tests/integration/test-validation-hooks.bats"
         "$repo/tests/integration/test-release.bats"
     )
-elif (( $# )); then
-    if [[ "$1" != --bats || $# -lt 2 ]]; then
-        echo "usage: run-source-tests.sh [--integration | --bats SOURCE_FILE ...]" >&2
+else
+    kind=source
+    files=(
+        "$repo/tests/test-bats-support.bats"
+        "$repo/tests/test-opencode-support.bats"
+        "$repo/tests/test-devcontainer-support.bats"
+        "$repo/tests/test-validation-hooks-support.bats"
+        "$repo/tests/test-runner-server-support.bats"
+        "$repo/tests/test-native-ci-support.bats"
+        "$repo/tests/test-source-runner-support.bats"
+    )
+    if [[ ${1-} == --bats && $# -ge 2 ]]; then
+        shift
+    elif (( $# )); then
+        echo "usage: run-source-tests.sh [--integration [FILE ...] | --bats SOURCE_FILE ...]" >&2
         exit 2
     fi
-    shift
+fi
+if (( $# )); then
     selected=()
     for argument in "$@"; do
         match=
         for file in "${files[@]}"; do
-            if [[ "$argument" == "$file" || "$argument" == "tests/${file##*/}" || "$argument" == "${file##*/}" ]]; then
+            if [[ "$argument" == "$file" || "$argument" == "${file#"$repo"/}" || "$argument" == "${file##*/}" ]]; then
                 match="$file"
             fi
         done
         if [[ -z "$match" ]]; then
-            echo "unknown source suite: $argument" >&2
+            echo "unknown $kind suite: $argument" >&2
             exit 2
         fi
         selected+=("$match")

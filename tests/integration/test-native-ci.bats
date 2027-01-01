@@ -3,10 +3,20 @@ load ../test_helper/common
 load ../test_helper/native-ci
 load_bats_helpers
 
+setup_file() {
+    load_native_workflow
+}
+
 setup() {
     bats_require_minimum_version 1.5.0
     export CI_SCRIPTS="$REPO_ROOT/scripts/ci"
     export GITHUB_RUN_ID=100 GITHUB_RUN_NUMBER=10 GITHUB_SHA=0123456789012345678901234567890123456789
+}
+
+@test "record rejects unknown builds" {
+    oci_fixture amd64
+    run record amd64 latest
+    assert_failure
 }
 
 @test "record selects runnable descriptor not first entry" {
@@ -344,4 +354,201 @@ CASES
     edit_stage_record opencode2 '.image="latest"'
     run bash "$CI_SCRIPTS/registry.sh" verify "$file" "$ledger"
     assert_failure
+}
+
+@test "source exports only the verified svu archive with exact GitVersion" {
+    cd "$BATS_TEST_TMPDIR" || return
+    mkdir -p scripts/ci bin
+    jq -er '.jobs.source.steps[4].run' "$WORKFLOW_JSON" > provision
+    echo "[[ \$1 == setup ]]" > scripts/ci/workflow-parser.sh
+    cp "$CI_SCRIPTS/setup-svu.sh" scripts/ci/
+    cat > svu <<'BASH'
+#!/bin/bash
+touch "$RUNNER_TEMP/invoked"
+[[ $1 == --version ]] || exit 1
+printf 'Other: 3.4.4\nGitVersion:    %s\nGitCommit: abc\n' "$VERSION"
+BASH
+    cat > bin/curl <<'BASH'
+#!/bin/bash
+[[ $1 == -fsSL && $2 == -o && $3 == "$RUNNER_TEMP/"* ]] || exit 1
+cp fixture.tar.gz "$3"
+BASH
+    cat > bin/sha256sum <<'BASH'
+#!/bin/bash
+read -r digest archive
+[[ $* == '-c -' && $digest == f113776c1c4c2a2a3c6e27991efaa8071aafc1ec5644fa77ff809ec69aacd5da &&
+    $archive == "$RUNNER_TEMP/"* ]] && cmp fixture.tar.gz "$archive" && [[ $DIGEST == valid ]]
+BASH
+    chmod +x bin/* svu
+    tar czf fixture.tar.gz svu
+    rm svu
+    export VERSION DIGEST RUNNER_TEMP GITHUB_PATH
+    while read -r DIGEST VERSION; do
+        RUNNER_TEMP=$(mktemp -d "$PWD/runner.XXXXXX")
+        GITHUB_PATH=$RUNNER_TEMP/path
+        : > "$GITHUB_PATH"
+        run env PATH="$PWD/bin:$PATH" bash -e provision
+        if [[ $DIGEST == valid && $VERSION == 3.4.4 ]]; then
+            assert_success
+            [[ $(wc -l < "$GITHUB_PATH") == 1 && -x "$(cat "$GITHUB_PATH")/svu" ]]
+        else
+            assert_failure
+            [[ ! -s $GITHUB_PATH ]]
+            if [[ $DIGEST == invalid ]]; then
+                [[ ! -e $RUNNER_TEMP/invoked ]]
+            fi
+        fi
+    done <<'CASES'
+valid 3.4.4
+invalid 3.4.4
+valid 3.4.40
+CASES
+}
+
+@test "only selected matrix may satisfy build; actual cancellation-aware release guard" {
+    workflow_check "$WORKFLOW_JSON"
+    export GATES="$WORKFLOW_JSON"
+    local ref event result native trusted expected repo
+    while read -r event ref repo; do
+        export GITHUB_REPOSITORY=$repo
+        expected=false native=success trusted=skipped
+        if [[ $event/$ref/$repo == push/refs/heads/main/cwimmer/devcontainer ]]; then
+            expected=true native=skipped trusted=success
+        fi
+        assert_equal "$(gate trusted "$event" "$ref" success success success false "$repo")" "$expected"
+        assert_equal "$(gate native "$event" "$ref" success success success false "$repo")" "$([[ $expected == true ]] && echo false || echo true)"
+        bash "$CI_SCRIPTS/aggregate.sh" "$event" "$ref" success "$native" "$trusted"
+        assert_equal "$(gate release "$event" "$ref" success success success false "$repo")" "$expected"
+        assert_equal "$(gate release "$event" "$ref" success success success true "$repo")" false
+        for result in failure skipped cancelled; do
+            assert_equal "$(gate build "$event" "$ref" "$result" "$trusted" failure false)" true
+            assert_equal "$(gate release "$event" "$ref" "$result" success success false "$repo")" false
+            assert_equal "$(gate release "$event" "$ref" success "$result" success false "$repo")" false
+            assert_equal "$(gate release "$event" "$ref" success success "$result" false "$repo")" false
+            run bash "$CI_SCRIPTS/aggregate.sh" "$event" "$ref" "$result" "$native" "$trusted"
+            assert_failure
+            run bash "$CI_SCRIPTS/aggregate.sh" "$event" "$ref" success skipped "$result"
+            assert_failure
+            run bash "$CI_SCRIPTS/aggregate.sh" "$event" "$ref" success "$result" skipped
+            assert_failure
+        done
+        run bash "$CI_SCRIPTS/aggregate.sh" "$event" "$ref" success success success
+        assert_failure
+    done <<'EVENTS'
+push refs/heads/main cwimmer/devcontainer
+push refs/heads/main someone/devcontainer
+push refs/tags/v1.0.0 cwimmer/devcontainer
+workflow_dispatch refs/heads/main cwimmer/devcontainer
+pull_request refs/pull/123/merge cwimmer/devcontainer
+workflow_dispatch refs/heads/feature cwimmer/devcontainer
+schedule refs/heads/main cwimmer/devcontainer
+EVENTS
+}
+
+@test "composite selects production Buildx flags from trust and fresh inputs" {
+    local step trusted fresh build original_path=$PATH
+    step=$(composite_run)
+    native_fixture arm64 cache-miss
+    for trusted in false true; do
+        for fresh in true false; do
+            # Keep build outputs and worker synchronization private to each run.
+            build="$BATS_TEST_TMPDIR/build-$trusted-$fresh"
+            cp -a "$F" "$build"
+            run env TRUSTED="$trusted" FRESH="$fresh" ARCH=arm64 F="$build" OUT="$build/out" \
+                EVENTS="$build/events" PATH="$build/bin:$original_path" bash -eo pipefail -c "$step"
+            assert_success
+            jq -es --argjson trusted "$trusted" --argjson fresh "$fresh" '
+              map(select(.argv[:2]==["buildx","build"])) | length==3 and all(.[];
+                (.argv|index("--no-cache")!=null)==$fresh and
+                (.argv|index("--cache-from")!=null)==($fresh|not) and
+                (.argv|index("--cache-to")!=null)==$trusted)' "$build/events"
+        done
+    done
+    run bash "$CI_SCRIPTS/select-cache.sh" other true
+    assert_failure
+}
+
+@test "CI provisions the checked-out pre-commit pin" {
+    cd "$BATS_TEST_TMPDIR"
+    mkdir -p scripts/ci bin
+    cp "$CI_SCRIPTS/updatecli-version.sh" scripts/ci/
+    cp "$REPO_ROOT/scripts/pre-commit-version.sh" scripts/
+    printf '%s\n' 'ARG UPDATECLI_VERSION=1.2.3' 'ARG PRE_COMMIT_VERSION=91.2.3' > Dockerfile
+    jq -er '.jobs.source.steps[1].run' "$WORKFLOW_JSON" > provision
+    export RUNNER_TEMP="$PWD" GITHUB_PATH="$PWD/path" GITHUB_OUTPUT="$PWD/output"
+    printf '#!/bin/bash\nexit 99\n' > bin/sudo
+    cp bin/sudo bin/socat
+    cat > bin/python3 <<'SH'
+#!/bin/bash
+set -eu
+[[ $* == '-m venv --help' ]] && exit 0
+[[ $1 == -m && $2 == venv ]]
+mkdir -p "$3/bin"
+printf '#!/bin/bash\necho "$*" >> installs\n' > "$3/bin/python"
+chmod +x "$3/bin/python"
+SH
+    chmod +x bin/*
+    run env PATH="$PWD/bin:$PATH" bash -e provision
+    assert_success
+    [[ $(cat installs) == '-m pip install pre-commit==91.2.3' ]]
+    rm installs
+    sed -i 's/91.2.3/bad/' Dockerfile
+    run env PATH="$PWD/bin:$PATH" bash -e provision
+    assert_failure
+    [[ ! -s installs ]]
+}
+
+@test "parser check stays offline and setup repairs only the host cache" {
+    local bin="$BATS_TEST_TMPDIR/bin" helper="$CI_SCRIPTS/workflow-parser.sh"
+    export XDG_CACHE_HOME="$BATS_TEST_TMPDIR/cache" PATH="$bin:$PATH"
+    mkdir -p "$bin" "$XDG_CACHE_HOME/devcontainer-tests"
+    touch "$XDG_CACHE_HOME/devcontainer-tests/sentinel"
+    cat > "$bin/python3" <<'SH'
+#!/usr/bin/env bash
+set -eu
+[[ $* == '-m venv --help' ]] && exit 0
+[[ $1 == -m && $2 == venv ]]
+mkdir -p "$3/bin"
+cp "$0.pip" "$3/bin/python"
+SH
+    cat > "$bin/python3.pip" <<'SH'
+#!/usr/bin/env bash
+set -eu
+[[ $* == '-m pip install yq==3.4.3' ]]
+echo install >> "$XDG_CACHE_HOME/events"
+[[ ${FAIL_PIP:-} != 1 ]]
+p=${0%/*}/yq
+cat > "$p" <<'PARSER'
+#!/bin/bash
+if [[ $1 == --version ]]; then
+    echo "yq 3.4.3"
+else
+    [[ $1 == . && $(cat) == $'on: push\nenabled: false' ]] || exit 1
+    echo '{"on":"push","enabled":false}'
+fi
+PARSER
+chmod +x "$p"
+SH
+    chmod +x "$bin"/python3*
+    run bash "$helper" check
+    assert_failure
+    assert_output --partial 'workflow-parser.sh setup'
+    [[ ! -e $XDG_CACHE_HOME/events ]]
+    FAIL_PIP=1 run bash "$helper" setup
+    assert_failure
+    run bash "$helper" check
+    assert_failure
+    bash "$helper" setup
+    local parser
+    parser=$(bash "$helper" check)
+    bash "$helper" setup
+    assert_equal "$(wc -l < "$XDG_CACHE_HOME/events")" 2
+    for broken in 'echo "yq 4"' 'exit 1'; do
+        printf '#!/bin/bash\n%s\n' "$broken" > "$parser"
+        run bash "$helper" check
+        assert_failure
+        bash "$helper" setup
+    done
+    assert_equal "$(wc -l < "$XDG_CACHE_HOME/events")" 4
+    [[ -e $XDG_CACHE_HOME/devcontainer-tests/sentinel ]]
 }

@@ -192,9 +192,9 @@ or feeds publication. The [publisher](scripts/ci/release.sh) uses Git history di
 
 Use Bash, Git, jq, GNU tools and a full checkout at `after` with the
 [exempt boundary](#push-preflight-and-recovery) reachable from `before`.
-Provision `svu` **3.4.4** locally for source tests and active increments.
+Provision `svu` **3.4.4** locally for integration tests and active increments.
 If installed through asdf without a local selection, export
-`ASDF_SVU_VERSION=3.4.4`. Startup and source tests do not install it.
+`ASDF_SVU_VERSION=3.4.4`. Startup and tests do not install it.
 
 This example treats the last first-parent step as a hypothetical push.
 For an actual push or rerun use the original payload's `repository.full_name`,
@@ -321,42 +321,35 @@ env -u SKIP pre-commit run --all-files
 
 This runs only the file stage. Use the separate message and range checks above.
 
-Run `make test_integration` for the offline suites in
-[`tests/integration`](tests/integration). They exercise native builds and
-registry staging, installed hooks and push histories in disposable Git
-repositories, and a successful release with simulated services. They use
-the same BATS cache and external-command guards as `make test_source`.
-Local pre-commit skips this suite. The hosted `source` job runs it separately
-after file checks and any push validation.
+`make test_source` checks Dockerfiles, devcontainer settings, workflow and
+edition policy, package metadata, commit messages and test selection.
+Keep direct checks of files or individual validators here.
 
-`make test_source` runs the source BATS suites, including source contracts
-and mocked updater/Docker orchestration. It needs no Python test venv and
-never builds, pulls, or runs images. For full
-image validation, see [Image builds and full validation](#image-builds-and-full-validation).
-Source tests record each Make upgrade route, run native Updatecli against
-local release fixtures for all 22 pins and check GitHub Actions discovery.
-Built-base tests compare the installed `gh` package with `GH_VERSION` and
-check that `file` identifies text and ELF binaries.
+`make test_integration` exercises combinations of tools and scripts in
+[`tests/integration`](tests/integration). This includes BATS provisioning,
+Updatecli, startup, Git histories and hooks, Runner.Server probes, Make and
+Docker orchestration, registry staging and release publication. Provision
+[`svu` for version previews](#image-version-preview) first. Local pre-commit
+skips these tests. Hosted CI runs them after file and applicable push checks.
 
-Run a focused source BATS suite if needed:
+Both targets use the same offline BATS cache and external-command guards.
+Neither builds, pulls or runs real images. For live image checks, see
+[Image builds and full validation](#image-builds-and-full-validation).
+
+To run selected suites, choose the command for their directory:
 
 ```sh
-# Image recipes and Docker command traces
+# Source checks
 bash tests/run-bats.sh tests/test-opencode-support.bats
-# Upgrade routes, selection policies and failure handling
-bash tests/run-bats.sh tests/test-updatecli-support.bats
-# Equivalent to the former combined OpenCode suite
-bash tests/run-bats.sh tests/test-opencode-support.bats tests/test-updatecli-support.bats
 bash tests/run-bats.sh tests/test-devcontainer-support.bats
-# Direct commit-message validation; installed hooks run in make test_integration
 bash tests/run-bats.sh tests/test-validation-hooks-support.bats
-bash tests/run-bats.sh tests/test-version-preview-support.bats
-bash tests/run-bats.sh tests/test-container-startup-support.bats
-bash tests/run-bats.sh tests/test-remote-update-support.bats
-bash tests/run-bats.sh tests/test-full-validation-support.bats
 bash tests/run-bats.sh tests/test-runner-server-support.bats
 bash tests/run-bats.sh tests/test-native-ci-support.bats
 bash tests/run-bats.sh tests/test-bats-support.bats tests/test-source-runner-support.bats
+
+# Integration checks: use repository paths or basenames
+bash tests/run-source-tests.sh --integration tests/integration/test-updatecli.bats
+bash tests/run-source-tests.sh --integration test-opencode.bats test-full-validation.bats
 ```
 
 `run-bats.sh` accepts explicit source-suite filenames, not runtime files or
@@ -388,16 +381,17 @@ propagation. Follow the [testing philosophy](AGENTS.md#testing-philosophy) for
 new checks. The Native CI source suite uses `tests/test_helper/native-workflow.jq`
 to check workflow policy, integration routing and release gates. The release
 smoke test uses private registry data and tag history. Hosted queues and live
-publication require separate verification. The Runner.Server suite exercises the same Bash/jq
-package checks as the base image, using offline x64 and arm64 fixtures. It also
-uses the installed Go compiler to test the startup and shutdown probe with
+publication require separate verification. The Runner.Server source suite exercises
+the same Bash/jq package checks as the base image using offline x64 and arm64
+fixtures. Its integration suite uses Go to test the startup and shutdown probe with
 disposable processes and loopback HTTP. The retry test checks the responses
 sent by the fixture separately from the final error: a deadline can interrupt
 the last request before a 503 reaches the probe. These checks run without
 downloading modules or a toolchain.
 
-Source BATS files are explicitly selected from `tests/test-*-support.bats`;
-the source runner suite compares the default selection against that inventory
+Register source files from `tests/test-*-support.bats` and integration files
+from `tests/integration/*.bats` in `tests/run-source-tests.sh`.
+The source runner suite compares both selections against those inventories
 and checks failures, Make isolation, and blocked external commands in a
 disposable checkout. The existing BATS support suite independently checks
 that the focused wrapper can select the source runner suite and forwards
@@ -442,7 +436,7 @@ focused wrapper share this cache. To run the offline fixture regression after
 normal setup:
 
 ```sh
-bash tests/run-bats.sh tests/test-bats-support.bats
+bash tests/run-source-tests.sh --integration test-bats.bats
 ```
 
 ## Image builds and full validation

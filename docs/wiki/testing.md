@@ -21,26 +21,26 @@ check` for an offline check and replace `check` with `setup` to repair it.
 
 `make test_source` verifies the BATS cache and runs the source suites listed in
 [`tests/run-source-tests.sh`](../../tests/run-source-tests.sh) without using a
-Python test venv. The dedicated devcontainer suite checks the config,
-including the OpenCode v2 storage mount, and the feature lock with jq. Other
-checks cover Runner.Server package identity with x64 and arm64 fixtures and
-its Go probe with local HTTP and child-process fixtures,
-workflow contracts, native Updatecli manifests with local release
-fixtures, pin-only Make routing on success and failure, and mocked Docker
-orchestration. A Bash recorder logs every attempted OpenCode fixture call as a
-JSONL argument array and rejects unrecognized calls. The suite compares the
-complete traces with jq for the six Make image targets and the v2 verifier,
-including default host architecture selection and the last attempted call on
-failure. Full-validation BATS cases reuse the recorder with a stubbed
-pre-commit and real Make. These tests do not build/run/pull images or access
-real version APIs.
-Unmocked Docker/curl/wget calls are denied and logged; even swallowed failures
-fail the outer runner.
+Python test venv. These tests check Dockerfile declarations, devcontainer
+configuration and feature locks, workflow policy, package metadata, message
+validation and test selection. They use direct checks and isolated inputs.
+The source and integration runners both reject unmocked Docker, curl and
+wget calls, even when a test swallows the command failure.
 
 ## Offline integration tests
 
-`make test_integration` passes `--integration` to the same runner and runs:
+`make test_integration` passes `--integration` to the same runner. For a
+focused run, append registered integration paths or basenames, for example
+`bash tests/run-source-tests.sh --integration test-updatecli.bats`.
+Use the integration target for cases that combine tools or scripts:
 
+- BATS provisioning and repair, container startup and the remote update driver.
+- Native Updatecli runs and Make upgrade routes against local fixtures.
+- Version previews against disposable Git histories with `svu`.
+- Runner.Server Go probes using loopback HTTP and child processes.
+- OpenCode image commands and serial and parallel `test_all` runs using
+  recording Docker stubs. These check platform selection, image identity,
+  command order and failure propagation without building images.
 - [Native CI](../../tests/integration/test-native-ci.bats): OCI identity,
   simulated native builds, registry staging and readback.
 - [Validation hooks](../../tests/integration/test-validation-hooks.bats):
@@ -62,14 +62,14 @@ the `source` job to succeed.
 Register new integration suites in the runner's `--integration` selection.
 The runner tests compare each selection with its directory's BATS files.
 
-## Source suite coverage
+## Suite details
 
 The Updatecli suite records all 23 Make routes and exercises native updates
 for 22 pins against local fixtures. Actions uses manifest discovery only.
 Tests compare entire fixture trees, including unrelated edits and backups.
 Pre-commit represents preview and repeat behavior. Go exercises refused
 transport, kubectl follows a local redirect and npm uses a loopback registry.
-The OpenCode image suite runs independently. Both run in `make test_source`.
+The OpenCode image command suite runs independently. Both run in `make test_integration`.
 Before changing `HOME`, `native_updatecli_binary` resolves Updatecli through
 asdf using an explicit `ASDF_UPDATECLI_VERSION` or the installed image's
 generated defaults when available. Without asdf it uses `updatecli` on `PATH`.
@@ -92,7 +92,7 @@ the container to repair the BATS cache. The cache parent defaults to
 `DEVCONTAINER_BATS_LIB_PATH`; built-image tests use `/usr/local/share`.
 
 The [BATS tools command](../../CONTRIBUTING.md#standalone-bats-setup-and-check)
-provisions just the three BATS tools without a venv. The existing BATS support
+provisions just the three BATS tools without a venv. The BATS integration
 suite uses disposable offline fixtures to check per-tool reuse, rejection of
 damaged installations even with a good cache, pinned local clones, nested
 helper loading, cache repair, Git isolation and concurrent setup.
@@ -156,7 +156,7 @@ and checks aggregate failure despite successful trusted builds. The
 check checkout depth, event bindings, step order, cancellation, checkout
 and push guards, and release dependencies. These are offline checks.
 
-The [preview suite](../../tests/test-version-preview-support.bats) needs
+The [preview suite](../../tests/integration/test-version-preview.bats) needs
 locally provisioned `svu` 3.4.4. See the [offline example](../../CONTRIBUTING.md#image-version-preview).
 Disposable histories exercise real increments, merge ancestry, incomplete
 inventories, recovery and replay. The suite compares repository and home
@@ -474,7 +474,7 @@ These earlier observations establish the Git milestone and historical pull paths
 - `scripts/ci/version-preview.sh` — offline command
 - `scripts/ci/release-history.sh` — inventory and baseline
 - `tests/integration/test-release.bats` — offline publication smoke test
-- `tests/test-version-preview-support.bats` — version, retry and write checks
+- `tests/integration/test-version-preview.bats` — version, retry and write checks
 - `tests/test_helper/version-preview.bash` — disposable histories and command guards
 - `docs/wiki/roadmap.md` — source suite closeout, single-gate decision and RM-027 acceptance criteria
 - Owner’s 2026-12-27 acceptance report and agent’s 2026-12-26 Phase 3 logs — separate local measurements
@@ -489,7 +489,8 @@ These earlier observations establish the Git milestone and historical pull paths
 - `tests/run-image-tests.sh` — image-only BATS runner
 - `tests/runtime/test-base-runtime.bats` — installed tools, selected runner and downstream CLI checks
 - `tests/runtime/test-ssh-pqc.bats` — OpenSSH algorithm checks and skip condition
-- `tests/test-runner-server-support.bats` — offline package and Go probe scenarios
+- `tests/test-runner-server-support.bats` — offline package checks
+- `tests/integration/test-runner-server.bats` — Go probe scenarios
 - `tests/test_helper/runner-server-package.bash` — shared Runner.Server package gate
 - `tests/test_helper/runner-server-go.bash` — offline build and Go test setup for BATS
 - `tests/test_helper/runner-server-http.go` — strict bounded connection-data response check
@@ -500,15 +501,17 @@ These earlier observations establish the Git milestone and historical pull paths
 - `scripts/pre-commit-version.sh` — exact version shared with host CI
 - `scripts/ci/workflow-parser.sh` — parser setup and offline check
 - `.devcontainer/devcontainer.json` — startup lifecycle and image pull
-- `tests/test-container-startup-support.bats` — startup failure, checkout isolation, and hook preservation scenarios
+- `tests/integration/test-container-startup.bats` — startup failure, checkout isolation, and hook preservation scenarios
 - `tests/test_helper/common.bash` — portable helper resolution
 - `tests/test_helper/deny-external.sh` — fail-closed external command guard
 - `scripts/bats-tools.sh` — standalone BATS setup and offline verification
-- `tests/test-bats-support.bats` — BATS wiring, standalone setup and independent focused runner selection
+- `tests/test-bats-support.bats` — independent focused runner selection
+- `tests/integration/test-bats.bats` — BATS provisioning and cache repair
 - `tests/test_helper/bats-tools.bash` — isolated local Git, installed tool and nested BATS fixtures
-- `tests/test-opencode-support.bats` — ordered image and verifier traces
-- `tests/test-updatecli-support.bats` — native Updatecli and Make routing
-- `tests/test-full-validation-support.bats` — offline serial and parallel Make graph, source gate, image identity, and failure propagation
+- `tests/test-opencode-support.bats` — Dockerfile declarations
+- `tests/integration/test-opencode.bats` — ordered image and verifier traces
+- `tests/integration/test-updatecli.bats` — native Updatecli and Make routing
+- `tests/integration/test-full-validation.bats` — offline serial and parallel Make graph, source gate, image identity, and failure propagation
 - `tests/test_helper/image-build.bash` — Docker fixture and UTF-8 JSONL argument-array comparison
 - `tests/test_helper/image-docker.bash` — strict Bash Docker recorder for OpenCode and full-validation scenarios
 - `tests/test_helper/github-latest-updatecli.bash` — GitHub and PyPI JSON fixtures and Updatecli argument recorder
@@ -530,7 +533,7 @@ These earlier observations establish the Git milestone and historical pull paths
 - `tests/test_helper/native-docker.bash` — offline native command recorder
 - `tests/test_helper/native-oras.bash` — offline per-package registry fixture
 - `scripts/update-devcontainer.sh` — remote update-and-validation driver
-- `tests/test-remote-update-support.bats` — offline remote sequence and failure propagation
+- `tests/integration/test-remote-update.bats` — offline remote sequence and failure propagation
 - `scripts/verify-opencode2.sh` — actual v2 pin/runtime verification
 - `.github/workflows/image-build.yaml` — file and push checks, image tests and publication
 - `scripts/ci/aggregate.sh` — required source and selected matrix results

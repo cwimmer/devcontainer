@@ -25,7 +25,7 @@ confidence: high
 | [Edition mapping](../../scripts/ci/editions.sh) | Edition IDs, recipes, primary and legacy destinations, and promotion order |
 | `updatecli.d/` | Native tool-version discovery and pin-update manifests |
 | `tests/` | BATS source, offline integration and image runtime tests with Bash and Go helpers |
-| `tests/integration/` | Native CI, installed hooks, push histories and release publication via `make test_integration` |
+| `tests/integration/` | Provisioning, startup, Git, upgrades, probes, simulated image builds and releases via `make test_integration` |
 | `tests/runtime/` | Base image checks and the [OpenSSH algorithm tests](../../tests/runtime/test-ssh-pqc.bats) skipped pending [RM-027](roadmap.md#rm-027) |
 | `docs/` | Design records, requests, plans, and the repository wiki |
 | `superpowers` | Git submodule pointing to `obra/superpowers`; its files are maintained in that separate repository |
@@ -37,7 +37,7 @@ confidence: high
 | [Push driver](../../scripts/ci/validate-push.sh) | Validates stored messages through the shared [range reader](../../scripts/ci/push-range.sh) |
 | [Publisher](../../scripts/ci/release.sh) | Calculates a version, publishes and verifies indexes, and tags Git |
 | [Version calculator](../../scripts/ci/version-preview.sh) | Reads JSON offline and checks [release history](../../scripts/ci/release-history.sh) |
-| [Preview suite](../../tests/test-version-preview-support.bats) | Exercises disposable histories and real `svu` increments |
+| [Preview suite](../../tests/integration/test-version-preview.bats) | Exercises disposable histories and real `svu` increments |
 
 The image and version-management relationships are summarized in
 [architecture](architecture.md). Test entry points are listed in
@@ -76,7 +76,8 @@ The image and version-management relationships are summarized in
 - `tests/run-image-tests.sh` — discovers `tests/runtime/*.bats` in the built base image
 - `tests/runtime/test-base-runtime.bats` — prerequisites, BATS and helpers, gh package pin, file identification, Python tools, Updatecli, yq and Runner.Server
 - `tests/runtime/test-ssh-pqc.bats` — OpenSSH key exchange and signature algorithm checks
-- `tests/test-runner-server-support.bats` — Runner.Server package and probe fixtures
+- `tests/test-runner-server-support.bats` — Runner.Server package checks
+- `tests/integration/test-runner-server.bats` — Go probe fixtures
 - `tests/test_helper/runner-server-package.bash` — shared Runner.Server package verification
 - `tests/test_helper/runner-server-go.bash` — offline native Go commands for Runner.Server
 - `tests/test_helper/runner-server-http.go` — one bounded connection-data request
@@ -85,17 +86,19 @@ The image and version-management relationships are summarized in
 - `tests/test_helper/runner-server-probe_test.go` — offline lifecycle scenarios with real subprocesses
 - `scripts/image-prerequisites.sh` — shared startup and runtime prerequisite gate
 - `scripts/pre-commit-version.sh` — Dockerfile pin reader for startup and CI
-- `tests/test-container-startup-support.bats` — disposable-checkout startup scenarios
+- `tests/integration/test-container-startup.bats` — disposable-checkout startup scenarios
 - `tests/test-validation-hooks-support.bats` — direct validator and parser checks
 - `tests/integration/test-validation-hooks.bats` — staged changes, installed hooks and push histories
 - `tests/integration/test-release.bats` — publication smoke test
 - `scripts/update-devcontainer.sh` — deterministic remote update-and-test driver
-- `tests/test-remote-update-support.bats` — offline remote sequence and failure propagation
-- `tests/test-bats-support.bats` — BATS wiring, standalone setup and independent focused runner selection
+- `tests/integration/test-remote-update.bats` — offline remote sequence and failure propagation
+- `tests/test-bats-support.bats` — independent focused runner selection
+- `tests/integration/test-bats.bats` — standalone provisioning and cache checks
 - `tests/test_helper/bats-tools.bash` — isolated BATS provisioning fixtures
-- `tests/test-opencode-support.bats` — image recipes and ordered image and verifier call traces
-- `tests/test-updatecli-support.bats` — Updatecli executable selection, upgrade routes and native policies
-- `tests/test-full-validation-support.bats` — full Make dependency and failure checks in an isolated checkout
+- `tests/test-opencode-support.bats` — image recipes
+- `tests/integration/test-opencode.bats` — ordered image and verifier call traces
+- `tests/integration/test-updatecli.bats` — Updatecli executable selection, upgrade routes and native policies
+- `tests/integration/test-full-validation.bats` — full Make dependency and failure checks in an isolated checkout
 - `tests/test-devcontainer-support.bats` — dedicated devcontainer configuration and lock suite
 - `tests/test_helper/devcontainer-contract.jq` — v2 configuration and lock contract
 - `tests/test-source-runner-support.bats` — source selection, stage failures, and offline runner boundaries
@@ -122,7 +125,7 @@ The image and version-management relationships are summarized in
 - `scripts/ci/push-range.sh` — shared all-parent walk
 - `scripts/ci/version-preview.sh` — offline CLI
 - `scripts/ci/release-history.sh` — tag inventory, lineage and completion
-- `tests/test-version-preview-support.bats` — preview contract
+- `tests/integration/test-version-preview.bats` — preview contract
 - `tests/test_helper/version-preview.bash` — disposable preview fixtures
 
 ## Confidence / gaps

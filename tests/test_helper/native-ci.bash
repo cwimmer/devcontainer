@@ -300,3 +300,15 @@ load_id() {
         "$BASE_RECORD" > "$STORE/inspect"
     bash "$CI_SCRIPTS/identity.sh" load "$layout" "$BASE_RECORD"
 }
+
+load_native_workflow() {
+    WORKFLOW_YQ=$(bash "$REPO_ROOT/scripts/ci/workflow-parser.sh" check) || return 1
+    export WORKFLOW_YQ
+    export WORKFLOW_JSON="$BATS_FILE_TMPDIR/workflow.json" COMPOSITE_JSON="$BATS_FILE_TMPDIR/composite.json"
+    "$WORKFLOW_YQ" . "$REPO_ROOT/.github/workflows/image-build.yaml" > "$WORKFLOW_JSON" || return
+    "$WORKFLOW_YQ" . "$REPO_ROOT/.github/actions/native-image/action.yml" > "$COMPOSITE_JSON" || return
+    local document
+    for document in "$WORKFLOW_JSON" "$COMPOSITE_JSON"; do
+        jq -se 'length == 1 and (.[0] | type == "object")' "$document" >/dev/null || return
+    done
+}

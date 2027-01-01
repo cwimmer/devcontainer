@@ -117,7 +117,7 @@ After verification, name [RM-023](../roadmap.md#rm-023) as next and stop.
 - `CONTRIBUTING.md` — examples and result contract.
 - `scripts/ci/version-preview.sh` — outcomes and active increments.
 - `scripts/ci/release-history.sh` — completed endpoints and replay.
-- `tests/test-version-preview-support.bats` — offline acceptance cases.
+- `tests/integration/test-version-preview.bats` — offline acceptance cases.
 - `.github/workflows/image-build.yaml` — push inputs, checkout and dispatch paths.
 - `scripts/ci/release.sh` — publisher using Git history.
 - `scripts/ci/release.jq` — current run, commit and platform validation.

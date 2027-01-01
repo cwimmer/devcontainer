@@ -64,7 +64,7 @@ owner's 2026-12-18 decisions were implemented or superseded.
 this resolves the Phase 4 decision. No Phase 4 implementation is needed.
 
 On local `main`, Phase 1 (`cba2dbd`) retired obsolete checks. Phase 2
-(`5aea946`) consolidated [Updatecli scenarios](../../tests/test-updatecli-support.bats).
+(`5aea946`) consolidated [Updatecli scenarios](../../tests/integration/test-updatecli.bats).
 Phase 3 (`d408c75`) reduced repeated fixture setup and workflow parsing in
 [native CI tests](../../tests/test-native-ci-support.bats) and separated
 [Runner.Server retry checks](../../tests/test_helper/runner-server-probe_test.go)
@@ -297,7 +297,7 @@ cannot install into parent or inherited repositories.
 
 **Delivery:** Verified on local `main` on 2026-12-19 at merge commit `b3d6828`
 (implementation commits `ca0c9a2`, `91dc70b`, and `2457219`). The
-[startup BATS suite](../../tests/test-container-startup-support.bats) replaced
+[startup BATS suite](../../tests/integration/test-container-startup.bats) replaced
 `tests/test_container_setup.py`. The [source runner](../../tests/run-source-tests.sh)
 and [selection test](https://github.com/cwimmer/devcontainer/blob/b3d68289a17f4c6d5696666d2c172a61fbf14686/tests/test_validation_contracts.py) registered it at that revision. The
 [base runtime suite](../../tests/runtime/test-base-runtime.bats) now runs the
@@ -344,7 +344,7 @@ stages the intended files and validates unchanged pins. Failures stop later work
 Make routing commit `42c4801`. The [OpenCode suite](../../tests/test-opencode-support.bats)
 guards aggregate and all eighteen individual upgrade routes on success and
 failure; native Updatecli checks still verify pin edits. The
-[remote-update BATS suite](../../tests/test-remote-update-support.bats) replaced
+[remote-update BATS suite](../../tests/integration/test-remote-update.bats) replaced
 `RemoteUpdateTests` in `tests/test_validation_contracts.py`.
 The new suite checks the unchanged path and all seven failure points, including
 the exact arguments, checkout root, and propagated exit status. At `cc777e0`,
@@ -473,7 +473,7 @@ isolates inherited Make overrides and checks the actual image references.
 **Delivery:** Verified on local `main`, GitHub's default branch, on
 2026-12-21 at merge commit `1519d7b7df04ed4b7bf4d1e8220757e767dc10da` (coverage
 `305c1ae`, fixture retirement `bb77fb6`). The
-[full-validation suite](../../tests/test-full-validation-support.bats) uses
+[full-validation suite](../../tests/integration/test-full-validation.bats) uses
 real Make with [shared expectations and fixture setup](../../tests/test_helper/image-build.bash)
 and the [Bash Docker recorder](../../tests/test_helper/image-docker.bash).
 The [OpenCode suite](../../tests/test-opencode-support.bats) retains standalone
@@ -1320,7 +1320,7 @@ remain to be determined.
 - `scripts/ci/version-preview.sh` — offline calculation
 - `scripts/ci/release-history.sh` — verified tag history
 - `docs/superpowers/specs/2026-12-31-rm-024-continuous-releases-design.md` — RM-023 evidence and RM-024 gates
-- `tests/test-version-preview-support.bats` — twelfth source suite
+- `tests/integration/test-version-preview.bats` — version preview and Git history scenarios
 - [Run 52720218539](https://github.com/cwimmer/devcontainer/actions/runs/52720218539) — trusted RM-022 run at `b9035c1`
 - `docs/wiki/briefs/rm-023-image-repositories.md` — RM-023 scope and verification
 - `docs/superpowers/specs/2026-12-30-rm-023-image-repositories-design.md` — RM-022 prerequisite and RM-023 design
@@ -1338,7 +1338,7 @@ remain to be determined.
 - `AGENTS.md` — testing policy
 - `docs/superpowers/specs/2026-12-26-source-suite-rationalization-design.md` — performance objective and Phase 4 decision criteria
 - `docs/wiki/testing.md` — owner acceptance measurements and separate agent verification
-- `tests/test-updatecli-support.bats` — consolidated upgrade and transport checks
+- `tests/integration/test-updatecli.bats` — consolidated upgrade and transport checks
 - `docs/superpowers/specs/2026-12-18-bats-first-design.md` — scope and test decisions
 - `docs/superpowers/specs/2026-12-21-docs-only-source-hook-design.md` — later deletion-only behavior
 - `docs/superpowers/specs/2026-12-23-rm-018-ruff-removal-design.md` — inventory and acceptance boundaries
@@ -1368,7 +1368,8 @@ remain to be determined.
 - `docs/superpowers/specs/2026-12-23-rm-015-source-runner-design.md` — approved runner regression scope
 - `docs/superpowers/plans/2026-12-23-rm-015-source-runner.md` — fixture migration and verification steps
 - `scripts/bats-tools.sh` — installed verification, per-tool reuse and checkout cache checks
-- `tests/test-bats-support.bats` — standalone setup and independent focused runner selection
+- `tests/test-bats-support.bats` — independent focused runner selection
+- `tests/integration/test-bats.bats` — standalone setup and cache checks
 - `tests/test_helper/bats-tools.bash` — disposable toolchain and Git fixtures
 - `CONTRIBUTING.md` — focused validation command
 - `tests/run-source-tests.sh` — current source selection and guards
@@ -1387,21 +1388,23 @@ remain to be determined.
 - `tests/test-devcontainer-support.bats` — live configuration and lock scenarios
 - `tests/test_helper/devcontainer-contract.jq` — live configuration and lock expectations
 - `tests/integration/test-validation-hooks.bats` — disposable-repository commit protection
-- `tests/test-container-startup-support.bats` — startup stages and isolated checkout scenarios
+- `tests/integration/test-container-startup.bats` — startup stages and isolated checkout scenarios
 - `tests/runtime/test-base-runtime.bats` — built-base prerequisite, tool, and Runner.Server checks
 - `tests/runtime/test-ssh-pqc.bats` — RM-027 algorithm checks and current skip
-- `tests/test-runner-server-support.bats` — offline Runner.Server package and probe fixtures
+- `tests/test-runner-server-support.bats` — offline Runner.Server package checks
+- `tests/integration/test-runner-server.bats` — Runner.Server probe fixtures
 - `tests/test_helper/runner-server-package.bash` — shared Runner.Server package gate
 - `tests/test_helper/runner-server-go.bash` — offline native Go commands for BATS
 - `tests/test_helper/runner-server-http.go` — bounded connection-data response validation
 - `tests/test_helper/runner-server-http_test.go` — offline wire response and deadline regressions
 - `tests/test_helper/runner-server-probe.go` — isolated apphost lifecycle
 - `tests/test_helper/runner-server-probe_test.go` — offline retries, early exits and shutdown regressions
-- `tests/test-opencode-support.bats` — shared Updatecli lookup, Make and ordered image verifier contracts
-- `tests/test-full-validation-support.bats` — full Make graph and source failure contract
+- `tests/test-opencode-support.bats` — Dockerfile declarations
+- `tests/integration/test-opencode.bats` — Make and ordered image verifier contracts
+- `tests/integration/test-full-validation.bats` — full Make graph and source failure contract
 - `tests/test_helper/image-build.bash` — Docker fixture and jq comparison of complete argument traces
 - `tests/test_helper/image-docker.bash` — recording Docker executable for OpenCode and full-validation BATS
-- `tests/test-remote-update-support.bats` — exact remote sequence and failure propagation
+- `tests/integration/test-remote-update.bats` — exact remote sequence and failure propagation
 - `scripts/update-devcontainer.sh` — remote update orchestration under test
 - `.opencode/commands/update-devcontainer.md` — remote update and validation instructions
 - `.pre-commit-config.yaml` — configured source, lint and message hooks

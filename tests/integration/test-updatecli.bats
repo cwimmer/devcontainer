@@ -1,11 +1,11 @@
 #!/usr/bin/env bats
 
-load 'test_helper/common'
-load 'test_helper/opencode-updatecli'
-load 'test_helper/opencode2-updatecli'
-load 'test_helper/github-latest-updatecli'
-load 'test_helper/final-individual-updatecli'
-load 'test_helper/aggregate-updatecli'
+load '../test_helper/common'
+load '../test_helper/opencode-updatecli'
+load '../test_helper/opencode2-updatecli'
+load '../test_helper/github-latest-updatecli'
+load '../test_helper/final-individual-updatecli'
+load '../test_helper/aggregate-updatecli'
 load_bats_helpers
 
 # Resolve before fixtures change HOME and move outside the checkout.

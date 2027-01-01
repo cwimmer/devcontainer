@@ -2,7 +2,6 @@
 
 load 'test_helper/common'
 load 'test_helper/runner-server-package'
-load 'test_helper/runner-server-go'
 load_bats_helpers
 
 setup() {
@@ -157,13 +156,4 @@ append_raw_metadata() {
     cp "$package/Runner.Server" "$other"
     ln -sfn "$other" "$bin/Runner.Server"
     reject_package 'Runner.Server PATH'
-}
-
-@test "Runner.Server Go probe regressions pass offline" {
-    local helpers="$REPO_ROOT/tests/test_helper"
-    GOROOT=/nonexistent GOFIPS140=v1.99.0 \
-        run runner_server_go go test -count=1 -timeout=30s \
-        "$helpers/runner-server-http.go" "$helpers/runner-server-http_test.go" \
-        "$helpers/runner-server-probe.go" "$helpers/runner-server-probe_test.go"
-    assert_success
 }

@@ -39,6 +39,16 @@ setup() {
     assert_runner_bats_args --unordered "${expected[@]}"
 }
 
+@test "focused integration runs accept only registered integration suites" {
+    run run_source_runner run-source-tests.sh --integration tests/integration/test-updatecli.bats test-release.bats
+    assert_success
+    assert_runner_events check bats
+    assert_runner_bats_args "$runner_checkout/tests/integration/test-updatecli.bats" \
+        "$runner_checkout/tests/integration/test-release.bats"
+    assert_rejected_selection 'unknown integration suite:' run-source-tests.sh --integration test-devcontainer-support.bats
+    assert_rejected_selection 'unknown integration suite:' run-source-tests.sh --integration tests/runtime/test-base-runtime.bats
+}
+
 assert_rejected_selection() {
     local diagnostic="$1"
     shift
@@ -50,14 +60,14 @@ assert_rejected_selection() {
 }
 
 @test "invalid source selections stop before child tools run" {
-    local outside_suite="$runner_outside/test-bats-support.bats"
+    local outside_suite="$runner_outside/test-devcontainer-support.bats"
     touch -- "$outside_suite"
     assert_rejected_selection 'usage:' run-bats.sh
     assert_rejected_selection 'unknown source suite: unknown.bats' run-bats.sh unknown.bats
     assert_rejected_selection 'unknown source suite: tests/runtime/test-base-runtime.bats' \
         run-bats.sh tests/runtime/test-base-runtime.bats
     assert_rejected_selection 'unknown source suite: --filter' run-bats.sh --filter 'case name'
-    assert_rejected_selection 'unknown source suite: unknown.bats' run-bats.sh test-bats-support.bats unknown.bats
+    assert_rejected_selection 'unknown source suite: unknown.bats' run-bats.sh test-devcontainer-support.bats unknown.bats
     assert_rejected_selection "unknown source suite: $outside_suite" run-bats.sh "$outside_suite"
     assert_rejected_selection 'usage:' run-source-tests.sh --bats
     assert_rejected_selection 'usage:' run-source-tests.sh --bogus
@@ -66,7 +76,6 @@ assert_rejected_selection() {
         assert_rejected_selection 'unknown source suite:' run-bats.sh "tests/integration/${suite##*/}"
     done
     assert_rejected_selection 'unknown source suite:' run-bats.sh tests/test-release-support.bats
-    assert_rejected_selection 'usage:' run-source-tests.sh --integration extra
 }
 
 @test "focused source runner selects only the direct message validator checks" {

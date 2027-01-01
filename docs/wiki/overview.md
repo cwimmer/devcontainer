@@ -1,7 +1,7 @@
 ---
 title: Overview
 type: overview
-updated: 2026-12-25
+updated: 2027-01-01
 confidence: high
 ---
 
@@ -43,7 +43,7 @@ runs on pushes and pull requests.
 - `Dockerfile.OpenCode2` — OpenCode v2 image recipe
 - `Makefile` — source and image verification and upgrade targets
 - `tests/run-source-tests.sh` — offline source gate
-- `tests/test-full-validation-support.bats` — offline Make build graph checks
+- `tests/integration/test-full-validation.bats` — offline Make build graph checks
 
 ## Confidence / gaps
 - Solid: The image recipes, tool-manager roles, license metadata and workflow triggers are verified against repository source.

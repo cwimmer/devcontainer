@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 
-load 'test_helper/common'
-load 'test_helper/image-build'
+load '../test_helper/common'
+load '../test_helper/image-build'
 load_bats_helpers
 
 setup() {

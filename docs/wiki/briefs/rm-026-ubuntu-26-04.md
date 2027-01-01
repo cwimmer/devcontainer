@@ -1,7 +1,7 @@
 ---
 title: RM-026 — Ubuntu 26.04 migration
 type: operations
-updated: 2026-12-28
+updated: 2027-01-01
 confidence: high
 ---
 
@@ -114,9 +114,10 @@ Close the program only when the delivery evidence covers all six entries.
 - `scripts/ci/verify-v1.sh` — v1 version check.
 - `scripts/verify-opencode2.sh` — standalone v2 metadata and runtime checks.
 - `tests/runtime/test-base-runtime.bats` — downstream tools, installed prerequisites and Runner.Server.
-- `tests/test-opencode-support.bats` — U24 dependency checks and image call expectations.
+- `tests/test-opencode-support.bats` — U24 dependency checks.
+- `tests/integration/test-opencode.bats` — image call expectations.
 - `tests/test-devcontainer-support.bats` — contributor configuration and lock checks.
-- `tests/test-container-startup-support.bats` — startup and hook verification.
+- `tests/integration/test-container-startup.bats` — startup and hook verification.
 - `docs/wiki/architecture.md` — native CI and local build differences.
 
 ## Confidence / gaps

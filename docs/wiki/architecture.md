@@ -64,7 +64,7 @@ suite checks the v2 storage mount and feature lock with jq. The commit suite
 exercises both local hook stages in disposable Git repositories with a small
 Make target that prevents recursive source runs. The startup suite checks
 failure handling and workspace ownership with isolated Git and pre-commit state.
-Docker operations and network responses are mocked for source-level scenarios.
+Integration scenarios simulate Docker operations and upstream responses.
 The OpenCode suite checks the Make targets' Docker argument order, including
 that v2 verification runs after its builds and uses the inspected local image ID.
 The full-validation suite runs the serial and parallel `test_all` graph with
@@ -72,10 +72,10 @@ recording stubs, checking the source and integration gates, shared base, both va
 failure propagation.
 `make test_source` checks the BATS cache and runs the source BATS suites
 without real image operations or live discovery. `make test_integration`
-uses the same offline runner for Native CI simulations, installed hook and
-push-range scenarios, and the publication smoke test in `tests/integration`.
-Direct commit-message validator checks stay in `test_source`.
-`test_all` runs it after pre-commit and before starting image builds.
+uses the same offline runner for tool provisioning, startup, upgrade routes,
+Git histories, installed hooks, service probes, simulated builds and release
+publication. Direct file, validator and test selection checks stay in `test_source`.
+`test_all` runs integration tests after pre-commit and before starting image builds.
 Runtime BATS checks live under `tests/runtime`.
 Runner.Server's source fixtures and built-base BATS case share a Bash/jq package
 gate. The image case checks the installed package before building and running
@@ -160,15 +160,17 @@ build or release gates.
 - `scripts/ci/registry.sh` — per-package staging and graph verification
 - `scripts/ci/release.jq` — run record validation and index assembly
 - `scripts/ci/release.sh` — increment, promotion, readback and Git tag
-- `tests/test-opencode-support.bats` — ordered image-build and v2 verifier checks
-- `tests/test-updatecli-support.bats` — upgrade routing and native manifest behavior
-- `tests/test-full-validation-support.bats` — offline source gate and shared Make image graph
+- `tests/test-opencode-support.bats` — image recipe checks
+- `tests/integration/test-opencode.bats` — ordered image-build and v2 verifier checks
+- `tests/integration/test-runner-server.bats` — offline lifecycle probes
+- `tests/integration/test-updatecli.bats` — upgrade routing and native manifest behavior
+- `tests/integration/test-full-validation.bats` — offline source gate and shared Make image graph
 - `tests/test_helper/aggregate-updatecli.bash` — offline aggregate upgrade fixtures
 - `tests/test-devcontainer-support.bats` — devcontainer configuration, storage mount, and feature lock checks
 - `tests/test-validation-hooks-support.bats` — direct validator checks
 - `tests/integration/test-validation-hooks.bats` — installed hooks and push ranges
 - `tests/integration/test-release.bats` — successful offline release
-- `tests/test-container-startup-support.bats` — startup stages and checkout ownership checks
+- `tests/integration/test-container-startup.bats` — startup stages and checkout ownership checks
 - `tests/run-source-tests.sh` — offline source and integration selections
 - `tests/integration/test-native-ci.bats` — simulated build and registry operations
 - `tests/run-image-tests.sh` — built-image BATS gate
@@ -179,7 +181,7 @@ build or release gates.
 - `tests/test_helper/runner-server-http.go` — bounded loopback HTTP readiness attempts
 - `tests/test_helper/runner-server-probe.go` — isolated apphost lifecycle and bounded shutdown
 - `scripts/update-devcontainer.sh` — complete remote update/validation sequence
-- `tests/test-remote-update-support.bats` — remote driver command order and stop-on-failure checks
+- `tests/integration/test-remote-update.bats` — remote driver command order and stop-on-failure checks
 - `.pre-commit-config.yaml` — file and message stages
 - `scripts/validate-commit-message.sh` — subject, breaking indicators and Git trailer parsing
 - `scripts/ci/validate-push.sh` — mandatory event checks

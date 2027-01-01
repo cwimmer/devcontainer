@@ -103,8 +103,9 @@ After verification, name [RM-024](../roadmap.md#rm-024) as next and stop.
 - `tests/test_helper/image-docker.bash` — local Docker command recorder.
 - `tests/test_helper/native-docker.bash` — CI base-context assertions.
 - `tests/test_helper/native-oras.bash` — registry double with shared names at intake.
-- `tests/test-opencode-support.bats` — recipe and local image references.
-- `tests/test-full-validation-support.bats` — serial and parallel Make behavior.
+- `tests/test-opencode-support.bats` — recipe checks.
+- `tests/integration/test-opencode.bats` — local image references.
+- `tests/integration/test-full-validation.bats` — serial and parallel Make behavior.
 - `tests/test-native-ci-support.bats` — registry and promotion failure tests.
 - [GitHub Container Registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) — package linkage and permissions.
 

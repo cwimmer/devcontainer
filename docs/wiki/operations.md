@@ -16,7 +16,7 @@ locally loaded host-native image. Derived-image targets independently build/chec
 the base as a prerequisite but resolve their base from the published `latest`
 image. Make tags the loaded images with the three primary references.
 Full validation clears inherited pre-commit skips and never publishes.
-The focused OpenCode source suite checks the six targets and the standalone
+The OpenCode integration suite checks the six targets and the standalone
 v2 verifier with a Bash recorder, including the last attempted Docker call
 after an injected failure. The full-validation suite reuses the recorder to
 check that serial and parallel `test_all` wait for pre-commit and then
@@ -24,7 +24,7 @@ check that serial and parallel `test_all` wait for pre-commit and then
 
 ## Upgrade pinned tools
 
-Run `bash tests/run-bats.sh tests/test-updatecli-support.bats` for offline
+Run `bash tests/run-source-tests.sh --integration test-updatecli.bats` for offline
 upgrade checks, including aggregate order and retained edits on failure.
 
 The [contributor maintenance guide](../../CONTRIBUTING.md#tool-version-maintenance)
@@ -130,13 +130,13 @@ can miss the repository-wide annotations in `REUSE.toml`.
 - `updatecli.d/yq.yaml` — yq stable-v4 selection and Dockerfile target
 - `updatecli.d/pre-commit.yaml` — PyPI pre-commit release and CLI pin
 - `updatecli.d/reuse.yaml` — PyPI REUSE release and CLI pin
-- `tests/test-opencode-support.bats` — image command traces on success and failure
-- `tests/test-updatecli-support.bats` — direct and aggregate upgrade routing
-- `tests/test-full-validation-support.bats` — offline serial and parallel `test_all` checks
+- `tests/integration/test-opencode.bats` — image command traces on success and failure
+- `tests/integration/test-updatecli.bats` — direct and aggregate upgrade routing
+- `tests/integration/test-full-validation.bats` — offline serial and parallel `test_all` checks
 - `tests/test_helper/image-docker.bash` — offline recorder for OpenCode and full-validation checks
 - `tests/test_helper/aggregate-updatecli.bash` — offline aggregate fixtures
 - `scripts/update-devcontainer.sh` — remote update and mandatory full validation
-- `tests/test-remote-update-support.bats` — offline remote sequence and failure propagation
+- `tests/integration/test-remote-update.bats` — offline remote sequence and failure propagation
 - `tests/run-source-tests.sh` — offline source and integration selections
 - `.pre-commit-config.yaml` — file and message stages
 - `scripts/ci/validate-push.sh` — ordinary push preflight and event range

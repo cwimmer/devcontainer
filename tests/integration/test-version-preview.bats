@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 
-load 'test_helper/common'
+load '../test_helper/common'
 # shellcheck source=tests/test_helper/version-preview.bash
-source "$BATS_TEST_DIRNAME/test_helper/version-preview.bash"
+source "$BATS_TEST_DIRNAME/../test_helper/version-preview.bash"
 load_bats_helpers
 bats_require_minimum_version 1.5.0
 
