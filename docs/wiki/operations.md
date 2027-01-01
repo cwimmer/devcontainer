@@ -9,6 +9,9 @@ confidence: high
 
 ## Build and verify images
 
+Work from `v1` only for an authorized Ubuntu 24.04 emergency patch.
+Run `make setup_tests` and `make test_all` on the proposed fix.
+
 The [contributor build guide](../../CONTRIBUTING.md#image-builds-and-full-validation)
 owns the Make commands for multi-platform, host-native, and complete validation.
 Multi-platform targets build both supported platforms but runtime-check only the
@@ -23,6 +26,10 @@ check that serial and parallel `test_all` wait for pre-commit and then
 `make test_integration` before Docker starts. Both variants share the base checks.
 
 ## Upgrade pinned tools
+
+Use an individual pin update only when required by the authorized fix.
+The aggregate updater and remote driver described here are reference
+material; leave them idle on `v1`.
 
 Run `bash tests/run-source-tests.sh --integration test-updatecli.bats` for offline
 upgrade checks, including aggregate order and retained edits on failure.
@@ -80,21 +87,20 @@ the latest full tag on each run. A manual dispatch validates builds only.
 
 ## CI and publication
 
-The image workflow runs on pushes and pull requests targeting `main`,
+The image workflow runs on pushes to `v1`, keeps the PR filter at `main`,
 and supports manual dispatch. The `source` job runs
 `env -u SKIP pre-commit run --all-files` independently of native builds.
 This checks files only. After successful checkout, non-cancelled pushes
 also run the [push driver](../../scripts/ci/validate-push.sh) even after
 setup or file failures. Use the [two-SHA preflight and recovery guide](../../CONTRIBUTING.md#push-preflight-and-recovery).
-Rerunning a failed push rechecks its original range. Preserve public history
-and push a compliant follow-up documenting the problem and any fix. Its new
-range excludes the rejected ancestor, whose changes can still be published.
+Rerunning a failed push rechecks its original range. Stop for owner review
+on invalid history; a follow-up cannot excuse an invalid v1 ancestor.
 
 The [retained v1 procedure](../../CONTRIBUTING.md#retained-ubuntu-24-branch)
 changes the push filter on that branch at migration. Its separate
 `v1-image-release` queue handles patches since the last completed v1 tag.
 Every intervening commit must pass, including setup. Only the v1 exact,
-minor and major tags move; latest and legacy aliases follow main.
+minor and major tags move. Only main advances `latest`; legacy aliases freeze on U24.
 
 PRs and all dispatches stay read-only. Only eligible `cwimmer/devcontainer`
 main and configured v1 pushes can write. Manual runs bypass cache imports by default; set
@@ -103,18 +109,15 @@ graphs by digest separately in each destination before emitting its artifact.
 Staging can happen while file checks run. A failed, skipped or cancelled
 `source` job prevents aggregate success and blocks tag promotion.
 
-The `main-image-release` queue covers the entire main push workflow.
+The `v1-image-release` queue covers the entire v1 push workflow.
 The publisher downloads the two native artifacts, builds three indexes
 and publishes exact versions before aliases. Git completion follows registry
 readback. Pause pushes after a partial write and inspect the existing
 digests before retrying the release job with its original artifacts.
 See [activation and recovery](../../CONTRIBUTING.md#release-activation-and-recovery).
 
-Before first publication, check the package inventory and legacy anonymous
-pulls. A new package may start private; confirm linkage, grants and consumer
-pulls separately. The [rollout checklist](../../CONTRIBUTING.md#image-repository-rollout-checklist)
-gives the gates for announcing the new references and
-[Testing](testing.md#rm-023-local-verification--2026-12-30) records local evidence.
+Use the [rollout checklist](../../CONTRIBUTING.md#image-repository-rollout-checklist)
+to check the nine v1 references and unchanged protected tags.
 
 The [REUSE workflow](../../.github/workflows/reuse.yaml) runs `fsfe/reuse-action@v6`
 on pushes and pull requests without a branch filter. Check its result separately:

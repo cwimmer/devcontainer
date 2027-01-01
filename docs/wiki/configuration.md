@@ -28,17 +28,17 @@ CI installs the checkout's exact pre-commit version in its test environment.
 Startup rejects a different installed version. After a pin change, rebuild
 with the matching published base before running setup.
 
-Ubuntu 24.04 migration targets for Linux AMD64 and ARM64:
+Use branch `v1` and the following Ubuntu 24.04 references on Linux AMD64 and ARM64:
 
 | Edition ID | Recipe | Primary reference | Retained compatibility reference |
 | ---------- | ------ | ----------------- | -------------------------------- |
-| `base` | `Dockerfile` | `ghcr.io/cwimmer/devcontainer:latest` | — |
-| `opencode1` | `Dockerfile.OpenCode` | `ghcr.io/cwimmer/devcontainer-opencode1:latest` | `ghcr.io/cwimmer/devcontainer:opencode` |
-| `opencode2` | `Dockerfile.OpenCode2` | `ghcr.io/cwimmer/devcontainer-opencode2:latest` | `ghcr.io/cwimmer/devcontainer:opencode2` |
+| `base` | `Dockerfile` | `ghcr.io/cwimmer/devcontainer:v1` | — |
+| `opencode1` | `Dockerfile.OpenCode` | `ghcr.io/cwimmer/devcontainer-opencode1:v1` | `ghcr.io/cwimmer/devcontainer:opencode` |
+| `opencode2` | `Dockerfile.OpenCode2` | `ghcr.io/cwimmer/devcontainer-opencode2:v1` | `ghcr.io/cwimmer/devcontainer:opencode2` |
 
 The v1 recipe includes Node.js; the v2 recipe is standalone and does not.
-The OpenCode version pins and the three primary `latest` tags are independent.
-Make uses the primary references as local tags. CI defines all five
+Make keeps `latest` as a local output tag. Only canonical v1 references
+receive emergency updates. CI defines all five staging
 destinations in the [edition mapping](../../scripts/ci/editions.sh).
 See the [consumer guide](../../README.md#image-variants) for existing pull
 references and the migration status.

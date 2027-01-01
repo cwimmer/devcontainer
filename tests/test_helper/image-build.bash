@@ -91,7 +91,7 @@ expected_build() {
     local dir="$IMAGE_REPO/.local-images/${platform#linux/}"
     local -a options=()
     if [[ $edition != base ]]; then
-        options+=(--build-context "ghcr.io/cwimmer/devcontainer:latest=oci-layout://$dir/base@sha256:${platform#linux/}")
+        options+=(--build-context "ghcr.io/cwimmer/devcontainer:v1=oci-layout://$dir/base@sha256:${platform#linux/}")
     fi
     image_call buildx build --platform "$platform" --file "$file" --tag "$tag" --provenance=mode=max \
         --output "type=oci,tar=false,compression=gzip,dest=$dir/$edition" "${options[@]}" .

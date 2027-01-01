@@ -20,7 +20,7 @@ architecture-specific upstream release; the recipe adds `Runner.Server`
 and `Runner.Client` symlinks to `/usr/local/bin` and does not start the server.
 
 `Dockerfile.OpenCode` and `Dockerfile.OpenCode2` both declare
-`ghcr.io/cwimmer/devcontainer:latest` as their parent. The v1 recipe adds
+`ghcr.io/cwimmer/devcontainer:v1` as their parent. The v1 recipe adds
 Node.js and OpenCode v1; the v2 recipe installs standalone OpenCode v2 and does
 not add Node.js. Make builds and checks the checkout Base first and uses the
 [primary references](configuration.md#image-and-tool-versions) as local tags.
@@ -121,7 +121,7 @@ and asks `svu` for one increment. A run already covered by a newer tag
 exits before publication. The [offline calculator](../../scripts/ci/version-preview.sh)
 remains available for hypothetical scenarios.
 
-At migration, the retained `v1` workflow switches its push filter to `v1`.
+The retained `v1` workflow selects pushes to `v1`.
 Its [guard](../../scripts/ci/registry.sh) replaces the ordinary push range
 with the latest annotated v1 release through HEAD, including on creation.
 Source, staging and publication check the same patch-only range. A newer
@@ -134,14 +134,12 @@ the provenance parent digest and the ordered Base layer and diff-ID prefixes.
 Each image must pass its runtime check.
 
 The edition mapping fixes the recipe and primary/legacy destinations for
-`base`, `opencode1` and `opencode2`. Trusted main jobs stage and read back
+`base`, `opencode1` and `opencode2`. Trusted v1 jobs stage and read back
 Base in one package and each child in two packages. The aggregate `build`
 check requires source and the selected matrix. The serialized release
 revalidates all ten destination graphs from the six records, prepares three
-indexes and verifies all 14 registry targets before creating the annotated
-Git tag. Each legacy child index uses the
-same bytes as its primary. On v1, the publisher writes only the nine
-primary exact, minor and major references. See [operations](operations.md#ci-and-publication)
+indexes and verifies the nine v1 exact, minor and major references before
+creating the annotated Git tag. See [operations](operations.md#ci-and-publication)
 for the promotion and recovery rules.
 The separate REUSE compliance workflow has no job dependency in the image
 build or release gates.

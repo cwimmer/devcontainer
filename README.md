@@ -1,6 +1,7 @@
 # devcontainer
 
 Three Ubuntu 24.04 development container images for Linux AMD64 and ARM64.
+Use branch `v1` for this series. It receives only authorized emergency patches.
 All three include [common CLI tools](#installed-tools) managed by [asdf](https://asdf-vm.com/).
 
 [Contributing](CONTRIBUTING.md)
@@ -62,8 +63,8 @@ example above to choose which updates you receive on your next pull.
 
 If an emergency patch such as `v1.8.4` ships after main moves to v2,
 pull and rebuild `:v1` or `:v1.8` to receive it. Exact versions, digests
-and older minor pins such as `:v1.7` require an explicit update. `:latest`
-and both legacy OpenCode aliases stay on main. Backports are discretionary.
+and older minor pins such as `:v1.7` require an explicit update. The `v1`
+branch never advances `:latest` or the legacy aliases.
 
 To roll back, set `image` to a previous exact release, such as
 `ghcr.io/cwimmer/devcontainer-opencode2:v1.0.1`, and rebuild the container.
@@ -85,13 +86,13 @@ this repository lists all three references. The Base image for that release is:
 
 ### Legacy OpenCode aliases
 
-Existing configurations using these aliases continue to work. Both follow
-`latest`. Use the edition-specific repository to select a version.
+These aliases freeze at their final Ubuntu 24.04 digests. Use the
+edition-specific `:v1` references below for emergency patches.
 
-| Legacy reference | Equivalent reference |
+| Legacy reference | Ubuntu 24.04 replacement |
 | --- | --- |
-| `ghcr.io/cwimmer/devcontainer:opencode` | `ghcr.io/cwimmer/devcontainer-opencode1:latest` |
-| `ghcr.io/cwimmer/devcontainer:opencode2` | `ghcr.io/cwimmer/devcontainer-opencode2:latest` |
+| `ghcr.io/cwimmer/devcontainer:opencode` | `ghcr.io/cwimmer/devcontainer-opencode1:v1` |
+| `ghcr.io/cwimmer/devcontainer:opencode2` | `ghcr.io/cwimmer/devcontainer-opencode2:v1` |
 
 ## Installed tools
 

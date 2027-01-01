@@ -22,7 +22,7 @@ case $1 in
             *) exit 44 ;;
         esac
         if [[ $edition != base ]]; then
-            [[ -e $F/base-pass && $context == "ghcr.io/cwimmer/devcontainer:latest=oci-layout://$OUT/base/oci@$PARENT" ]]
+            [[ -e $F/base-pass && $context == "ghcr.io/cwimmer/devcontainer:v1=oci-layout://$OUT/base/oci@$PARENT" ]]
             touch "$F/$edition.started"
             for ((i=0;i<200;i++)); do
                 if [[ -e $F/opencode1.started && -e $F/opencode2.started ]]; then break; fi

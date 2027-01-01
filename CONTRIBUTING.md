@@ -5,7 +5,8 @@ in another project, see the [README](README.md).
 
 ## Development setup and Git hooks
 
-Clone this repository and open its checkout in Dev Containers, or rebuild and
+Switch to `v1` for an owner-authorized Ubuntu 24.04 emergency patch.
+Open its checkout in Dev Containers, or rebuild and
 reopen it. On each start, Dev Containers waits for `make install-dev-tools`
 to check prerequisites, prepare the test dependencies and workflow parser,
 and install Git hooks. Run the same command from the checkout root to
@@ -60,11 +61,12 @@ once through `source-tests`.
 
 `make pre-commit` is a separate setup/refresh command that installs and
 **autoupdates** hooks; do not use it as a check-only command.
-The remote `/update-devcontainer` driver intentionally runs it before updating
-image pins, then stages `.pre-commit-config.yaml` with the three Dockerfiles so
-the refreshed hook revisions are included in the reviewed update.
+Keep routine hook and image upgrades off this branch.
 
 ## Commit messages
+
+Only `Release-Bump: patch` is eligible on `v1`. Other examples below
+illustrate the shared validator, not permitted maintenance changes.
 
 The `commit-msg` hook checks every proposed message, including docs, tests,
 metadata, empty commits and real merges. Follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/):
@@ -149,13 +151,14 @@ run `git commit` to review the corrected message and complete the merge.
 
 ## Push preflight and recovery
 
-From a full checkout at the proposed tip, verify the live `main` SHA and
-check the ordinary push range before pushing:
+From a full `v1` checkout verify the remote tip, then validate every
+commit since the last verified v1 tag (including branch setup):
 
 ```sh
-before=$(git ls-remote --exit-code https://github.com/cwimmer/devcontainer.git refs/heads/main | cut -f1)
+before=$(git ls-remote --exit-code https://github.com/cwimmer/devcontainer.git refs/heads/v1 | cut -f1)
+tag=$(git tag -l 'v1.*.*' --sort=-version:refname | head -1)
 git merge-base --is-ancestor "$before" HEAD &&
-bash scripts/ci/validate-push.sh "$before" "$(git rev-parse HEAD)"
+bash scripts/ci/validate-push.sh "$(git rev-parse "$tag^{}")" "$(git rev-parse HEAD)"
 ```
 
 Stop on nonzero status. Resolve missing history or remote drift and repeat.
@@ -165,13 +168,9 @@ side commits and merges. The fixed last exempt commit is
 Include all subsequent commits with the enforcing workflow in the first
 rollout push. Later pushes exclude everything reachable from their old tip.
 
-If message validation fails on a push to `main`, GitHub already has the
-commits. Promotion stops. A rerun checks the same range. Read each reported
-SHA and reason, assess consumer impact, then document the issue and any fix
-in a compliant follow-up commit and push normally. Keep published history
-immutable: never amend, rebase or force-push it. A successful follow-up can
-publish the earlier changes while the invalid ancestor remains public.
-Do not infer a missing historical declaration.
+If validation fails on `v1`, pause pushes for owner review. A follow-up
+cannot excuse invalid messages since the last release. Never rewrite
+published history.
 
 PRs and manual dispatches skip message validation and stay read-only on
 every ref. Avoid Actions skip directives in push messages: a missing run
@@ -179,6 +178,10 @@ can block subsequent releases. Resolve the original push before retrying
 later runs. Never manufacture a replacement event.
 
 ## Image version preview
+
+This calculator models `main` only. For `v1`, use the patch-only
+[maintenance procedure](#retained-ubuntu-24-branch) instead. The following
+main scenarios are reference material for offline tests.
 
 The offline calculator proposes one version for Base and both OpenCode
 images. Direct pushes, docs and merges
@@ -283,18 +286,17 @@ run mandatory validation. Failure blocks publication.
 
 ## Release activation and recovery
 
-GitHub Actions queues ordinary `main` pushes. Source checks and native
+GitHub Actions queues authorized `v1` pushes. Source checks and native
 builds run in parallel. Each trusted runner uploads the verified records
 for its platform. PRs and manual runs only validate.
 
 The [release job](.github/workflows/image-build.yaml) checks out full
-history. The highest `Release-Bump` since the latest full Git tag determines
-the `svu` increment. The manual `v1.0.0` tag is the starting point; a patch
-yields `v1.0.1`. No repository variables are needed. The workflow token
+history. All commits since the latest v1 release must declare a patch.
+A newer completed major must exist on main. The workflow token
 needs package write access and permission to create Git tags.
 
 The [publisher](scripts/ci/release.sh) checks all six records, publishes
-three exact indexes, then updates series, latest and legacy tags. It reads
+three exact indexes, then updates only the v1 minor and major tags. It reads
 back each index before creating an annotated Git tag with the commit
 subjects, run ID and three digests. A rerun already covered by the latest
 Git tag exits without changing consumer tags.
@@ -488,7 +490,7 @@ bash tests/run-source-tests.sh --integration test-bats.bats
 
 On GitHub, each native runner validates and runtime-tests its checkout Base
 before it builds both OpenCode editions in parallel. For each child, CI
-overrides the exact `FROM` key `ghcr.io/cwimmer/devcontainer:latest` with
+overrides the exact `FROM` key `ghcr.io/cwimmer/devcontainer:v1` with
 `oci-layout://<base-layout>@<verified-platform-manifest-digest>`. It verifies
 each child's runtime and binds the child's provenance, layers and diff IDs
 to that Base. Manual dispatch defaults to a fresh build; clear `fresh` to
@@ -521,15 +523,14 @@ three editions for `linux/amd64` and `linux/arm64`, and runtime-tests the
 host-native images. Record the host architecture; the other platform is only
 built locally.
 
-On the remote machine, `/update-devcontainer` delegates to:
+On `v1`, `/update-devcontainer` validates only an authorized emergency
+fix. Do not run the routine upgrade driver. Validate with:
 
 ```sh
-bash scripts/update-devcontainer.sh
+make setup_tests
+make test_all
 ```
 
-The driver refreshes pre-commit hook pins, updates image pins, stages the three
-Dockerfiles and `.pre-commit-config.yaml`, inspects the entire checkout,
-refreshes test setup, and runs `make test_all` **even when no pins changed**.
 Allow at least 60 minutes. Failed, unavailable, skipped, or timed-out required
 checks are not success. Full validation does not push or publish;
 image-build/native-runtime results are separate evidence from GitHub Actions
@@ -547,51 +548,30 @@ attestation graphs in each destination package: once for Base and twice for
 each child. Successful staging yields one artifact with three verified
 records per architecture and does not change consumer tags.
 
-The `main-image-release` queue covers the entire main workflow.
+The `v1-image-release` queue covers the entire v1 workflow.
 Successful source, native and aggregate checks precede publication.
 The publisher checks six records and all destination graphs.
-On main it verifies three exact tags, six series aliases, three primary `latest`
-tags and two legacy aliases before creating the annotated Git tag last.
-Each legacy index matches its primary byte for byte.
+On v1 it verifies three exact tags and six series aliases before creating
+the annotated Git tag. All `latest` and legacy references stay unchanged.
 
 - [ ] Pass the [focused and source checks](#source-testing) and both full
   local validations above; record counts, skips and host limitations in
   [Testing](docs/wiki/testing.md#rm-023-local-verification--2026-12-30).
-- [ ] Before publication, the owner checks the `cwimmer` package inventory:
-  confirm ownership or availability of both new names, access to the existing
-  Base package, Actions package creation policy and `packages: write` grants
-  for the workflow token. Resolve collisions and missing grants before
-  rollout. Leave unrelated packages under their current ownership.
-- [ ] With a clean Docker configuration, pull `ghcr.io/cwimmer/devcontainer:latest`,
-  `ghcr.io/cwimmer/devcontainer:opencode`, and `ghcr.io/cwimmer/devcontainer:opencode2`
-  anonymously. Stop if any existing reference fails.
-- [ ] Obtain explicit rollout authorization before pushing to `main`.
+- [ ] Snapshot v1, v2, latest and legacy digests before publication.
+- [ ] Obtain explicit emergency authorization before pushing to `v1`.
   Record the integrated SHA, hosted U24 run URL,
   required job outcomes and three primary index digests.
-- [ ] Independently read back all five indexes and their full graphs on
-  both platforms, including configs, layers, diff IDs, provenance subjects
-  and Base materials. Compare with the verified run and confirm each
-  legacy index matches its corresponding primary. Record the registry
-  results separately from the Actions outcomes.
-- [ ] Once the new packages exist, verify their actual GHCR repository
-  linkage and Actions grants. Check each edition's source label
-  `org.opencontainers.image.source=https://github.com/cwimmer/devcontainer`
-  in the published configs. A label alone does not establish linkage. New
-  packages may start private. The owner must confirm intended visibility
-  and explicitly authorize any change.
-- [ ] Test consumer access separately from publisher access. Pull all five
-  references anonymously with clean Docker configurations on both
-  architectures. Run Base runtime tests and the child version and Node.js
-  checks on the pulled identities: Node.js present with v1 and absent with v2.
-  Start a fresh disposable devcontainer from a new primary and verify its
-  tools. Record consumer and publisher evidence separately; keep legacy
-  examples available and announce the new names only after consumer checks
-  pass.
+- [ ] Follow [v1 verification](#retained-ubuntu-24-branch). Check anonymous
+  pulls of each canonical `:v1` on both architectures and record OS,
+  parent and edition separately from hosted results.
 
 GHCR updates across tags are not atomic. Follow the
 [original-run recovery procedure](#release-activation-and-recovery).
 
 ## Tool-version maintenance
+
+Reference only. On `v1`, use an individual target only for an approved
+compatible emergency fix. Never run aggregate updates on this branch.
 
 ```sh
 make upgrade                  # base tools plus stable OpenCode 1.x and 2.x

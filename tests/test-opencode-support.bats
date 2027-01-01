@@ -47,6 +47,6 @@ load_bats_helpers
     done
     grep -F 'DEBIAN_FRONTEND=noninteractive apt-get install' "$REPO_ROOT/Dockerfile"
     for variant in Dockerfile.OpenCode Dockerfile.OpenCode2; do
-        grep -Fx 'FROM ghcr.io/cwimmer/devcontainer:latest' "$REPO_ROOT/$variant"
+        grep -Fx 'FROM ghcr.io/cwimmer/devcontainer:v1' "$REPO_ROOT/$variant"
     done
 }

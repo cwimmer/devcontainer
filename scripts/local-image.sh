@@ -21,7 +21,7 @@ for arch in "${platforms[@]}"; do
     flags=()
     if [[ $edition != base ]]; then
         digest=$(jq -er .manifest.digest "$dir/base.json")
-        flags+=(--build-context "${primary_repo[base]}:latest=oci-layout://$dir/base@$digest")
+        flags+=(--build-context "${primary_repo[base]}:v1=oci-layout://$dir/base@$digest")
     fi
     docker buildx build --platform "linux/$arch" --file "${recipe[$edition]}" \
         --tag "${primary_repo[$edition]}:latest" --provenance=mode=max \

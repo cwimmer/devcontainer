@@ -3,7 +3,7 @@ name: Build Multi-Architecture Container Image
 
 'on':
   push:
-    branches: [main]
+    branches: [v1]
   pull_request:
     branches: [main]
   workflow_dispatch:

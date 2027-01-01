@@ -1,5 +1,9 @@
 # devcontainer Wiki
 
+This checkout retains Ubuntu 24.04 on `v1`. Use the
+[emergency procedure](../../CONTRIBUTING.md#retained-ubuntu-24-branch)
+for authorized patches. The release program below records historical context.
+
 LLM-maintained documentation for this repository. The source of truth is the
 code; each page's **Source map** links back to it.
 
