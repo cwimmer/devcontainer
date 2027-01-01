@@ -526,10 +526,33 @@ OpenSSH skips; both OpenCode checks passed. The full run began before the
 temporary-tag cleanup fix at `d5cca5e`; the focused Buildx check exercised
 that fix separately. The layouts under `.local-images/` are local and ignored.
 
-Remote HEAD and peeled `v1.0.2` were `3e854fb` on inspection. The workflow
-at that commit accepts main only. Hosted delivery remains unverified.
+## RM-025 hosted verification
+
+On 2027-01-01, [run 53179165723](https://github.com/cwimmer/devcontainer/actions/runs/53179165723)
+succeeded on the first attempt. Source checks, offline integration tests,
+trusted AMD64 and ARM64 builds, aggregate and release jobs passed.
+Remote default `main` and annotated `v1.1.0` (tag object
+`0c101d9a55c871209cfbf744777453e4a37b6320`) resolved to
+`57336647a362f185cba4f8376adaaf40ecccb084`. The tagged Dockerfile uses
+Ubuntu 24.04 and the workflow and scripts include the v1 patch path.
+
+Independent anonymous GHCR reads matched the tag annotation:
+
+| Package | `v1.1.0` index SHA-256 |
+| --- | --- |
+| `devcontainer` | `bbb596d46829070554de308227da0bc8a73acff91855ef33679ecd17e892341e` |
+| `devcontainer-opencode1` | `cf1f915f4cf72a5033e28b54aa20caa5f002e06c016a8d33a662413572ee3639` |
+| `devcontainer-opencode2` | `7f20326bcc72839399ab2a700fd57f280f435da85ffe955cbb8edcca188eaef5` |
+
+For each package `v1.1`, `v1` and `latest` matched its new index; `v1.0`
+and `v1.0.2` retained the prior release digest. Base's `:opencode` and
+`:opencode2` matched their respective children. All 20 reads showed the
+expected revision and both Linux platforms. This was a main release.
+The retained branch and its one-time setup belong to RM-026.
 
 ## Source map
+- [Run 53179165723](https://github.com/cwimmer/devcontainer/actions/runs/53179165723) — `v1.1.0` hosted jobs
+- Git remote refs, `v1.1.0` annotation and anonymous GHCR manifest reads on 2027-01-01 — RM-025 release verification
 - `scripts/local-image.sh` — local build and ancestry checks
 - [Automatic patch](https://github.com/cwimmer/devcontainer/actions/runs/53154490204) — `v1.0.2` annotation, alias changes and unchanged `v1.0.1` digests
 - [First image release](https://github.com/cwimmer/devcontainer/actions/runs/53152857733) — successful jobs, annotated Git tag and anonymous GHCR readback

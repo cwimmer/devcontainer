@@ -16,9 +16,10 @@ code; each page's **Source map** links back to it.
 
 ## Versioned devcontainer releases
 
-**2027-01-01:** [RM-024 delivered](roadmap.md#rm-024). Actions published `v1.0.1` and `v1.0.2` for all
-three packages. See [verified digests](testing.md#rm-024-hosted-verification)
+**2027-01-01:** [RM-025 delivered](roadmap.md#rm-025) in Ubuntu 24.04
+`v1.1.0` for all three packages. See [verified digests](testing.md#rm-025-hosted-verification)
 and [release selection](../../README.md#selecting-a-release).
+[RM-026](roadmap.md#rm-026) is next.
 
 Use the [program sequence and working agreement](roadmap.md#versioned-devcontainer-releases)
 to select one project. The briefs give prompt authors the decisions, scope

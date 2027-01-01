@@ -1181,7 +1181,7 @@ confirmed both architectures, all 14 references and the annotated Git tag.
 The documentation-only push at `3e854fbe8c196a1ec40b808b57ac902093be289a`
 automatically published [v1.0.2](https://github.com/cwimmer/devcontainer/actions/runs/53154490204).
 All moving aliases advanced. All three `v1.0.1` indexes kept their original
-digests. [RM-025](#rm-025) is next.
+digests.
 
 ### RM-025
 
@@ -1189,9 +1189,9 @@ digests. [RM-025](#rm-025) is next.
 
 **Kind:** feature
 
-**Status:** in-progress
+**Status:** delivered
 
-**Intent:** TODO: Allow an urgent fix to ship on a previous major at the owner's
+**Intent:** Allow an urgent fix to ship on a previous major at the owner's
 discretion. Use the same workflow, restrict maintenance pushes to patches and
 keep current releases untouched.
 
@@ -1209,9 +1209,15 @@ branch's workflow explicitly. Leave `v1` dormant between urgent fixes.
 **Local progress (2027-01-01):** [Rehearsal](testing.md#rm-025-local-rehearsal)
 on `rm-025-v1-maintenance` covers the [publisher](../../scripts/ci/release.sh)
 at `fc1eb5a` and [local builder](../../scripts/local-image.sh) at `1ab2b0a`.
-Remote `main` and `v1.0.2` still point to `3e854fb`, before this capability.
-TODO: Verify the integrated workflow, annotated U24 tag and all three
-published indexes before starting RM-026.
+
+**Delivery (2027-01-01):** [Actions run 53179165723](https://github.com/cwimmer/devcontainer/actions/runs/53179165723)
+published Ubuntu 24.04 `v1.1.0` from default `main` at
+`57336647a362f185cba4f8376adaaf40ecccb084`. The [workflow](../../.github/workflows/image-build.yaml),
+[v1 guard](../../scripts/ci/registry.sh) and [publisher](../../scripts/ci/release.sh)
+are present in the tagged checkout. Source, integration, both native builds
+and publication passed. [Independent readback](testing.md#rm-025-hosted-verification)
+confirmed the annotated tag and 20 GHCR references. The maintenance push
+was rehearsed in isolation. [RM-026](#rm-026) is next.
 
 **Finish:** An isolated rehearsal advances only the intended older series for
 all three images. Prove that current tags, `latest` and legacy aliases stay
@@ -1313,6 +1319,7 @@ remain to be determined.
 
 ## Source map
 - `scripts/local-image.sh` — local parent verification for RM-025
+- [Run 53179165723](https://github.com/cwimmer/devcontainer/actions/runs/53179165723) — RM-025 hosted U24 release
 - Owner request in conversation on 2026-12-30 — Gitea Runner replacement idea
 - `updatecli.d/runner-server.yaml` — existing Runner.Server pin update
 - Owner request in conversation on 2026-12-30 — OpenCode v1 Node.js 26 roadmap idea
@@ -1451,8 +1458,8 @@ remain to be determined.
 - Solid: the owner selected the six release projects on 2026-12-28.
   RM-021 blocked a hosted push. RM-022 delivered advisory previews.
   RM-023 delivered three packages. [RM-024](#rm-024) delivered automatic
-  releases `v1.0.1` and `v1.0.2`. RM-025 and
-  RM-026 remain planned.
+  releases `v1.0.1` and `v1.0.2`. [RM-025](#rm-025) shipped in `v1.1.0`.
+  RM-026 remains planned.
 
 - The owner supplied the acceptance timings and single-gate decision on
   2026-12-27. The agent’s separate runs did not reproduce that median.
