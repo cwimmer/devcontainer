@@ -16,7 +16,7 @@ code; each page's **Source map** links back to it.
 
 ## Versioned devcontainer releases
 
-**2027-01-01:** [RM-024](roadmap.md#rm-024) published `v1.0.1` for all
+**2027-01-01:** [RM-024 delivered](roadmap.md#rm-024). Actions published `v1.0.1` and `v1.0.2` for all
 three packages. See [verified digests](testing.md#rm-024-hosted-verification)
 and [release selection](../../README.md#selecting-a-release).
 

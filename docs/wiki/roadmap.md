@@ -84,7 +84,7 @@ checks with Phase 1 without making either project responsible for both.
 | 1 | [RM-021](#rm-021) | [Commit standards and enforcement](briefs/rm-021-commit-standards.md) | Matching local and CI decisions |
 | 2 | [RM-022](#rm-022) | [Automated semantic versioning](briefs/rm-022-version-calculation.md) | Correct version previews without tag writes |
 | 3 | [RM-023](#rm-023) | [Container repository restructuring](briefs/rm-023-image-repositories.md) | Verified U24 packages and existing pull paths |
-| 4 | [RM-024](#rm-024) | [Continuous release automation](briefs/rm-024-continuous-releases.md) | One recoverable release per successful push |
+| 4 | [RM-024](#rm-024) | [Continuous release automation](briefs/rm-024-continuous-releases.md) | One shared release per successful push |
 | 5 | [RM-025](#rm-025) | [Emergency maintenance releases](briefs/rm-025-emergency-maintenance.md) | Isolated patch rehearsal for an older major |
 | 6 | [RM-026](#rm-026) | [Ubuntu 26.04 migration](briefs/rm-026-ubuntu-26-04.md) | U26 on v2 and U24 still available on v1 |
 
@@ -1155,7 +1155,7 @@ policy checks and pulls lack separate records.
 
 **Kind:** feature
 
-**Status:** in-progress
+**Status:** delivered
 
 **Intent:** Release all three packages together for every validated push
 to `main`. Start at `v1.0.1` on U24. Publish the matching Git tag, write-once
@@ -1173,12 +1173,15 @@ intervention after partial writes. The [publisher](../../scripts/ci/release.sh)
 uses Git tags and native artifacts. This supersedes the original requirements
 for independent push ordering and automated recovery.
 
-**Progress:** The [workflow](../../.github/workflows/image-build.yaml)
+**Delivery:** The [workflow](../../.github/workflows/image-build.yaml)
 published `v1.0.1` at `5e5f432f2042fe380d9d61caef0a8a94619188d3` on
 2027-01-01. [Independent readback](testing.md#rm-024-hosted-verification)
 confirmed both architectures, all 14 references and the annotated Git tag.
 
-**Finish:** TODO: Confirm a later increment preserves the exact `v1.0.1` indexes.
+The documentation-only push at `3e854fbe8c196a1ec40b808b57ac902093be289a`
+automatically published [v1.0.2](https://github.com/cwimmer/devcontainer/actions/runs/53154490204).
+All moving aliases advanced. All three `v1.0.1` indexes kept their original
+digests. [RM-025](#rm-025) is next.
 
 ### RM-025
 
@@ -1434,8 +1437,8 @@ remain to be determined.
 
 - Solid: the owner selected the six release projects on 2026-12-28.
   RM-021 blocked a hosted push. RM-022 delivered advisory previews.
-  RM-023 delivered three packages. [RM-024](#rm-024) is in progress.
-  The first automatic publication succeeded. RM-025 and
+  RM-023 delivered three packages. [RM-024](#rm-024) delivered automatic
+  releases `v1.0.1` and `v1.0.2`. RM-025 and
   RM-026 remain planned.
 
 - The owner supplied the acceptance timings and single-gate decision on

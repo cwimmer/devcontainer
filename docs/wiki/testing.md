@@ -427,6 +427,21 @@ reported the same commit and run, with Linux AMD64 and ARM64 manifests.
 | `devcontainer-opencode1` | `devcontainer:opencode` | `bbd65e1a3abb7b8add62e8b64f4aba7a54fdee454a5beda55bc5e0b08b62d5e4` |
 | `devcontainer-opencode2` | `devcontainer:opencode2` | `64650d906ccf3079eae30fa86b70d76c8362ff40f9c00ae449501fc404733b50` |
 
+### Automatic patch increment
+
+The documentation-only [run 53154490204](https://github.com/cwimmer/devcontainer/actions/runs/53154490204)
+passed the same checks and published `v1.0.2`. Annotated tag object
+`ee455abe7e5a3f3506f57e6577bfd9d6007d8e01` points to
+`3e854fbe8c196a1ec40b808b57ac902093be289a`. Anonymous reads confirmed
+the new revision, run and both Linux platforms on all 14 release references.
+All three `v1.0.1` indexes still matched the table above.
+
+| Package | `v1.0.2` index SHA-256 |
+| --- | --- |
+| `devcontainer` | `4da064bb64fb015f537a38ef158a6353a995de265bdd3a1bb64f40d332c451c8` |
+| `devcontainer-opencode1` | `9dd946cc246eefa914cc9544df0d0b4f9ee41c4fdc130b5b9cec5fd24b21be1f` |
+| `devcontainer-opencode2` | `47a7aec44b970030d2b8cfa48e4b879404d432e100adc6b050e4b5357d1441cd` |
+
 ### Earlier attempts and pre-release snapshot
 
 [Push `3d5a686`](https://github.com/cwimmer/devcontainer/actions/runs/53149620127)
@@ -461,6 +476,7 @@ package. The SHA-256 hashes of the five index responses matched RM-023:
 These earlier observations establish the Git milestone and historical pull paths.
 
 ## Source map
+- [Automatic patch](https://github.com/cwimmer/devcontainer/actions/runs/53154490204) — `v1.0.2` annotation, alias changes and unchanged `v1.0.1` digests
 - [First image release](https://github.com/cwimmer/devcontainer/actions/runs/53152857733) — successful jobs, annotated Git tag and anonymous GHCR readback
 - [Push history](https://github.com/cwimmer/devcontainer/actions/runs/53058354838) — job and step conclusions for both attempts
 - [Manual run](https://github.com/cwimmer/devcontainer/actions/runs/53063429277) — read-only validation at the tagged commit

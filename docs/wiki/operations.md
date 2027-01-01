@@ -73,7 +73,7 @@ before it runs later commands.
 
 ## RM-024 release state
 
-GitHub Actions [published `v1.0.1`](testing.md#rm-024-hosted-verification)
+GitHub Actions [published `v1.0.1` and `v1.0.2`](testing.md#rm-024-hosted-verification)
 for all three packages on 2027-01-01. The preceding `v1.0.0` is a Git-only
 milestone. Use `git show v1.0.1` to find the three index digests. Actions reads
 the latest full tag on each run. A manual dispatch validates builds only.
