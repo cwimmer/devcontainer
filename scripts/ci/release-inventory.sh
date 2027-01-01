@@ -379,10 +379,13 @@ scan() {
         refuse 'Git tags changed during discovery'
     fi
     jq -cn --slurpfile git "$tmp/git" --slurpfile registry "$tmp/registry-rows" \
-        --slurpfile matches "$tmp/completed" --slurpfile targets "$tmp/completed-targets" --arg exact "$exact" '
+        --slurpfile matches "$tmp/completed" --slurpfile targets "$tmp/completed-targets" \
+        --arg milestone "$milestone_oid" --arg exact "$exact" '
         $git[0] as $git |
-        [$registry[]|(.ref|split(":")|last)|select(test($exact))] as $versions |
-        {$git,$registry,completed:($matches | group_by(.sha) | map({key:.[0].sha,value:.}) | from_entries),
+        (first($git.tags[]|select(.ref=="refs/tags/v1.0.0" and .oid==$milestone)) // null) as $marker |
+        [($git.tags[] | select(.ref!=$marker.ref) | .tag),
+         ($registry[] | select(.present) | .ref | split(":") | last | select(test($exact)))] as $versions |
+        {$git,$registry,marker:$marker.ref,completed:($matches | group_by(.sha) | map({key:.[0].sha,value:.}) | from_entries),
          completed_targets:($targets|from_entries),
          unpaired:(($versions|unique)-[$matches[].tag]),
          aliases:[$registry[]|.ref as $ref | select($ref | test(":v[0-9]+(\\.[0-9]+)?$|:latest$"))],
@@ -393,7 +396,8 @@ scan() {
 
 discovery_boundary() {
     local before activation_before activation_after tag sha parent previous start revision cutoff
-    local cutoff_candidate=false
+    local cutoff_candidate=false initial
+    initial=$(first_release "$destination/inventory.json") || refuse 'invalid tag inventory'
     before=$(jq -er "$json_defs"'.before | select(sha)' "${GITHUB_EVENT_PATH:?}") ||
         refuse 'invalid original push before'
     read -r activation_before activation_after < <(
@@ -424,7 +428,7 @@ discovery_boundary() {
     previous=$activation_before start=$activation_before
     while IFS=$'\t' read -r tag parent sha; do
         if [[ $previous == "$activation_before" ]]; then
-            [[ $tag == v1.0.0 && $parent == "$activation_before" && $sha == "$activation_after" ]] ||
+            [[ $tag == "$initial" && $parent == "$activation_before" && $sha == "$activation_after" ]] ||
                 refuse 'completed history does not start at activation'
         fi
         git_ancestor "$previous" "$parent" || refuse "contradictory completion order at $tag"
@@ -459,9 +463,11 @@ snapshot() {
             (.revision|sha) and (.run.id|decimal) and (.run.number|decimal)
         else .migration==null and (.prior_release|keys==["oid","sha","tag"] and (.sha|sha) and (.oid|sha)) end)
     ' "$baseline" > "$tmp/baseline" 2>/dev/null || refuse 'missing verified baseline or migration run'
-    jq -e --arg version "$version" --slurpfile baseline "$tmp/baseline" '
+    local initial
+    initial=$(first_release "$inventory") || refuse 'invalid tag inventory'
+    jq -e --arg initial "$initial" --arg version "$version" --slurpfile baseline "$tmp/baseline" '
         $baseline[0] as $b | (.unpaired==[]) and
-        (if $b.prior_release==null then $version=="v1.0.0" and .completed=={} and
+        (if $b.prior_release==null then $version==$initial and .completed=={} and
             all(.aliases[]; (.ref|endswith(":latest")) or .present==false)
          else $b.prior_release as $p |
             .completed[$p.sha] as $entries |

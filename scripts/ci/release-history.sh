@@ -1,31 +1,42 @@
 #!/usr/bin/env bash
 
-# The first push supplies its own endpoints, including on reruns. Once
-# published, the verified annotated tag and three exact indexes anchor
-# subsequent pushes. Never let a missing tag turn a later push into v1.0.0.
+# Only this exact annotation is a Git milestone without image counterparts.
+milestone_oid=f12b459514c8fb2cfd7832a652f749465effff8b
+milestone_commit=a2f6f9892d18af8447c94c0803226c21dfde823a
+
+first_release() {
+    jq -er --arg oid "$milestone_oid" '
+        if any((.tags // .git.tags)[]; .ref=="refs/tags/v1.0.0" and .oid==$oid)
+        then "v1.0.1" else "v1.0.0" end
+    ' "$1"
+}
+
+# Only the original activation push can bootstrap without a completion.
 release_activation() {
-    local inventory=$1 pair before prior
+    local inventory=$1 pair before prior initial
+    initial=$(first_release "$inventory") || return 1
     if [[ ${GITHUB_ACTIONS-} != true && -n ${RELEASE_ACTIVATION-} ]]; then
         # Exclusive local recovery retains its independently approved pair.
         pair=$RELEASE_ACTIVATION
     else
-        pair=$(jq -ce '
-            [.completed[][] | select(.tag=="v1.0.0") | {before,after:.sha}] |
+        pair=$(jq -ce --arg initial "$initial" '
+            [.completed[][] | select(.tag==$initial) | {before,after:.sha}] |
             if length==1 then .[0] elif length==0 then {} else error("ambiguous activation") end
         ' "$inventory") || return 1
         if [[ $pair == '{}' ]]; then
             pair=$(jq -ce '{before,after}' "${GITHUB_EVENT_PATH:?}") || return 1
             before=$(jq -er '.before | strings | select(test("^[a-f0-9]{40}\\z"))' <<< "$pair") || return 1
             prior=$(git log -1 --full-history --format=%H "$before" -- scripts/ci/release-publish.sh) || return 1
-            if [[ -n $prior ]]; then
-                echo 'Missing verified v1.0.0; resolve the original release push first' >&2
+            if [[ -n $prior && $initial == v1.0.0 ]]; then
+                echo "Missing verified $initial; resolve the original release push first" >&2
                 return 1
             fi
         fi
     fi
-    jq -ces '
+    jq -ces --arg initial "$initial" --arg milestone "$milestone_commit" '
         def endpoint: type=="string" and test("^[a-f0-9]{40}\\z") and .!="0"*40;
         select(length==1) | .[0] |
+        select($initial!="v1.0.1" or .before==$milestone) |
         select(.=={before,after} and (.before|endpoint) and (.after|endpoint) and .before!=.after)
     ' <<< "$pair"
 }
@@ -54,6 +65,11 @@ verify_inventory() {
     : > "$dir/releases" || return 2
     while IFS=$'\t' read -r ref oid; do
         sha=$(git rev-parse --verify "$oid^{commit}") || return 2
+        # Keep the direct ref for remote comparisons, outside image history.
+        if [[ $ref == refs/tags/v1.0.0 && $oid == "$milestone_oid" ]]; then
+            [[ $sha == "$milestone_commit" ]] || return 2
+            continue
+        fi
         printf '%s\t%s\n' "${ref#refs/tags/}" "$sha" >> "$dir/releases" || return 2
     done < "$dir/direct" || return 2
 }
@@ -61,7 +77,8 @@ verify_inventory() {
 # Releases arrive in numeric order. The selected endpoints must also form
 # a strict ancestry chain, starting at the approved activation push.
 select_prior() {
-    local request=$1 dir=$2 start tip before previous sha
+    local request=$1 dir=$2 start tip before previous sha initial
+    initial=$(first_release "$request") || return 2
     jq -e '
         def id: type=="string" and test("^[0-9a-f]{40}\\z");
         (.activation.before|id) and (.activation.after|id) and
@@ -79,7 +96,7 @@ select_prior() {
 
     # A merged side tag needs explicit main history. Both ends of a known
     # main push belong to that history regardless of merge parent order.
-    jq -er --rawfile tags "$dir/releases" --rawfile reachable "$dir/reachable" \
+    jq -er --arg initial "$initial" --rawfile tags "$dir/releases" --rawfile reachable "$dir/reachable" \
         --rawfile first "$dir/first" '
         ($reachable | split("\n") | INDEX(.)) as $all |
         ($first | split("\n") | INDEX(.)) as $line |
@@ -90,7 +107,7 @@ select_prior() {
         end) as $main |
         INDEX(($main[].sha), (.predecessors[] | .before,.after); .) as $recorded |
         if ($main|type=="array") and
-           $main[0]=={tag:"v1.0.0",sha:.activation.after} and $main[-1]==.prior_release and
+           $main[0]=={tag:$initial,sha:.activation.after} and $main[-1]==.prior_release and
            ([$known[] | select($line[.sha] or $recorded[.sha])]==$main)
         then $main[].sha else error("inconsistent main releases") end
     ' "$request" > "$dir/endpoints" || return 2

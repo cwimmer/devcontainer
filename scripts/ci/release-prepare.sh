@@ -161,10 +161,10 @@ decide() {
         git cat-file blob "$after:Dockerfile" > "$scratch/Dockerfile" || fail missing_base_recipe
         grep -Exq 'FROM ubuntu\.azurecr\.io/ubuntu:24\.04_stable' "$scratch/Dockerfile" || fail activation_requires_u24
         if [[ $disposition == new ]]; then
-            jq -e --arg exact "$exact" '.completed=={} and
+            jq -e --arg exact "$exact" '.marker as $marker | .completed=={} and
                 all(.aliases[]; .present==false or (.ref|endswith(":latest"))) and
                 all(.registry[]; .present==false or (.ref|split(":")|last|test($exact)|not)) and
-                all(.git.tags[]; .tag|test($exact)|not)
+                all(.git.tags[]; .ref==$marker or (.tag|test($exact)|not))
             ' "$scratch/inventory" >/dev/null || fail activation_requires_empty_version_inventory
         fi
     fi

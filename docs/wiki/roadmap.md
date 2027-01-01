@@ -1,7 +1,7 @@
 ---
 title: Roadmap
 type: operations
-updated: 2026-12-31
+updated: 2027-01-01
 confidence: high
 ---
 
@@ -1147,8 +1147,7 @@ during migration. Leave versioned publication to [RM-024](#rm-024).
 
 **Owner decision (2026-12-31):** The owner reaffirmed that RM-023 is complete.
 The historical results above support delivery. Some pre-rollout approvals,
-policy checks and pulls lack separate records. RM-024 must check current
-access and writer permissions before its own rollout.
+policy checks and pulls lack separate records.
 
 ### RM-024
 
@@ -1159,21 +1158,25 @@ access and writer permissions before its own rollout.
 **Status:** in-progress
 
 **Intent:** Release all three packages together for every validated push
-to `main`. Start at `v1.0.0` on U24. Publish the matching Git tag, write-once
+to `main`. Start at `v1.0.1` on U24. Publish the matching Git tag, write-once
 full image tags and moving aliases.
 
 **Basis:** Owner request on 2026-12-28 to plan six separate projects in the
 [versioned release program](#versioned-devcontainer-releases). See the
-[Phase 4 brief](briefs/rm-024-continuous-releases.md).
+[Phase 4 brief](briefs/rm-024-continuous-releases.md). On 2027-01-01 the
+owner chose to preserve the Git-only milestone and start image releases
+at `v1.0.1` without a supplemental evidence tag.
 
-**Progress:** Local workflow integration uses [RM-022](#rm-022), ordered
-push evidence, immutable artifacts and registry verification before Git
-completion. See [local verification](testing.md#rm-024-local-verification).
+**Progress:** On 2027-01-01 the manual
+[Git tag `v1.0.0`](https://github.com/cwimmer/devcontainer/releases/tag/v1.0.0)
+pointed to `a2f6f9892d18af8447c94c0803226c21dfde823a`. The
+[workflow](../../.github/workflows/image-build.yaml) remains
+on `main`. Both push attempts stopped at readiness. Manual validation
+passed, and the five existing image references retained their RM-023
+digests. See [hosted and registry evidence](testing.md#rm-024-hosted-verification)
+and [the effect on future pushes](operations.md#rm-024-release-state).
 
-**Sequence:** TODO: Verify current access and obtain separate authorization
-before [activation](../../CONTRIBUTING.md#release-activation-and-recovery).
-
-**Finish:** Verify the Git tag and all three multi-platform images against the
+**Finish:** TODO: Verify the Git tag and all three multi-platform images against the
 same push. Demonstrate correct ordering, alias updates, collision rejection and
 recovery from partial writes without issuing an extra version.
 
@@ -1327,6 +1330,8 @@ remain to be determined.
 - `scripts/ci/registry.sh` — per-package staging and verification
 - `scripts/ci/release-publish.sh` — versioned promotion and recovery
 - `docs/wiki/briefs/rm-024-continuous-releases.md` — RM-024 scope and verification
+- `docs/wiki/operations.md` — implications of the manual Git tag
+- Owner direction on 2027-01-01 — complete the rollout after the manual Git tag
 - `docs/wiki/briefs/rm-025-emergency-maintenance.md` — RM-025 scope and verification
 - `docs/wiki/briefs/rm-026-ubuntu-26-04.md` — RM-026 scope and verification
 - Owner decisions in the 2026-12-28 design discussion — release policy, project sequence and request for six briefs
@@ -1427,8 +1432,9 @@ remain to be determined.
 
 - Solid: the owner selected the six release projects on 2026-12-28.
   RM-021 blocked a hosted push. RM-022 delivered advisory previews.
-  RM-023 delivered three packages. RM-024 is in progress; RM-025 and RM-026 remain planned.
-- Uncertain / to verify: [RM-024](#rm-024) hosted activation and recovery.
+  RM-023 delivered three packages. [RM-024](#rm-024) is in progress.
+  Automated publication and recovery remain unproven. RM-025 and
+  RM-026 remain planned.
 
 - The owner supplied the acceptance timings and single-gate decision on
   2026-12-27. The agent’s separate runs did not reproduce that median.

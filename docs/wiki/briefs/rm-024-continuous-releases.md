@@ -1,7 +1,7 @@
 ---
 title: RM-024 — Continuous release automation
 type: operations
-updated: 2026-12-31
+updated: 2027-01-01
 confidence: high
 ---
 
@@ -10,12 +10,14 @@ confidence: high
 [Phase 4 of 6](../roadmap.md#rm-024) · After [RM-023](../roadmap.md#rm-023) is verified.
 The [design](../../superpowers/specs/2026-12-31-rm-024-continuous-releases-design.md)
 and [runbook](../../../CONTRIBUTING.md#release-activation-and-recovery)
-describe the local implementation. Hosted activation remains gated.
+describe the implementation. The owner revised the starting version on
+2027-01-01: preserve the [manual Git milestone](../testing.md#rm-024-hosted-verification)
+and publish `v1.0.1` through Actions.
 
 ## Outcome
 
 Turn the Phase 2 preview into publication for the three Phase 3 packages.
-Starting with `v1.0.0` on Ubuntu 24.04, every successful push to `main`
+Starting with `v1.0.1` on Ubuntu 24.04, every successful push to `main`
 publishes one shared version. This includes a documentation-only push or
 a change affecting only one OpenCode edition. The workflow runs without
 a manual release decision for each push. There is no PR or merge prerequisite.
@@ -80,7 +82,7 @@ the two native runners and the existing aggregate result.
 
 | Starting point and event | Expected evidence |
 | --- | --- |
-| First eligible U24 release | `v1.0.0` once, all three packages and one matching Git tag |
+| First eligible U24 release | `v1.0.1` once, all three packages and one matching Git tag |
 | `v1.4.2`, one push with patch and minor | `v1.5.0`, with `:v1.4` unchanged |
 | Minor push A, then patch push B, B builds first | A and B both published in order, ending at `v1.5.1` from `v1.4.2` |
 | Missing ARM64 record, incorrect parent or failed validation | No consumer tags move |

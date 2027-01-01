@@ -16,6 +16,10 @@ code; each page's **Source map** links back to it.
 
 ## Versioned devcontainer releases
 
+**2027-01-01:** [RM-024](roadmap.md#rm-024) has a Git-only `v1.0.0`
+tag. Use the [existing GHCR references](testing.md#rm-024-hosted-verification).
+See [what happens on the next push](operations.md#rm-024-release-state).
+
 Use the [program sequence and working agreement](roadmap.md#versioned-devcontainer-releases)
 to select one project. The briefs give prompt authors the decisions, scope
 and evidence for each phase.
@@ -27,4 +31,4 @@ and evidence for each phase.
 5. [RM-025 — Emergency maintenance releases](briefs/rm-025-emergency-maintenance.md)
 6. [RM-026 — Ubuntu 26.04 migration](briefs/rm-026-ubuntu-26-04.md)
 
-_Updated: 2026-12-31_
+_Updated: 2027-01-01_

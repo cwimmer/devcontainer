@@ -444,6 +444,12 @@ classify() (
 migration() (
     local dir revision repo_id after='' context_run=unknown
     revision=$(jq -er '.activation.before' "$1/evidence.json") || refuse 'missing activation before'
+    # The Git milestone did not publish images. The five migration aliases
+    # still belong to the successful RM-023 push.
+    if [[ $revision == "$milestone_commit" ]]; then
+        revision=27afab0ab3fbe3934f4621b8f434e1b7c02e8715
+        git merge-base --is-ancestor "$revision" "$milestone_commit" || refuse 'invalid migration ancestry'
+    fi
     local context=$revision
     commit "$revision"
     dir=$(mktemp -d -- "$1/.migration.XXXXXX")
@@ -455,7 +461,7 @@ migration() (
         [.attempts[].jobs[] | select(.name=="release")] as $jobs |
         select(($jobs|last|.status)=="completed" and ($jobs|last|.conclusion)=="success") |
         {prior_release:null,migration:{$revision,run:{id:(.id|tostring),number:(.run_number|tostring)}}}
-    ' "$dir/run-data" || refuse 'no successful migration publication at activation before'
+    ' "$dir/run-data" || refuse 'no successful publication at migration revision'
 )
 
 authority() (

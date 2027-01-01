@@ -115,13 +115,13 @@ resolve_chain() {
 resolve_push() {
     local request=$1 dir=$2 selected kind
     if jq -e '.activation=={before,after}' "$request" >/dev/null; then
-        jq -e '.prior_release==null and .predecessors==[] and
+        jq -e --arg initial "$initial" '.prior_release==null and .predecessors==[] and
             ((has("main_releases")|not) or .main_releases==[]) and
-            .disposition=={kind:"completed",tag:"v1.0.0",sha:.after,before,after}' \
+            .disposition=={kind:"completed",tag:$initial,sha:.after,before,after}' \
             "$request" >/dev/null || refuse invalid_activation
         : > "$dir/endpoints"
         check_completion "$request" "$dir" || refuse invalid_completion
-        replay=v1.0.0
+        replay=$initial
         return
     fi
     selected=$(select_prior "$request" "$dir") || refuse invalid_release_history
@@ -186,6 +186,11 @@ validate_range "$before" "$after" false "$dir" || {
 }
 
 verify_inventory "$request" "$dir" || refuse invalid_inventory
+initial=$(first_release "$request") || refuse invalid_inventory
+if [[ $initial == v1.0.1 ]]; then
+    jq -e --arg milestone "$milestone_commit" '.activation.before==$milestone' "$request" \
+        >/dev/null || refuse invalid_activation
+fi
 if jq -e '.mode=="active" or
     (.mode=="activate" and .activation=={before,after} and .disposition!=null)' "$request" >/dev/null; then
     resolve_push "$request" "$dir"
@@ -207,7 +212,7 @@ if [[ -n $replay ]]; then
     emit replay '' "$replay"
     exit 0
 fi
-proposal=v1.0.0
+proposal=$initial
 if [[ $prior_release != null ]]; then
     proposal=$(increment "$winner_bump" "$(jq -r .tag <<<"$prior_release")") || refuse svu_error
     awk -v tag="$proposal" '$1==tag {exit 1}' "$dir/releases" || refuse version_collision

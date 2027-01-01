@@ -1,7 +1,7 @@
 ---
 title: Operations
 type: operations
-updated: 2026-12-31
+updated: 2027-01-01
 confidence: high
 ---
 
@@ -71,6 +71,19 @@ the complete staged and unstaged diff, refreshes source dependencies, and runs
 full validation even when pins are unchanged. Any failed stage stops the driver
 before it runs later commands.
 
+## RM-024 release state
+
+As of 2027-01-01, [RM-024](roadmap.md#rm-024) has a manual
+`v1.0.0` Git tag. Use the [five existing image references or their verified
+digests](testing.md#rm-024-hosted-verification). None of the three packages has a
+`v1.0.0` image.
+
+The `main` push starting at the milestone activates `v1.0.1`. Actions
+checks the original tag object and verifies the five aliases against
+RM-023. Only the matching `v1.0.1` annotation and three exact indexes
+can establish the first completed release. If activation fails, recover
+the original push. A manual dispatch validates builds only.
+
 ## CI and publication
 
 The image workflow runs on pushes and pull requests targeting `main`,
@@ -111,6 +124,10 @@ Use the Dockerfile-pinned CLI: older installations such as REUSE 2.1.0
 can miss the repository-wide annotations in `REUSE.toml`.
 
 ## Source map
+- `docs/wiki/roadmap.md` — RM-024 delivery criteria
+- `docs/wiki/testing.md` — observed tag, job results and index hashes
+- `scripts/ci/release-history.sh` — activation and missing baseline guard
+- `scripts/ci/release-inventory.sh` — completion requires matching images and metadata
 - `CONTRIBUTING.md` — build, upgrade, and development setup guidance
 - `Makefile` — startup, image build/check and upgrade commands
 - `Dockerfile` — installed REUSE CLI
@@ -154,4 +171,5 @@ can miss the repository-wide annotations in `REUSE.toml`.
 - Solid: Local commands, workflow triggers, pre-commit and release conditions,
   and automatic development setup are verified in source.
 - Verified locally: REUSE 6.3.0 passed `reuse lint` in the base image on 2026-12-25.
-- Open: [RM-024 hosted verification](roadmap.md#rm-024).
+- [RM-024 hosted evidence](testing.md#rm-024-hosted-verification) verifies manual validation
+  and the Git tag. Automated publication did not complete.

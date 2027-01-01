@@ -239,11 +239,12 @@ For offline scenarios change the example's jq object as follows:
 - **Activation:** use `mode:"activate",activation:{$before,$after}` for
   exactly the approved first U24 push. Keep the other context empty.
   RM-024 must rule out prior or partial publication. The first proposal
-  is `v1.0.0` once; earlier previews consume nothing. A failed activation
+  here is `v1.0.1` because the manual `v1.0.0` milestone already exists.
+  Keep that direct ref in `tags`. A failed activation
   needs explicit approval of its replacement.
 - **Active:** for the push immediately after that release, pass the
   activation's old tip as `--arg start "$start"` and use
-  `mode:"active",activation:{before:$start,after:$before},prior_release:{tag:"v1.0.0",sha:$before}`.
+  `mode:"active",activation:{before:$start,after:$before},prior_release:{tag:"v1.0.1",sha:$before}`.
   Keep the original activation pair thereafter. Supply the last completed
   main `{tag,sha}` reachable from the original `before`. For merged
   maintenance lines also supply `main_releases`, the ordered array of
@@ -287,12 +288,14 @@ run mandatory validation. Failure blocks publication.
 
 ## Release activation and recovery
 
-The first ordinary `main` push that introduces the publisher runs the
-workflow from its new tip. GitHub supplies the push's `before` and `after`
-SHAs, including on reruns. No Actions repository variables are required.
-After `v1.0.0` completes, its annotated Git tag and verified exact indexes
-establish the original pair. If the publisher was already present in the
-old tip's history and that completion is missing, recover the original run.
+The manual `v1.0.0` Git milestone at `a2f6f98` has no image release.
+Only the original annotation `f12b459514c8fb2cfd7832a652f749465effff8b`
+qualifies. The `main` push starting at that commit activates `v1.0.1`.
+Actions verifies the five existing aliases against the RM-023 publication
+at `27afab0`, publishes all three packages and records the digests in the
+annotated `v1.0.1` tag. No Actions repository variables are required.
+Later pushes recover the activation endpoints from that verified release.
+If it is missing, recover the original run before publishing another push.
 
 Verify package grants and tag creation rights before rollout. The workflow
 reads live repository and inherited rulesets. It permits tag update and

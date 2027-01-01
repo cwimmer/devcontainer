@@ -1,7 +1,7 @@
 ---
 title: Testing
 type: testing
-updated: 2026-12-31
+updated: 2027-01-01
 confidence: high
 ---
 
@@ -406,10 +406,44 @@ guards. It excluded the separate integration suite, including the smoke
 test for 14 registry tags and the final Git tag in disposable fixtures.
 
 The earlier interruption and recovery cases are no longer in the release
-suite. Image builds, runtime checks, hosted authorization and live
-publication remain unverified for RM-024.
+suite. After the fixture ordering fix at `a2f6f98`, `make test_source`
+again passed all 187 checks. The hosted push ran integration separately.
+
+## RM-024 hosted verification
+
+The `v1.0.1` activation change passed all 187 checks in `make test_source`.
+The following hosted evidence predates that change.
+
+On 2027-01-01, remote `main` and the peeled annotated Git tag
+[`v1.0.0`](https://github.com/cwimmer/devcontainer/releases/tag/v1.0.0)
+both resolved to `a2f6f9892d18af8447c94c0803226c21dfde823a`. The tag object
+`f12b459514c8fb2cfd7832a652f749465effff8b` contains the message `v1.0.0`
+without a publisher run ID or image digests.
+
+| Actions event | Observed result |
+| --- | --- |
+| [Push at `e52e8a4`](https://github.com/cwimmer/devcontainer/actions/runs/53057177793) | Integration case 42 read `inventory.json` before creation. Publication skipped. |
+| Push at `a2f6f98`, [attempt 1](https://github.com/cwimmer/devcontainer/actions/runs/53058354838/attempts/1) and [attempt 2](https://github.com/cwimmer/devcontainer/actions/runs/53058354838/attempts/2) | Source, both trusted native jobs and aggregate build passed. `Check publication readiness` failed; `release` skipped both times. |
+| [Manual dispatch at `a2f6f98`](https://github.com/cwimmer/devcontainer/actions/runs/53063429277) | Source, AMD64, ARM64 and aggregate build passed. Trusted staging, readiness and release skipped as designed. |
+
+Anonymous GHCR tag listings showed no `v1.0.0` or series tags on any
+package. The SHA-256 hashes of the five index responses matched RM-023:
+
+| Primary under `ghcr.io/cwimmer/` | Identical legacy reference | Index SHA-256 |
+| --- | --- | --- |
+| `devcontainer:latest` | — | `d96996c2b2f85f019632e0957a5d120fd1f71204f7befe6864cb4d17220577c6` |
+| `devcontainer-opencode1:latest` | `devcontainer:opencode` | `bc505bcd507140a942fe2b9aa9152cc1666bda08f794938dc744520e1fe33fc3` |
+| `devcontainer-opencode2:latest` | `devcontainer:opencode2` | `546c36e2563e8ee94683444442a0cbbfb798d1a3b37ab842c6880b3253ec2bd0` |
+
+These observations establish the Git milestone and existing pull paths.
+No automated release, subsequent patch publication or hosted recovery
+was demonstrated. See the [delivery criteria](roadmap.md#rm-024).
 
 ## Source map
+- [Push history](https://github.com/cwimmer/devcontainer/actions/runs/53058354838) — job and step conclusions for both attempts
+- [Manual run](https://github.com/cwimmer/devcontainer/actions/runs/53063429277) — read-only validation at the tagged commit
+- Owner-supplied log for [job 164293163053](https://github.com/cwimmer/devcontainer/actions/runs/53057177793/job/164293163053) — integration failure
+- Git remote refs and anonymous GHCR tag lists and index responses on 2027-01-01 — registry snapshot above
 - [Run 52613582630](https://github.com/cwimmer/devcontainer/actions/runs/52613582630) — RM-021 push job and step outcomes
 - [Run 52720218539](https://github.com/cwimmer/devcontainer/actions/runs/52720218539) — RM-022 hosted job outcomes at `b9035c1`
 - `docs/superpowers/specs/2026-12-30-rm-023-image-repositories-design.md` — predecessor API, owner-summary and anonymous index evidence, and RM-023 acceptance gates
@@ -493,6 +527,8 @@ publication remain unverified for RM-024.
 - `Dockerfile` — dependency pins and known amd64-only doctl archive
 
 ## Confidence / gaps
+- RM-024: Job outcomes are public. The detailed readiness error was unavailable.
+  The registry hashes describe the January 1 snapshot; moving aliases may change.
 
 - The integration split has local BATS coverage for suite selection, workflow
   order and Make failure handling. The 2026-12-27 timings predate the split.

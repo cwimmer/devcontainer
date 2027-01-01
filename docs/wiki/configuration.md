@@ -1,7 +1,7 @@
 ---
 title: Configuration
 type: configuration
-updated: 2026-12-31
+updated: 2027-01-01
 confidence: high
 ---
 
@@ -46,7 +46,8 @@ references and the migration status.
 ## Release configuration
 
 The workflow needs no Actions repository variables. The first push supplies
-its endpoints; later pushes recover them from the verified `v1.0.0` release.
+its endpoints starting at the manual `v1.0.0` Git milestone; later pushes
+recover them from the verified `v1.0.1` release.
 Readiness and publication inspect live rulesets. The separate
 [local recovery procedure](../../CONTRIBUTING.md#exclusive-local-recovery)
 uses an owner-reviewed configuration. Offline tests use fixture credentials.

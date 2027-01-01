@@ -30,7 +30,7 @@ def admitted:
     (.build|passed) and (.ready|passed) and (.writer|step("Admit publication")|passed);
 def observations($inventory):
     [$inventory.registry[] | {key:.ref,value:.digest}] +
-    [$inventory.git.tags[] | {key:.ref,value:.oid}] | from_entries;
+    [$inventory.git.tags[] | select(.ref!=$inventory.marker) | {key:.ref,value:.oid}] | from_entries;
 def executions($selection;$push):
     [$push.run.attempts[]|select(queued|not)] |
     [foreach .[] as $a ({}; {
