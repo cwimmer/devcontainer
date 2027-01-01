@@ -54,7 +54,6 @@ publish() {
         for tag in "${tags[@]}"; do
             for suffix in -opencode1 -opencode2 ''; do echo "$repo$suffix:$tag"; done
         done
-        if [[ $GITHUB_REF == refs/heads/main ]]; then printf '%s\n' "$repo:opencode" "$repo:opencode2"; fi
     } > "$REG/expected"
     : > "$REG/tags"
     : > "$REG/manifest.writes"
@@ -67,10 +66,19 @@ publish() {
 
 transition() {
     publish v1.8.3
+    # The last U24 publisher had already populated the two legacy tags.
+    cp "$REG/repos/devcontainer-opencode1/v1.8.3" "$REG/repos/devcontainer/opencode"
+    cp "$REG/repos/devcontainer-opencode2/v1.8.3" "$REG/repos/devcontainer/opencode2"
     git branch v1
     push_batch major
     event main
     publish v2.0.0
+    check_frozen_tags
+}
+
+check_frozen_tags() {
+    cmp "$REG/repos/devcontainer-opencode1/v1.8.3" "$REG/repos/devcontainer/opencode"
+    cmp "$REG/repos/devcontainer-opencode2/v1.8.3" "$REG/repos/devcontainer/opencode2"
 }
 
 @test "v1 creation validates the unreleased range only and rejects invalid ancestry or declarations before staging" {
@@ -194,4 +202,5 @@ inventory() {
     cmp "$REG/retry" "$REG/manifest.writes"
     cmp "$REG/retry" "$REG/tags"
     assert_equal "$(git rev-parse 'v1.8.5^{}')" "$fix"
+    check_frozen_tags
 }

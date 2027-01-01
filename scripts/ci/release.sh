@@ -77,7 +77,7 @@ for edition in "${editions[@]}"; do
     done < "$tmp/tags"
 done
 
-# release_refs orders all three exact tags before series, latest and legacy.
+# release_refs orders all three exact tags before series and main's latest.
 while IFS=$'\t' read -r edition ref; do
     echo "Publishing $ref"
     if [[ ${ref##*:} != "$version" || ! -f $tmp/$edition.published ]]; then

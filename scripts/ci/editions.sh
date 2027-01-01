@@ -66,15 +66,16 @@ promotion_refs() {
     done
 }
 
-# Exact indexes first, then each moving group, then the legacy child names.
+# Publish only canonical tags. Legacy destinations remain in graph verification.
 release_refs() {
     local version=$1 tag edition
     [[ $version =~ ^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$ ]] || return 1
     validate_editions || return 1
-    for tag in "$version" "${version%.*}" "${version%%.*}"; do
+    local tags=("$version" "${version%.*}" "${version%%.*}")
+    if [[ $GITHUB_REF == refs/heads/main ]]; then tags+=(latest); fi
+    for tag in "${tags[@]}"; do
         for edition in opencode1 opencode2 base; do
             printf '%s\t%s:%s\n' "$edition" "${primary_repo[$edition]}" "$tag" || return
         done
     done
-    if [[ $GITHUB_REF == refs/heads/main ]]; then promotion_refs; fi
 }
